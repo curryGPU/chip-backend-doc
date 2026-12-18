@@ -6,3 +6,24 @@
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+
+# 忽略实验大型中间产物与临时工作目录（仅保留轻量 results/ 摘要与源码）
+examples/*/work/
+examples/*/results_orfs/
+examples/**/logs/
+examples/**/objects/
+examples/**/reports/
+*.odb
+*.gds
+*.gds.gz
+*.spef
+*.def
+*.v.tmp
+
+# TikZ externalize 缓存与并行编译中间文件
+tikz-cache/
+*.figlist
+*.makefile
+*.auxlock
+*.dpth
+*.md5

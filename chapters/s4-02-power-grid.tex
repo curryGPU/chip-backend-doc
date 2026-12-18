@@ -63,9 +63,10 @@
     $R_{\text{eff}} \approx R_{\text{stripe}} + R_{\text{via}} + R_{\text{rail,eff}}$\\[2pt]
     瞬态峰值由 $C_{\text{decap}}$ 就近分担
   };
+\end{circuitikz}
 
-  % Panel (b): Spatial IR drop profile along M1 rail
-  \begin{scope}[xshift=0.6cm, yshift=-6.4cm]
+\medskip
+\begin{tikzpicture}[>=Stealth]
   \node[font=\small\bfseries] at (4.4,4.3) {(b) 两处通孔馈电点之间的 M1 轨空间电压分布 $V(x)$};
   \begin{axis}[width=10.2cm, height=4.5cm,
     xlabel={沿 M1 电源轨归一化位置 $x / L$（两端 $0, 1$ 为条带/通孔馈电点）},
@@ -87,8 +88,7 @@
     \draw[<->, red!75!black] (axis cs:0.5,0.90) -- (axis cs:0.5,0.810);
     \node[red!75!black, font=\scriptsize, anchor=west, fill=white, inner sep=1pt] at (axis cs:0.52,0.85) {$\Delta V_{\max} = I R_{\text{eff}}$};
   \end{axis}
-  \end{scope}
-\end{circuitikz}
+\end{tikzpicture}
 \caption{电源网络分层等效电阻模型与空间压降分布：(a) 从外部凸点/焊盘经顶层条带、通孔堆叠至 M1 电源轨与负载电流/去耦电容的等效回路；(b) 两馈电点之间轨道中点呈现最大空间压降 $\Delta V_{\max} = I R_{\text{eff}}$}
 \label{s4-02:fig-pdn-equiv}
 \end{figure}

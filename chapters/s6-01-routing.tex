@@ -1,0 +1,785 @@
+\chapter{布线 Routing 与设计规则}
+
+\begin{goal}
+\begin{itemize}
+  \item 知道芯片里的“导线”长什么样：一层层金属、横竖交替、靠通孔上下连接
+  \item 理解布线的三步：全局布线、轨道分配、详细布线，看懂 gcell、容量和 overflow
+  \item 认识最常见的设计规则（宽度、间距、面积、通孔包围），能看图判断对错
+  \item 理解天线效应为什么会发生、怎么修；知道双重图形是怎么回事
+  \item 遇到拥塞和 DRC 违例时，知道从哪几个方向下手
+\end{itemize}
+\end{goal}
+
+前面几章，单元已经摆好了（布局），时钟树也长好了（CTS）。可是到现在为止，单元之间的连接还只是网表里的一行行文字：“A 的输出连到 B 的输入”。真正的芯片里，这些连接必须变成实实在在的金属线。\textbf{把网表里的每一根连线，用金属画出来}，这一步就叫\textbf{布线}（routing）。
+
+\section{用城市交通打个比方}
+
+想象你是一座大城市的交通规划师。城里有几百万栋房子（标准单元），每栋房子都要和另外几栋房子修路连起来。
+
+\begin{itemize}
+  \item 地面上只修一层路，很快就会堵死。于是你修\textbf{立交桥}：一层、两层、三层……每层都能走车。
+  \item 为了不乱，你规定：\textbf{第一层只修东西向的路，第二层只修南北向的路}，第三层又是东西向。要转弯，就在路口坐电梯（通孔）换一层。
+  \item 每层路有固定的\textbf{车道}（轨道 track），车只能沿车道开。
+  \item 规划时先粗后细：先在地图上按“街区”估算每个街区要过多少车、能过多少车（全局布线），再给每辆车分具体车道（轨道分配），最后精确画出每条路的每一米（详细布线）。
+  \item 修路还要守\textbf{建筑规范}：路不能太窄、两条路之间不能贴太近……这就是\textbf{设计规则}（design rule）。
+\end{itemize}
+
+这个比方几乎能对应本章的全部内容。下面一项一项讲。
+
+\section{金属层：芯片里的“立交桥”}
+
+\subsection{从剖面看}
+
+如果把芯片竖着切开，用显微镜看剖面，会看到下面这样的结构：最底下是硅衬底，晶体管做在硅的表面；晶体管上面，一层层叠着\textbf{金属层}（metal layer），层与层之间是绝缘的介质，靠\textbf{通孔}（via）上下连通。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % dielectric first, so everything else is drawn on top
+  \fill[blue!5] (0,0.8) rectangle (8,7.2);
+  % substrate
+  \fill[gray!25] (0,0) rectangle (8,0.8);
+  \node[right] at (8.3,0.4) {\small 硅衬底};
+  % transistors
+  \foreach \x in {1.2,3.2,5.2,7.0} {
+    \fill[red!35] (\x,0.8) rectangle ++(0.6,0.2);
+    \fill[gray!70] (\x+0.2,1.0) rectangle ++(0.2,0.2);
+  }
+  \node[right] at (8.3,1.1) {\small 晶体管（前道 FEOL）};
+  % M1 thin
+  \foreach \x in {1,2.2,3.4,4.6,5.8,6.9} \fill[orange!70] (\x,1.75) rectangle ++(0.5,0.25);
+  \node[right] at (8.3,1.87) {\small M1：最细、最密};
+  % contacts
+  \foreach \x in {1.3,3.3,5.3,7.1} \fill[black!70] (\x+0.05,1.2) rectangle ++(0.1,0.55);
+  % M2
+  \foreach \x in {1.4,3.4,5.4} \fill[orange!80!yellow] (\x,2.45) rectangle ++(1.0,0.3);
+  \foreach \x in {1.6,3.6,5.6} \fill[black!70] (\x,2.0) rectangle ++(0.12,0.45);
+  \node[right] at (8.3,2.6) {\small M2};
+  % M3
+  \foreach \x in {1.0,4.0} \fill[green!50!black!60] (\x,3.3) rectangle ++(2.0,0.35);
+  \foreach \x in {1.8,4.6} \fill[black!70] (\x,2.75) rectangle ++(0.14,0.55);
+  \node[right] at (8.3,3.47) {\small M3};
+  % M4
+  \fill[cyan!60!black!60] (1.5,4.3) rectangle ++(4.5,0.45);
+  \foreach \x in {2.3,5.2} \fill[black!70] (\x,3.65) rectangle ++(0.18,0.65);
+  \node[right] at (8.3,4.52) {\small M4};
+  % top thick
+  \fill[violet!55] (0.6,5.6) rectangle ++(6.8,0.9);
+  \fill[black!70] (3.0,4.75) rectangle ++(0.3,0.85);
+  \node[right,align=left] at (8.3,6.05) {\small 顶层金属：最厚、最宽\\\small （常用作电源网络）};
+  % labels
+  \draw[decorate,decoration={brace,amplitude=5pt}] (-0.2,1.3) -- (-0.2,6.6)
+     node[midway,left=6pt,align=right]{\small 后道\\\small BEOL\\\small 金属互连};
+  \draw[<-] (3.15,5.1) -- (0.2,7.0) node[above]{\small 通孔 via};
+  \draw[->,thick] (12.6,1.8) -- (12.6,6.6) node[above,align=center]{\small 越往上\\\small 越厚越宽};
+\end{tikzpicture}
+\caption{芯片剖面示意（不按比例）：下层细而密，上层厚而宽}
+\label{s6-01:fig-stack}
+\end{figure}
+
+图 \ref{s6-01:fig-stack} 里有几个要点：
+
+\begin{itemize}
+  \item \textbf{前道}（FEOL，front end of line）：做晶体管的工序。\textbf{后道}（BEOL，back end of line）：做金属互连的工序。布线只管后道。
+  \item 金属层从下往上编号：M1、M2、M3……一个工艺有几层金属，写在工艺名字里。比如项目用的 SMIC 28nm 库说明写着 “1P8M”，意思是 1 层多晶硅（poly）、8 层金属。
+  \item \textbf{下层细而密}：M1、M2 线宽小、间距小，适合短距离、局部的连接（单元内部、相邻单元之间）。
+  \item \textbf{上层厚而宽}：电阻小，适合长距离的信号、时钟主干和电源网络。代价是“车道”少。
+\end{itemize}
+
+\begin{keypoint}
+下层金属像小区里的小路：密、窄、慢（电阻大）；上层金属像高速公路：宽、少、快（电阻小）。布线工具要把短连接放下层、长连接放上层。
+\end{keypoint}
+
+\subsection{优选方向：横竖交替}
+
+每层金属都有一个\textbf{优选方向}（preferred direction）：要么横着走（horizontal），要么竖着走（vertical），而且\textbf{相邻两层方向相反}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.9cm,y=0.9cm]
+  % M1 horizontal
+  \foreach \y in {0.5,1.5,2.5,3.5,4.5}
+    \fill[orange!60,opacity=0.8] (0,\y-0.12) rectangle (7,\y+0.12);
+  % M2 vertical
+  \foreach \x in {1,2.5,4,5.5}
+    \fill[cyan!50!blue!50,opacity=0.7] (\x-0.15,0) rectangle (\x+0.15,5);
+  % vias
+  \foreach \p in {(1,1.5),(2.5,3.5),(4,0.5),(5.5,2.5),(4,4.5)}
+    \fill[black] \p ++(-0.1,-0.1) rectangle ++(0.2,0.2);
+  \draw[gray] (0,0) rectangle (7,5);
+  \node[right,align=left] at (7.4,4.2) {\small\textcolor{orange!80!black}{\rule{0.6cm}{0.2cm}} M1：横向（水平）};
+  \node[right,align=left] at (7.4,3.3) {\small\textcolor{cyan!50!blue!70}{\rule{0.6cm}{0.2cm}} M2：纵向（竖直）};
+  \node[right,align=left] at (7.4,2.4) {\small\rule{0.2cm}{0.2cm}\ 通孔 V1：交叉处换层};
+  \node[right,align=left] at (7.4,1.2) {\small 俯视看：上下两层像\\\small “井”字格，互不打架};
+\end{tikzpicture}
+\caption{俯视图：M1 横、M2 竖，交叉点用通孔连接}
+\label{s6-01:fig-direction}
+\end{figure}
+
+为什么要这样规定？
+
+\begin{enumerate}
+  \item \textbf{同一层内不打架}：如果一层里横线竖线都有，一根横线和一根竖线在同一层相遇就短路了。规定一层只走一个方向，同层的线全是平行的，天然不会交叉。
+  \item \textbf{要转弯就换层}：从 A 点到 B 点，先在 M1 上横着走，到了拐角打一个通孔到 M2，再竖着走。任意两点都能用“横 + 竖”连起来。
+  \item \textbf{制造更规整}：同方向的平行线条，光刻更容易做准。越先进的工艺，这一点越重要（后面讲双重图形时会再看到）。
+\end{enumerate}
+
+“优选方向”不是“只能这么走”。工具在必要时也会在某层上走一小段反方向（叫 wrong-way 或 non-preferred），但代价高，一般只用于很短的连接。
+
+\subsection{轨道：每层的“车道”}
+
+每一层金属上，线不是随便放的，而是放在一组等距的平行线上，这组平行线叫\textbf{布线轨道}（routing track）。相邻两条轨道的距离叫\textbf{间距}（pitch），通常约等于“最小线宽 + 最小间距”。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \i in {0,...,6} {
+    \draw[gray!60,dashed] (0,\i*0.8) -- (8,\i*0.8);
+    \node[left] at (0,\i*0.8) {\scriptsize T\i};
+  }
+  \fill[orange!70] (0.5,0.8-0.15) rectangle (4,0.8+0.15);
+  \fill[orange!70] (2,2.4-0.15) rectangle (7.5,2.4+0.15);
+  \fill[orange!70] (1,3.2-0.15) rectangle (3,3.2+0.15);
+  \fill[orange!70] (4.5,3.2-0.15) rectangle (7,3.2+0.15);
+  \fill[orange!70] (3,4.8-0.15) rectangle (6,4.8+0.15);
+  \draw[<->] (8.4,0.8) -- (8.4,1.6) node[midway,right]{\small pitch};
+  \node[below] at (2.25,0.6) {\scriptsize 橙色条的粗细 = 线宽 $w$};
+  \draw[<->] (6.5,3.35) -- (6.5,4.65);
+  \node[right,fill=white,inner sep=1pt] at (6.55,4.0) {\scriptsize T5 空着};
+  \node[align=left,right] at (8.4,3.2) {\small 线只能落在虚线（轨道）上\\\small 一条轨道上可以放好几段线，\\\small 只要它们首尾不碰};
+\end{tikzpicture}
+\caption{布线轨道：同一层上等距排列的“车道”}
+\label{s6-01:fig-track}
+\end{figure}
+
+轨道的作用和停车场画线一样：画好线，车（导线）就整整齐齐，工具不用每次都算“这根线离旁边那根够不够远”，只要每根线待在自己的轨道上，间距规则自动满足。
+
+\begin{casestudy}[：SkyWater 130nm（sky130）的金属层和轨道]
+sky130 是 Google 和 SkyWater 合作开放的 130nm 工艺，Efabless 的 Caravel 开放流片项目用的就是它。按 SkyWater PDK 官方文档，它的互连结构是：一层局部互连 li1（local interconnect），往上是 met1 到 met5 五层金属。
+
+OpenROAD-flow-scripts 里 sky130hd 平台的 \code{make\_tracks.tcl} 定义了每层的轨道间距（单位 $\mu$m）：
+
+\begin{lstlisting}[language=Tcl]
+make_tracks li1  -x_offset 0.23 -x_pitch 0.46 -y_offset 0.17 -y_pitch 0.34
+make_tracks met1 -x_offset 0.17 -x_pitch 0.34 -y_offset 0.17 -y_pitch 0.34
+make_tracks met2 -x_offset 0.23 -x_pitch 0.46 -y_offset 0.23 -y_pitch 0.46
+make_tracks met3 -x_offset 0.34 -x_pitch 0.68 -y_offset 0.34 -y_pitch 0.68
+make_tracks met4 -x_offset 0.46 -x_pitch 0.92 -y_offset 0.46 -y_pitch 0.92
+make_tracks met5 -x_offset 1.70 -x_pitch 3.40 -y_offset 1.70 -y_pitch 3.40
+\end{lstlisting}
+
+能看出“越往上越宽”：met1 的 pitch 是 0.34$\mu$m，met5 是 3.40$\mu$m，整整 10 倍。按官方设计规则，met1 最小线宽 0.14$\mu$m（规则 m1.1），met5 最小线宽是 1.6$\mu$m（规则 m5.1）。所以 met5 每 1mm 只有大约 $1000/3.4 \approx 294$ 条轨道，met1 却有约 $1000/0.34 \approx 2941$ 条。
+
+来源：SkyWater SKY130 PDK 文档 \url{https://skywater-pdk.readthedocs.io}；OpenROAD-flow-scripts 仓库 \code{flow/platforms/sky130hd/make\_tracks.tcl}。
+\end{casestudy}
+
+\section{布线分三步走}
+
+一颗芯片有几百万甚至几十亿根连线，不可能一上来就逐根精确画。工具的做法是\textbf{先粗后细}，分三步：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=3.2cm,minimum height=1.3cm,align=center},
+  >=Stealth]
+  \node[box] (g) at (0,0) {\textbf{全局布线}\\\small global route\\\small 按 gcell 粗略规划};
+  \node[box] (t) at (4.6,0) {\textbf{轨道分配}\\\small track assignment\\\small 分到具体轨道};
+  \node[box] (d) at (9.2,0) {\textbf{详细布线}\\\small detail route\\\small 精确几何 + 规则};
+  \draw[->,thick] (g) -- (t);
+  \draw[->,thick] (t) -- (d);
+  \node[below=0.3cm of g,align=center] {\small 输出：每根线经过\\\small 哪些格子、哪几层};
+  \node[below=0.3cm of t,align=center] {\small 输出：每段线\\\small 落在哪条轨道};
+  \node[below=0.3cm of d,align=center] {\small 输出：DRC 干净的\\\small 真实金属图形};
+  \node[above=0.25cm of g] {\small 粗};
+  \node[above=0.25cm of d] {\small 细};
+  \draw[->,gray] ($(g.north)+(0.4,0.45)$) -- ($(d.north)+(-0.4,0.45)$);
+\end{tikzpicture}
+\caption{布线的三个步骤}
+\label{s6-01:fig-flow}
+\end{figure}
+
+\subsection{第一步：全局布线}
+
+全局布线（global routing）先把整个芯片划分成一个个小方格，叫 \textbf{gcell}（global routing cell，全局布线单元）。在 OpenROAD 里，默认的 gcell 边长是 15 个 M3 的 pitch。
+
+每个 gcell 的每条边，都有一个\textbf{容量}（capacity）：最多能有多少根线穿过这条边，大致等于这条边上可用的轨道数（减去被电源线、宏单元占掉的）。全局布线给每根线规划一条“经过哪些 gcell”的路线，然后统计每条边的\textbf{需求}（demand）：实际有多少根线要穿过。
+
+\begin{keypoint}
+\[
+\text{溢出 overflow} = \max(0,\ \text{需求} - \text{容量})
+\]
+overflow 大于 0，就是这里车比车道多，\textbf{堵了}。
+\end{keypoint}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.5cm,y=1.5cm]
+  \foreach \i/\j/\c in {0/0/green!15, 1/0/green!15, 2/0/yellow!30, 3/0/green!15,
+                         0/1/green!15, 1/1/yellow!30, 2/1/red!35, 3/1/yellow!30,
+                         0/2/green!15, 1/2/green!15, 2/2/yellow!30, 3/2/green!15}
+    \fill[\c] (\i,\j) rectangle ++(1,1);
+  \draw[step=1,gray] (0,0) grid (4,3);
+  % edge labels demand/capacity on some vertical edges
+  \node[fill=white,inner sep=1pt] at (2,1.5) {\scriptsize 12/10};
+  \node[fill=white,inner sep=1pt] at (3,1.5) {\scriptsize 11/10};
+  \node[fill=white,inner sep=1pt] at (2.5,2) {\scriptsize 9/10};
+  \node[fill=white,inner sep=1pt] at (2.5,1) {\scriptsize 10/10};
+  \node[fill=white,inner sep=1pt] at (1,1.5) {\scriptsize 6/10};
+  \node[fill=white,inner sep=1pt] at (1.5,1) {\scriptsize 4/10};
+  % a net path
+  \draw[blue,very thick,->] (0.5,0.5) -- (0.5,1.5) -- (2.5,1.5) -- (3.5,1.5) -- (3.5,2.5);
+  \fill[blue] (0.5,0.5) circle (2pt);
+  \node[right,align=left] at (4.2,2.4) {\small 每个方块 = 一个 gcell};
+  \node[right,align=left] at (4.2,1.8) {\small 数字 = 需求/容量（示意）};
+  \node[right,align=left] at (4.2,1.2) {\small \colorbox{red!35}{红}：12/10，溢出 2};
+  \node[right,align=left] at (4.2,0.6) {\small 蓝线：某根线的全局路径};
+\end{tikzpicture}
+\caption{全局布线的 gcell 网格与拥塞（示意数字）}
+\label{s6-01:fig-gcell}
+\end{figure}
+
+全局布线不画具体的金属形状，它只回答两个问题：\textbf{每根线大概走哪条路}、\textbf{哪里会堵}。它的结果（称为 route guide，布线指引）交给后面两步。如果全局布线时就有大量 overflow，后面的详细布线几乎一定会出一堆短路和间距违例。所以：
+
+\begin{keypoint}
+看全局布线的 overflow 报告，是判断“这个设计布不布得通”的第一个信号。overflow 接近 0，后面通常顺利；overflow 很多，就要回到布局甚至布局规划去改。
+\end{keypoint}
+
+在 OpenROAD 里，全局布线由 \code{grt} 模块完成，它基于 FastRoute 算法。常用命令如下（语法摘自 OpenROAD 官方文档）：
+
+\begin{lstlisting}[language=Tcl]
+# 规定信号线和时钟线用哪几层
+set_routing_layers -signal met1-met5 -clock met3-met5
+# 把 met1、met2 的容量打折：只用其中 70%（给详细布线留余量）
+set_global_routing_layer_adjustment met1 0.3
+set_global_routing_layer_adjustment met2 0.3
+# 全局布线，并把布线指引写出来
+global_route -guide_file route.guide -congestion_iterations 50 -verbose
+\end{lstlisting}
+
+\code{set\_global\_routing\_layer\_adjustment met1 0.3} 的意思是把 met1 的容量\textbf{减掉} 30\%。为什么要主动减容量？因为全局布线只是“数轨道”，没考虑通孔占地、单元引脚挡路等细节。给它少报一点容量，它规划得保守一点，到了详细布线就不容易爆。\code{-allow\_congestion} 选项允许带着 overflow 继续往下跑，适合调试时先看看问题出在哪里。
+
+\subsection{第二步：轨道分配}
+
+全局布线只说了“这根线从 gcell (0,1) 走到 gcell (3,1)”，可那一排 gcell 里有十几条轨道，具体用哪条？\textbf{轨道分配}（track assignment）就是在每一段上挑定一条轨道。它会尽量让会互相干扰的线别贴在一起、让需要换层的地方对得上。有的工具把这一步合并进详细布线里，不单独列出来。
+
+\subsection{第三步：详细布线}
+
+\textbf{详细布线}（detail routing）把线变成真正的金属图形：线宽多少、从哪个坐标到哪个坐标、在哪打通孔、怎么连到单元的引脚上。它必须满足全部设计规则。做法一般是：先按指引快速布一遍，然后反复“找出违例 $\rightarrow$ 拆掉附近的线（rip-up）$\rightarrow$ 重新布（reroute）”，迭代几十轮，直到违例数降到 0。
+
+OpenROAD 的详细布线模块叫 TritonRoute（命令 \code{detailed\_route}）。它会把剩下的违例写进报告，常见的跑法：
+
+\begin{lstlisting}[language=Tcl]
+detailed_route -output_drc route_drc.rpt -verbose 1
+\end{lstlisting}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.8cm,y=0.8cm]
+  % left: global route view
+  \begin{scope}
+    \draw[step=2,gray!60] (0,0) grid (6,4);
+    \fill[blue!15] (0,0) rectangle (2,2);
+    \fill[blue!15] (2,0) rectangle (4,2);
+    \fill[blue!15] (4,0) rectangle (6,2);
+    \fill[blue!15] (4,2) rectangle (6,4);
+    \node at (1,1) {\small A};
+    \node at (5,3) {\small B};
+    \node at (3,-0.6) {\small 全局布线：只知道走哪几格};
+  \end{scope}
+  \begin{scope}[xshift=8cm]
+    \draw[step=2,gray!40] (0,0) grid (6,4);
+    \fill[gray!50] (0.8,0.8) rectangle (1.2,1.2);
+    \fill[gray!50] (4.8,2.8) rectangle (5.2,3.2);
+    \fill[orange!70] (1,0.9) rectangle (5.1,1.1);
+    \fill[cyan!50!blue!60] (4.9,1) rectangle (5.1,3);
+    \fill[black] (4.92,0.92) rectangle (5.08,1.08);
+    \node[left] at (0.8,1) {\small A};
+    \node[right] at (5.2,3) {\small B};
+    \node at (3,-0.6) {\small 详细布线：精确的金属和通孔（橙 M1，蓝 M2）};
+  \end{scope}
+  \draw[->,thick] (6.3,2) -- (7.7,2);
+\end{tikzpicture}
+\caption{同一根线，在全局布线和详细布线中的样子}
+\label{s6-01:fig-gr-dr}
+\end{figure}
+
+\section{通孔：层与层之间的“电梯”}
+
+\textbf{通孔}（via）是上下两层金属之间的小金属柱。M1 和 M2 之间的叫 V1（有的工艺叫 VIA1），M2 和 M3 之间的叫 V2，以此类推。单元引脚到 M1 的连接一般叫接触孔（contact）。
+
+关于通孔，新人要记住三件事：
+
+\begin{enumerate}
+  \item \textbf{通孔有电阻}，而且不小。在先进工艺里，一个通孔的电阻可能比好几微米导线还大。一根线换层次数越多，电阻越大。
+  \item \textbf{通孔可能做坏}。制造时某个通孔没打通（open）或者电阻偏大，整根线就出问题。所以签核前常做\textbf{冗余通孔}（redundant via / double via）：能放两个通孔的地方放两个，一个坏了另一个顶上。
+  \item \textbf{通孔要被金属“包住”}。上下两层金属都必须比通孔多出一圈，叫\textbf{包围}（enclosure），下面的设计规则会讲。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % top view single via
+  \begin{scope}
+    \fill[orange!60] (-1.5,-0.35) rectangle (0.6,0.35);
+    \fill[cyan!50!blue!50,opacity=0.75] (-0.35,-0.6) rectangle (0.35,1.6);
+    \fill[black] (-0.15,-0.15) rectangle (0.15,0.15);
+    \node at (-0.4,-1.2) {\small 单通孔};
+  \end{scope}
+  \begin{scope}[xshift=4cm]
+    \fill[orange!60] (-1.5,-0.35) rectangle (0.6,0.35);
+    \fill[orange!60] (-0.35,-0.35) rectangle (0.6,0.9);
+    \fill[cyan!50!blue!50,opacity=0.75] (-0.35,-0.6) rectangle (0.35,1.6);
+    \fill[black] (-0.15,-0.15) rectangle (0.15,0.15);
+    \fill[black] (-0.15,0.45) rectangle (0.15,0.75);
+    \node at (-0.4,-1.2) {\small 冗余（双）通孔};
+  \end{scope}
+  % stacked via cross-section
+  \begin{scope}[xshift=8.5cm,yshift=-0.8cm]
+    \foreach \k/\c in {0/orange!70,1/cyan!50!blue!50,2/green!50!black!50,3/violet!50}
+      \fill[\c] (0,\k*0.7) rectangle (2.2,\k*0.7+0.25);
+    \foreach \k in {0,1,2}
+      \fill[black] (0.95,\k*0.7+0.25) rectangle (1.25,\k*0.7+0.7);
+    \foreach \k/\n in {0/M1,1/M2,2/M3,3/M4} \node[right] at (2.3,\k*0.7+0.12) {\scriptsize \n};
+    \node at (1.1,-0.4) {\small 叠孔（剖面）};
+  \end{scope}
+\end{tikzpicture}
+\caption{通孔：单通孔、冗余通孔（俯视）与叠孔（剖面）}
+\label{s6-01:fig-via}
+\end{figure}
+
+从 M1 直接上到 M4，中间每层各打一个孔垂直叠起来，叫\textbf{叠孔}（stacked via）。它省地方，但电阻是几个孔串起来的总和，而且有的工艺限制最多叠几层。
+
+\section{设计规则：芯片版图的“建筑规范”}
+
+\textbf{设计规则}（design rule）是晶圆厂给出的一套几何限制，写在 PDK 里。只要版图满足这些规则，厂里就有把握把它做出来、做好。违反任何一条，就叫一个 \textbf{DRC 违例}（design rule check violation）。规则多达成百上千条，但绝大部分都是下面几种基本类型的变体。
+
+\subsection{四种最基本的规则}
+
+\begin{enumerate}
+  \item \textbf{最小宽度}（minimum width）：线不能比这个更窄。太窄的线，光刻时可能断掉，变成开路。
+  \item \textbf{最小间距}（minimum spacing）：同一层两块金属之间的距离不能比这个更小。太近了，制造时可能连在一起，变成短路。
+  \item \textbf{最小面积}（minimum area）：一块孤立的金属，面积不能太小。比如为了连一个通孔只留了一个小方块，太小的图形在工艺中容易剥落或者做不出来。
+  \item \textbf{通孔包围}（via enclosure）：通孔四周，上下金属必须各多出一圈。光刻有对准误差，上下两层可能错开一点点，多出的这一圈保证错开以后通孔仍然被金属完全盖住。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \def\ok{\textcolor{green!50!black}{\checkmark\ 正确}}
+  \def\ng{\textcolor{red!70!black}{$\times$\ 违例}}
+  % row labels
+  \node[anchor=east] at (-0.3,7.2) {\small 最小宽度};
+  \node[anchor=east] at (-0.3,5.2) {\small 最小间距};
+  \node[anchor=east] at (-0.3,3.2) {\small 最小面积};
+  \node[anchor=east] at (-0.3,1.2) {\small 通孔包围};
+  % width
+  \fill[orange!60] (0,7.0) rectangle (3,7.4);  \node at (1.5,6.55) {\small\ok};
+  \fill[orange!60] (5,7.12) rectangle (8,7.28); \node at (6.5,6.55) {\small\ng：太细，可能断};
+  \draw[red,thick] (6.2,6.95) rectangle (6.8,7.45);
+  % spacing
+  \fill[orange!60] (0,5.4) rectangle (3,5.7); \fill[orange!60] (0,4.7) rectangle (3,5.0);
+  \draw[<->] (3.2,5.0) -- (3.2,5.4); \node[right] at (3.25,5.2) {\scriptsize $\ge s$};
+  \node at (1.5,4.4) {\small\ok};
+  \fill[orange!60] (5,5.4) rectangle (8,5.7); \fill[orange!60] (5,5.12) rectangle (8,5.36);
+  \draw[red,thick] (6.1,5.05) rectangle (6.9,5.75);
+  \node at (6.5,4.4) {\small\ng：太近，可能短路};
+  % area
+  \fill[orange!60] (0.8,2.9) rectangle (2.2,3.5); \fill[black] (1.35,3.05) rectangle (1.65,3.35);
+  \node at (1.5,2.45) {\small\ok};
+  \fill[orange!60] (6.25,3.0) rectangle (6.75,3.4); \fill[black] (6.35,3.05) rectangle (6.65,3.35);
+  \draw[red,thick] (6.1,2.85) rectangle (6.9,3.55);
+  \node at (6.5,2.45) {\small\ng：孤岛太小};
+  % enclosure
+  \fill[orange!60] (0.9,0.8) rectangle (2.1,1.6); \fill[black] (1.3,1.0) rectangle (1.7,1.4);
+  \node at (1.5,0.45) {\small\ok：四周有余量};
+  \fill[orange!60] (5.9,0.8) rectangle (7.0,1.6); \fill[black] (6.75,1.0) rectangle (7.15,1.4);
+  \draw[red,thick] (6.55,0.85) rectangle (7.3,1.55);
+  \node at (6.5,0.45) {\small\ng：通孔露出金属边};
+  % column headers
+  \node at (1.5,8.1) {\small\textbf{正确}};
+  \node at (6.5,8.1) {\small\textbf{违例}（红框）};
+\end{tikzpicture}
+\caption{四种基本设计规则：正确与违例对比（俯视，示意尺寸）}
+\label{s6-01:fig-rules}
+\end{figure}
+
+\subsection{用 sky130 的真实数字感受一下}
+
+SkyWater 官方设计规则里 met1 的几条（单位 $\mu$m）：
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+规则编号 & 含义 & 数值 & 用大白话说 \\
+\midrule
+m1.1 & met1 最小宽度 & 0.140 & 线至少 0.14$\mu$m 宽 \\
+m1.2 & met1 最小间距 & 0.140 & 两块 met1 之间至少空 0.14$\mu$m \\
+m1.6 & met1 最小面积 & 0.083 $\mu$m$^2$ & 孤立的一小块不能太小 \\
+m1.4 & met1 包围 mcon & 0.030 & 接触孔四周 met1 至少多出 0.03$\mu$m \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{算一算}：met1 的 pitch 是 0.34$\mu$m，而“最小宽度 + 最小间距”$=0.14+0.14=0.28\,\mu$m。轨道比最小值多留了 0.06$\mu$m，这是为了让通孔包围、线端等其他规则也能满足。
+
+再算最小面积：如果一块 met1 只有最小宽度 0.14$\mu$m，它至少要多长？
+\[
+L \ge \frac{0.083}{0.14} \approx 0.593\,\mu\text{m}
+\]
+也就是说，一段只有 0.3$\mu$m 长的最窄 met1 小方块就违反 m1.6，工具会把它拉长或加宽。
+
+\subsection{更复杂的规则}
+
+实际的规则表里还有很多变体，新人先知道名字即可：
+
+\begin{itemize}
+  \item \textbf{宽线间距}（wide metal spacing）：线越宽，要求和旁边的间距越大。
+  \item \textbf{线端规则}（end-of-line，EOL）：线的端头附近要求更大的间距，因为端头光刻最难做准。
+  \item \textbf{最小台阶/凹口}（min step / notch）：图形边缘不能有太小的台阶或缺口。
+  \item \textbf{通孔间距、切割}：通孔之间、通孔和别的图形之间的距离。
+  \item \textbf{密度规则}：每个窗口里金属占比必须在一个范围里，这个在《物理验证：DRC、LVS 与形式验证》一章讲。
+\end{itemize}
+
+工具怎么知道这些规则？布线工具读 \textbf{LEF} 文件里的规则（简化版），签核时的 DRC 工具读晶圆厂给的完整规则文件（rule deck）。LEF 的规则是给布线器“照着画”用的，rule deck 是最后“验收”用的，后者更全、更严。
+
+\section{天线效应}
+
+\subsection{发生了什么}
+
+\textbf{天线效应}（antenna effect）是一个很“反直觉”的问题：电路设计完全正确，但芯片在\textbf{制造过程中}就被损坏了。
+
+金属是一层一层做上去的。做每一层金属时，要用等离子体刻蚀（plasma etching），等离子体里有带电粒子，会往刚刻好的金属线上“充电”。
+
+\begin{itemize}
+  \item 如果这根金属线连着一个晶体管的\textbf{栅极}（gate），而此时还没有连到任何能把电荷放走的地方（比如另一个单元的输出端，那里有扩散区可以导走电荷），电荷就只能堆在栅极上。
+  \item 栅极下面是一层极薄的栅氧化层（gate oxide）。电荷越积越多，电压越来越高，可能把栅氧击穿或者损伤，晶体管就坏了或变得不可靠。
+  \item 金属线越长（面积越大），收集的电荷越多，就像一根长长的\textbf{天线}在收集电荷，所以叫天线效应。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[gray!25] (0,0) rectangle (11,0.6);
+  % driver diffusion
+  \fill[red!30] (0.6,0.6) rectangle (1.8,0.85); \node at (1.2,0.3) {\scriptsize 驱动端扩散区};
+  % receiver gate
+  \fill[yellow!50] (8.2,0.6) rectangle (9.6,0.68); \node[above right] at (9.6,0.55) {\scriptsize 栅氧（很薄）};
+  \fill[gray!60] (8.4,0.68) rectangle (9.4,1.0); \node at (8.9,0.3) {\scriptsize 接收端栅极};
+  % contact up
+  \fill[black!70] (8.8,1.0) rectangle (9.0,1.6);
+  % long M1 connected to gate (already made)
+  \fill[orange!70] (3.0,1.6) rectangle (9.4,1.85);
+  \node at (5.6,1.05) {\scriptsize 已做好的长长的 M1（天线）};
+  % driver side contact
+  \fill[black!70] (1.1,0.85) rectangle (1.3,1.6);
+  \fill[orange!70] (0.8,1.6) rectangle (2.2,1.85);
+  % gap: M2 not made yet
+  \draw[dashed,thick,gray] (1.5,1.85) -- (1.5,2.8) -- (3.4,2.8) -- (3.4,1.85);
+  \node[above,align=center] at (2.45,2.8) {\scriptsize 将来由 M2 连通\\\scriptsize （此时还没做）};
+  % charges
+  \foreach \x in {3.5,4.3,5.1,5.9,6.7,7.5} \node[red] at (\x,1.45) {\small $+$};
+  \foreach \x in {4.6,5.6,6.6,7.6} \draw[->,red!70] (\x,3.0) -- (\x,1.95);
+  \node[red!70!black] at (7.0,3.3) {\small 刻蚀 M1 时，等离子体电荷落到线上};
+  \draw[->,very thick,red] (9.9,1.6) -- (9.1,0.75);
+  \node[right,red!70!black,align=left] at (9.9,1.8) {\scriptsize 电荷无处可去\\\scriptsize 只能冲击栅氧};
+\end{tikzpicture}
+\caption{天线效应：长金属只连着栅极、还没连到驱动端时，电荷积累到栅氧上}
+\label{s6-01:fig-antenna}
+\end{figure}
+
+\subsection{怎么衡量：天线比}
+
+晶圆厂用\textbf{天线比}（antenna ratio）来衡量风险：
+\[
+\text{天线比} = \frac{\text{连在栅极上的那段金属面积}}{\text{它连接的栅极面积}}
+\]
+金属越大、栅越小，比值越大，越危险。PDK 规定每层金属允许的最大天线比，超过了就是天线违例。有的规则只看单层（PAR，partial area ratio），有的把下面各层累加（CAR，cumulative area ratio）。OpenROAD 里用 \code{check\_antennas} 检查，会报告 PAR 和 CAR。
+
+\textbf{算例（示意数字）}：某层允许最大天线比 400。一根 M1 线宽 0.14$\mu$m、长 300$\mu$m，只连着一个栅面积 0.05$\mu$m$^2$ 的输入端：
+\[
+\frac{0.14 \times 300}{0.05} = \frac{42}{0.05} = 840 > 400 \quad\Rightarrow\quad\text{违例}
+\]
+这里的 400 和栅面积都是示意，真实值以 PDK 为准，而且很多工艺按侧壁面积算，不按顶面积算。
+
+\subsection{两种修法}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % left: jumper
+  \begin{scope}
+    \fill[gray!25] (0,0) rectangle (6,0.4);
+    \fill[gray!60] (5.0,0.4) rectangle (5.6,0.65);
+    \fill[black!70] (5.2,0.65) rectangle (5.4,1.2);
+    \fill[orange!70] (3.5,1.2) rectangle (5.6,1.4);
+    \fill[orange!70] (0.3,1.2) rectangle (2.8,1.4);
+    \fill[black!70] (2.6,1.4) rectangle (2.8,2.2);
+    \fill[black!70] (3.5,1.4) rectangle (3.7,2.2);
+    \fill[cyan!50!blue!60] (2.6,2.2) rectangle (3.7,2.45);
+    \node at (5.3,0.15) {\scriptsize 栅};
+    \node[align=center] at (3.15,2.85) {\scriptsize 跳到上层再下来};
+    \node[align=center] at (3,-0.45) {\small 方法一：跳线（jumper）};
+    \node[align=center] at (3,-0.95) {\scriptsize 栅极附近的 M1 只剩短短一段};
+  \end{scope}
+  % right: diode
+  \begin{scope}[xshift=7.2cm]
+    \fill[gray!25] (0,0) rectangle (6,0.4);
+    \fill[gray!60] (4.6,0.4) rectangle (5.2,0.65);
+    \fill[black!70] (4.8,0.65) rectangle (5.0,1.2);
+    \fill[orange!70] (0.3,1.2) rectangle (5.2,1.4);
+    \fill[blue!35] (3.4,0.25) rectangle (4.1,0.4);
+    \fill[black!70] (3.65,0.4) rectangle (3.85,1.2);
+    \node at (4.9,0.15) {\scriptsize 栅};
+    \node[align=center] at (3.2,1.85) {\scriptsize 二极管给电荷一条泄放路径};
+    \node[align=center] at (3,-0.45) {\small 方法二：天线二极管};
+    \node[align=center] at (3,-0.95) {\scriptsize 二极管紧挨着栅极放};
+  \end{scope}
+\end{tikzpicture}
+\caption{天线效应的两种修复方法（剖面示意）}
+\label{s6-01:fig-antenna-fix}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{跳线}（jumper，也叫 layer hopping）：在靠近栅极的地方把线断开，跳到更高一层金属再下来。这样在做 M1 时，栅极上只挂着很短一截 M1；等做到上一层时，整根线已经和驱动端连通，电荷可以从驱动端的扩散区放走。这是\textbf{首选}：不加器件，不改电路。
+  \item \textbf{天线二极管}（antenna diode）：在栅极旁边接一个反偏的小二极管。正常工作时它不导通，相当于不存在（只多了一点点电容）；制造时电荷积累，电压一高，二极管就把电荷泄放到衬底。代价是要占一个单元的位置，多一点负载电容。
+\end{enumerate}
+
+OpenROAD 的 \code{repair\_antennas} 命令在全局布线之后检查天线违例，并在违例线的栅极附近插入二极管；OpenROAD 的流程里也有只用跳线修复的选项。
+
+\section{双重图形：线太密，一次印不出来}
+
+\subsection{为什么需要}
+
+光刻机就像一台投影仪，把掩模版上的图形“印”到硅片上。投影仪的分辨率有极限：两条线靠得太近，印出来就糊成一片。主流的 193nm 浸没式光刻，单次曝光能印出的最小间距大约是 80nm 左右的 pitch（这是业界常说的量级，具体看工艺）。可先进工艺的 M1、M2 pitch 已经到了 40nm 以下，一次印不出来。
+
+\subsection{怎么做：拆成两张掩模}
+
+\textbf{双重图形}（double patterning）的思路很朴素：\textbf{把同一层的图形分到两张掩模上，分两次曝光}。每张掩模上的线距离都拉大了一倍，各自都能印清楚；两次的结果叠在一起，就得到了原本的密集图形。最常见的一种叫 LELE（litho-etch-litho-etch，光刻—刻蚀—光刻—刻蚀）。
+
+把图形分到两张掩模，在 EDA 里叫\textbf{着色}（coloring）：每个图形涂成“红色”或“蓝色”，表示放在哪张掩模上。规则是：\textbf{距离小于单次曝光极限的两个图形，必须颜色不同}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % left: proper coloring
+  \begin{scope}
+    \foreach \i/\c in {0/red!55,1/blue!45,2/red!55,3/blue!45,4/red!55}
+      \fill[\c] (\i*0.6,0) rectangle ++(0.3,2.5);
+    \node[align=center] at (1.35,-0.5) {\small 平行线：红蓝交替};
+    \node[align=center] at (1.35,-1.0) {\small 每张掩模上间距变成 2 倍 \ok};
+  \end{scope}
+  % middle: odd cycle
+  \begin{scope}[xshift=5cm]
+    \fill[red!55] (0,1.6) rectangle (1.0,2.2);
+    \fill[blue!45] (1.2,1.6) rectangle (2.2,2.2);
+    \fill[gray!50] (0.6,0.3) rectangle (1.6,1.4);
+    \draw[thick,dashed] (0.5,1.9) -- (1.7,1.9);
+    \draw[thick,dashed] (0.5,1.9) -- (1.1,0.85);
+    \draw[thick,dashed] (1.7,1.9) -- (1.1,0.85);
+    \node at (1.1,0.85) {\small ?};
+    \node[align=center] at (1.1,-0.5) {\small 三个图形两两太近};
+    \node[align=center] at (1.1,-1.0) {\small 两种颜色不够用 \bad};
+  \end{scope}
+  % right: fix by spacing
+  \begin{scope}[xshift=9.4cm]
+    \fill[red!55] (0,1.6) rectangle (1.0,2.2);
+    \fill[blue!45] (1.2,1.6) rectangle (2.2,2.2);
+    \fill[red!55] (1.2,0.0) rectangle (2.2,0.9);
+    \draw[thick,dashed] (0.5,1.9) -- (1.7,1.9);
+    \draw[thick,dashed] (1.7,1.9) -- (1.7,0.45);
+    \node[align=center] at (1.1,-0.5) {\small 把第三块挪远一点};
+    \node[align=center] at (1.1,-1.0) {\small 能着色了 \ok};
+  \end{scope}
+\end{tikzpicture}
+\caption{双重图形的着色：虚线连接的图形必须异色；三角形（奇数环）冲突无法着色}
+\label{s6-01:fig-dpt}
+\end{figure}
+
+问题来了：如果三个图形两两之间都太近（图 \ref{s6-01:fig-dpt} 中间），它们构成一个“三角形”，用两种颜色无论怎么涂，总有两个同色。这叫\textbf{着色冲突}（odd-cycle conflict，奇数环冲突）。只能改版图：把其中一个挪远。所以先进工艺的布线器在画线时就要同时考虑颜色，这是“横竖交替、规整排列”越来越重要的原因之一。
+
+更密的工艺还有三重、四重图形，或者自对准双重/四重图形（SADP/SAQP），以及直接用 13.5nm 的 EUV 光刻。新人知道“线太密要拆掩模、拆的时候会有冲突”这个核心思想即可。
+
+\begin{casestudy}[：先进工艺的密集金属层]
+\textbf{ASAP7}：这是亚利桑那州立大学和 Arm 合作发布的 7nm FinFET 预测性 PDK（不能真的流片，用于教学和研究），OpenROAD 流程支持它（咱们项目的 \code{asap7\_liberty.py} 脚本也用到了它的库）。它定义了 9 层布线金属 M1–M9，pitch 分四档往上增加：M1–M3 为 36nm，M4–M5 为 48nm，M6–M7 为 64nm，M8–M9 为 80nm，方向严格横竖交替。36nm 的 pitch 远小于 193nm 光刻单次曝光的能力，真实工艺里必须用 EUV 或多重图形才做得出来。
+
+\textbf{Intel 10nm}：Intel 在 IEDM 2017 发表的 10nm 工艺里，最底下的 M0、M1 pitch 分别是 40nm 和 36nm，用自对准四重图形（SAQP）制造，并且这两层改用钴（cobalt）而不是铜，以降低极细导线和通孔的电阻、提高抗电迁移能力。
+
+两个例子说明：越到先进工艺，下层金属越密、越难做，设计规则也越复杂，布线器的负担越重。
+
+来源：Clark 等，“ASAP7: A 7-nm FinFET Predictive Process Design Kit”，\textit{Microelectronics Journal}，2016；WikiChip Fuse，“IEDM 2017 + ISSCC 2018: Intel's 10nm, switching to cobalt interconnects”。
+\end{casestudy}
+
+\section{拥塞：路不够用了怎么办}
+
+\subsection{拥塞的样子}
+
+\textbf{拥塞}（congestion）就是某块区域里要走的线比能走的轨道多。轻的拥塞，布线器会\textbf{绕路}（detour）：本来直着走 50$\mu$m，结果绕了 120$\mu$m。绕路让线变长，电容和电阻都变大，时序变差。重的拥塞，布线器绕也绕不过去，最后剩下一堆短路和间距违例修不掉。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[red!20] (2.5,0) rectangle (5.5,3);
+  \node[red!60!black] at (4,2.6) {\small 拥塞区};
+  \foreach \y in {0.3,0.6,0.9,1.2,1.5,1.8,2.1} \draw[gray!70] (2.5,\y) -- (5.5,\y);
+  \fill[blue] (0.5,1.5) circle (3pt) node[left]{\small A};
+  \fill[blue] (7.5,1.5) circle (3pt) node[right]{\small B};
+  \draw[blue,dashed,thick] (0.5,1.5) -- (7.5,1.5);
+  \node[blue,below] at (4,1.45) {\scriptsize 理想：直线};
+  \draw[green!40!black,very thick] (0.5,1.5) -- (1.5,1.5) -- (1.5,3.6) -- (6.5,3.6) -- (6.5,1.5) -- (7.5,1.5);
+  \node[green!40!black,above] at (4,3.6) {\small 实际：绕过拥塞区，线变长};
+\end{tikzpicture}
+\caption{拥塞导致绕线：路径长了，延迟也大了}
+\label{s6-01:fig-detour}
+\end{figure}
+
+\subsection{拥塞从哪里来}
+
+\begin{itemize}
+  \item \textbf{单元太挤}：局部利用率（utilization）太高，单元一个挨一个，引脚密密麻麻，下层轨道全被引脚连接吃掉。
+  \item \textbf{连接太多}：比如一大片交叉开关（crossbar）、多路选择器，本来就是“所有人连所有人”。
+  \item \textbf{宏单元附近}：SRAM 等宏单元挡住了很多层，它们的引脚又集中在一条边上，线都挤到一个口子里。
+  \item \textbf{电源网络占了太多轨道}：电源条太密太宽。
+\end{itemize}
+
+\subsection{修复思路：从便宜到贵}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=orange!8,minimum width=10.5cm,minimum height=0.75cm,align=left,text width=10.2cm},
+  >=Stealth]
+  \node[box] (a) at (0,4.5) {\small\textbf{1. 布线层面}：允许多用几层、调整层容量、对个别线手工修};
+  \node[box] (b) at (0,3.4) {\small\textbf{2. 布局层面}：开启拥塞驱动布局、降局部密度（加 padding / 局部阻挡）};
+  \node[box] (c) at (0,2.3) {\small\textbf{3. 布局规划层面}：挪宏单元、加宽宏之间的通道、改电源网络};
+  \node[box] (d) at (0,1.2) {\small\textbf{4. 综合 / RTL 层面}：减少扇出、换实现结构、拆分大选择器};
+  \node[box] (e) at (0,0.1) {\small\textbf{5. 加面积}：降低整体利用率，芯片做大一点};
+  \draw[->,very thick,red!60] (5.9,4.7) -- (5.9,-0.1);
+  \node[right,align=left,red!60!black] at (6.0,2.3) {\small 越往下\\\small 改动越大\\\small 代价越高};
+\end{tikzpicture}
+\caption{拥塞的修复思路：先试便宜的，不行再往上游走}
+\label{s6-01:fig-fixladder}
+\end{figure}
+
+一个实用的判断：\textbf{如果全局布线就有大片连续的 overflow，别指望详细布线能救回来}，要回到布局或布局规划去改。如果只有零星几个点，通常是局部问题，在布线层面就能解决。
+
+DRC 违例的修复也类似。详细布线之后剩下的违例，先看是不是集中在某个地方：
+
+\begin{itemize}
+  \item 集中在宏单元的角上 $\rightarrow$ 宏周围留的空隙不够，加一圈布线阻挡或者加大间隔。
+  \item 集中在某种单元的引脚上 $\rightarrow$ 可能是这个单元的引脚太难接（pin access 问题），让布局工具别把它们挨着放。
+  \item 分散在各处、数量很少 $\rightarrow$ 多跑几轮详细布线迭代，或者对这几处做局部重布（ECO route）。
+\end{itemize}
+
+\begin{casestudy}[：Basilisk 用开源工具布通一颗 Linux SoC]
+ETH Zürich 的 Basilisk 是一颗能启动 Linux 的 RV64GC 片上系统，用 IHP 开放的 130nm 工艺，全部采用开源工具 Yosys + OpenROAD 实现。最初论文报告逻辑约 1.1 MGE（百万等效门），裸片面积 39mm$^2$（核心 21mm$^2$），典型条件下频率 77MHz；经参数与拥塞调优后，核心利用率提升至 55\%，裸片最终缩小到 34mm$^2$。
+
+和本章最相关的一点：为了让详细布线顺利完成，他们用命令 \code{set\_global\_routing\_layer\_adjustment}（见前文）把\textbf{最底下两层金属的目标利用率降低了 30\%}，并使用了 OpenROAD 的布线驱动（routability-driven）布局模式。这正是上面讲的“给全局布线少报一点容量，换取详细布线的成功”。论文说，流片时 Basilisk 的布局布线完成后 DRC 违例为零。
+
+来源：Sauter 等，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，arXiv:2405.04257，2024。
+\end{casestudy}
+
+\begin{backend}
+布线是物理实现的最后一大步。它的产出（真实的金属形状）决定了每根线的真实电阻和电容，下一章《寄生参数与信号完整性》就从这里开始：把这些金属的 $R$、$C$ 提取出来，算出真正的延迟。布线留下的 DRC 违例，则会在《物理验证：DRC、LVS 与形式验证》一章被签核工具最终验收。
+\end{backend}
+
+\section{动手试试}
+
+\begin{tryit}
+如果你已经按《搭建开源后端环境 OpenROAD》一章装好了 OpenROAD-flow-scripts，可以跑一个小设计（比如自带的 \code{gcd}）到布线阶段，然后：
+\begin{enumerate}
+  \item 在 \code{logs} 目录里找全局布线的日志，看里面每层的容量、使用量和 overflow 统计。
+  \item 在 GUI 里打开布线后的结果，打开“Heat Maps $\rightarrow$ Routing Congestion”，看看拥塞集中在哪里。
+  \item 把 \code{CORE\_UTILIZATION} 调高（比如从 40 调到 70），重新跑，比较 overflow 和最终 DRC 数量的变化。
+\end{enumerate}
+\end{tryit}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“布线完成”不等于“布线成功”}。工具跑完了，可能还剩几百个 DRC 违例，一定要看最后的违例数。
+  \item \textbf{只盯着 DRC 数量，忽略时序}。为了消除拥塞，布线器绕了很远的路，DRC 干净了，时序却崩了。布线后一定要重新跑时序。
+  \item \textbf{以为天线二极管越多越好}。二极管占面积、加电容，首选跳线；二极管是补充手段。
+  \item \textbf{把 LEF 里的规则当成全部规则}。布线器看到的只是简化版，最终以晶圆厂的 DRC 规则文件为准。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 芯片有多层金属，下层细密、上层宽厚；相邻层优选方向横竖交替，靠通孔换层。
+  \item 每层上的线落在等距的布线轨道上，pitch 约等于最小线宽加最小间距。
+  \item 布线三步：全局布线（gcell、容量、需求、overflow）$\to$ 轨道分配 $\to$ 详细布线（满足全部规则）。
+  \item 基本设计规则：最小宽度、最小间距、最小面积、通孔包围；违反任何一条就是一个 DRC 违例。
+  \item 天线效应发生在制造中：长金属只连着栅极时电荷会击伤栅氧；修法是跳线（首选）和天线二极管。
+  \item 线太密时一层要拆成两张掩模（双重图形），相近图形必须异色，三角形关系会产生着色冲突。
+  \item 拥塞导致绕线和 DRC；修复从布线层面往上游（布局、布局规划、RTL）逐级升级。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 为什么相邻两层金属的优选方向要相反？如果所有层都走横向，会出什么问题？
+  \item 某 gcell 的一条边容量是 12 条轨道，全局布线规划了 15 根线穿过它。overflow 是多少？如果用 \code{set\_global\_routing\_layer\_adjustment} 把这一层的容量减掉 25\%，在规划阶段这条边的容量会变成多少？为什么有人愿意主动减少容量？
+  \item 按 sky130 的数字：met1 最小宽度 0.14$\mu$m、最小面积 0.083$\mu$m$^2$。一块宽 0.17$\mu$m、长 0.45$\mu$m 的 met1 小方块是否满足最小面积？如果不满足，宽度不变的话长度至少要多少？
+  \item 一根 M1 线长 500$\mu$m，宽 0.1$\mu$m，只连着一个栅面积为 0.08$\mu$m$^2$ 的输入端，规则允许的最大天线比为 500（示意）。是否违例？请给出两种修复办法，并说出你优先选哪种、为什么。
+  \item 有四根平行线 A、B、C、D，相邻的两两之间都小于单次曝光极限，A 和 C、B 和 D 之间距离足够。能否用两种颜色着色？如果再加一个图形 E，它离 A 和 B 都很近，会怎样？
+  \item 详细布线后剩下 2000 个 DRC 违例，全都集中在芯片中间一块放满了 SRAM 的区域附近，全局布线报告显示这一片 overflow 很大。你会先从哪个层面修？说说理由。
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+同一层上的线必须互不接触，否则就是短路。如果一层只走一个方向，同层的线都是平行的，天然不交叉。相邻两层一横一竖，任何两点之间都可以用“先横后竖”的方式连接：在 M1 上横着走，到拐点打通孔到 M2 竖着走。
+
+如果所有层都走横向，那么任何需要竖向移动的连接都没法完成（除非在某层上走非优选方向，而那样同层的横线就会挡路）。另外，所有层同向时，上下层的线会大面积平行重叠，层间耦合电容很大，串扰严重。横竖交替时，上下层只在交叉点有一小块重叠，耦合小得多。
+
+\textbf{第 2 题。}
+overflow $= \max(0,\ 15-12) = 3$，说明这条边上有 3 根线“没地方走”。
+
+容量减掉 25\%：$12 \times (1-0.25) = 9$ 条。在规划阶段，全局布线器就认为这里只能走 9 根，会更早地把多余的线分流到别的路线。
+
+为什么主动减少？全局布线只是数轨道，它不知道通孔会占用旁边轨道、单元引脚会挡路、线端规则要求额外空间等细节。如果按“满容量”规划，到了详细布线时才发现实际可用的轨道没那么多，就会产生大量违例而且很难修。少报一点容量，相当于给详细布线留余量，以全局布线时多绕一点点为代价，换取详细布线的成功。Basilisk 把最底下两层降 30\% 就是这个思路。
+
+\textbf{第 3 题。}
+面积 $= 0.17 \times 0.45 = 0.0765\,\mu\text{m}^2 < 0.083\,\mu\text{m}^2$，不满足最小面积规则 m1.6，是一个违例。
+
+宽度保持 0.17$\mu$m，长度至少：
+\[
+L \ge \frac{0.083}{0.17} \approx 0.488\,\mu\text{m}
+\]
+实际布线时还要对齐制造网格，所以工具会把它拉长到不小于 0.49$\mu$m 的某个网格值。注意：这块金属宽度 0.17$\mu$m 大于 0.14$\mu$m，宽度规则是满足的，违反的只是面积规则。一个图形可以满足一条规则而违反另一条，DRC 是逐条检查的。
+
+\textbf{第 4 题。}
+金属面积 $= 500 \times 0.1 = 50\,\mu\text{m}^2$，天线比 $= 50 / 0.08 = 625 > 500$，违例。
+
+修复办法：
+\begin{itemize}
+  \item \textbf{跳线}：在靠近这个输入端的地方，让线跳到 M2（或更高层）再回到 M1 接到栅极。这样在做 M1 那一步时，连在栅极上的 M1 只剩靠近栅极的一小段，比如 20$\mu$m，天线比降为 $2/0.08 = 25$，远低于 500。做到 M2 时整根线已经和驱动端连通，电荷能从驱动端放走。
+  \item \textbf{天线二极管}：在栅极旁边插一个二极管单元，制造时为电荷提供泄放路径。
+\end{itemize}
+
+优先选跳线。它不增加器件，不占单元位置，不给这根线增加负载电容。二极管虽然简单可靠，但要占布局位置（可能本来就很挤），还给线增加了一点电容。不过跳线需要上层有空余轨道；如果上层也很拥挤，或者跳线次数太多带来过多通孔电阻，就用二极管。实际工具通常两者结合。
+
+\textbf{第 5 题。}
+四根线的冲突关系是 A–B、B–C、C–D，是一条链（A–C、B–D 距离够，不冲突）。链可以交替着色：A 红、B 蓝、C 红、D 蓝。没有问题。
+
+加入 E 后，E 和 A、B 都冲突。A 和 B 本身也冲突，于是 A、B、E 三者两两冲突，形成一个三角形（奇数环）。A 红、B 蓝，那么 E 既不能红（和 A 冲突）也不能蓝（和 B 冲突），无法着色。只能修改版图：把 E 挪远，使它至少和 A、B 中的一个距离足够；或者调整 A、B 的位置。这种冲突在先进工艺里由布线器和 DRC 工具专门检查。
+
+\textbf{第 6 题。}
+从\textbf{布局规划层面}开始修。理由：
+\begin{itemize}
+  \item 违例集中在一片区域，而且全局布线阶段那里就有大量 overflow，说明这块区域的布线资源\textbf{根本不够}，不是详细布线器“没布好”。多跑几轮详细布线也变不出轨道来。
+  \item 这片区域放满了 SRAM，宏单元会挡住若干层金属，引脚又集中在某些边上，宏之间的通道里挤满了线。
+\end{itemize}
+具体做法：把 SRAM 之间的通道加宽，或调整 SRAM 的朝向让引脚朝向逻辑一侧；检查电源网络是否在这片区域占了过多轨道；在宏附近设置布局阻挡，避免标准单元挤进通道。改完重新布局、全局布线，先确认 overflow 降下来，再做详细布线。这就是图 \ref{s6-01:fig-fixladder} 里“问题在哪一层，就在哪一层修”的思路。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+\begin{itemize}
+  \item SkyWater SKY130 PDK 文档：\url{https://skywater-pdk.readthedocs.io}
+  \item OpenROAD 文档（grt、drt、ant 模块）：\url{https://openroad.readthedocs.io}
+  \item Andrew B. Kahng, Jens Lienig, Igor L. Markov, Jin Hu，\textit{VLSI Physical Design: From Graph Partitioning to Timing Closure}，Springer，2011（第 5、6 章讲全局布线和详细布线）
+  \item L. T. Clark 等，“ASAP7: A 7-nm FinFET Predictive Process Design Kit”，\textit{Microelectronics Journal}，vol. 53，2016
+  \item P. Sauter 等，“Insights from Basilisk”，arXiv:2405.04257
+\end{itemize}

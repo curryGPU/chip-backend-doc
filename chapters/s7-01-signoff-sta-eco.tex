@@ -1,0 +1,565 @@
+\chapter{签核时序与 ECO}
+
+\begin{goal}
+\begin{itemize}
+  \item 说清楚“签核 STA”和实现阶段的 STA 差在哪里：寄生参数、模式、角、SI
+  \item 会数多模式多角（MCMM）的场景，知道一份签核标准清单里有哪些项目
+  \item 理解 ECO 是什么，分清时序 ECO、功能 ECO、只改金属层的 ECO
+  \item 知道备用单元（spare cell）为什么要提前撒在芯片上
+  \item 了解 ECO 的流程，以及为什么它要一轮轮迭代直到收敛
+\end{itemize}
+\end{goal}
+
+前面几章，布局、时钟树、布线的每一步，工具都在“边做边看时序”。可是这些时序都是工具自己内部估算的，为了跑得快做了不少简化。到了流片之前，必须有一次\textbf{最严格、最完整、大家都认可}的时序检查，结果过了才能交给工厂。这次检查叫\textbf{签核}（sign-off）。签核时发现的问题，不能再从头跑一遍流程来修，而要用“打补丁”的方式小范围修改，这就是 \textbf{ECO}（engineering change order，工程变更）。
+
+\section{打个比方：装修验收和返工}
+
+想象你在装修房子。
+
+\begin{itemize}
+  \item 施工过程中，工人自己拿卷尺量一量、拿水平仪比一比，觉得差不多就继续干。这是\textbf{实现阶段的检查}：快，但是粗。
+  \item 完工后，监理带着全套仪器来验收：每面墙都量、每个插座都测、冬天和夏天的情况都要考虑。这是\textbf{签核}：慢，但是全，而且以它为准。
+  \item 验收时发现一个插座位置不对。你不会把房子拆了重盖，而是\textbf{只改这一处}，改完再请监理复查。这就是 \textbf{ECO}。
+  \item 如果墙已经刷好了漆，改插座就只能“走明线”或者利用预先埋好的备用线管。这就像\textbf{只改金属层的 ECO} 和\textbf{备用单元}。
+\end{itemize}
+
+\section{签核 STA 和实现阶段 STA 有什么不同}
+
+\subsection{同样是 STA，为什么要做两遍}
+
+布局布线工具（Innovus、ICC2、OpenROAD）内部都带一个时序引擎，在优化的每一步都要调用成千上万次。为了速度，它会做简化：用估算的线长代替真实布线、只看少数几个角、不算或简化算串扰。
+
+签核 STA 用的是独立的、经过晶圆厂认证的时序工具，比如 Synopsys PrimeTime、Cadence Tempus。它跑得慢，但每一项都按最严格的方式算。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,minimum width=5.6cm,minimum height=0.62cm,align=left,font=\small,text width=5.4cm,inner sep=2pt},
+  >=Stealth]
+  \node[font=\bfseries] at (0,4.3) {实现阶段 STA};
+  \node[font=\bfseries] at (7.2,4.3) {签核 STA};
+  \node[box,fill=gray!10] at (0,3.6) {寄生：估算 / 全局布线 RC};
+  \node[box,fill=gray!10] at (0,2.85) {角：1--3 个主要角};
+  \node[box,fill=gray!10] at (0,2.1) {模式：主功能模式为主};
+  \node[box,fill=gray!10] at (0,1.35) {串扰 SI：不算或简化};
+  \node[box,fill=gray!10] at (0,0.6) {OCV：简单的统一降额};
+  \node[box,fill=gray!10] at (0,-0.15) {工具：布局布线工具自带引擎};
+  \node[box,fill=green!10] at (7.2,3.6) {寄生：签核提取工具出的 SPEF};
+  \node[box,fill=green!10] at (7.2,2.85) {角：全部 PVT 角 $\times$ RC 角};
+  \node[box,fill=green!10] at (7.2,2.1) {模式：功能、测试、低功耗等全部};
+  \node[box,fill=green!10] at (7.2,1.35) {SI：打开，算 delta 和噪声};
+  \node[box,fill=green!10] at (7.2,0.6) {OCV：AOCV / POCV 精细模型};
+  \node[box,fill=green!10] at (7.2,-0.15) {工具：PrimeTime / Tempus 等};
+  \foreach \y in {3.6,2.85,2.1,1.35,0.6,-0.15} \draw[->,thick,gray] (2.95,\y) -- (4.25,\y);
+  \node[font=\small,align=center] at (3.6,-0.95) {快、粗、用来\textbf{指导优化} \quad$\Longrightarrow$\quad 慢、全、用来\textbf{判定能否流片}};
+\end{tikzpicture}
+\caption{实现阶段 STA 与签核 STA 的对比}
+\label{s7-01:fig-compare}
+\end{figure}
+
+逐条说明：
+
+\begin{enumerate}
+  \item \textbf{寄生参数}：签核必须读入由签核级提取工具（StarRC、Quantus 等）从最终版图提取的 SPEF，见上一章《寄生参数与信号完整性》。布局布线工具内部的 RC 估算和它会有差别。
+  \item \textbf{全部的角}：《工艺角、片上偏差与时序修复》一章讲过 PVT 角。签核时，每个 PVT 角还要和每个 RC 角组合，一个都不能漏。
+  \item \textbf{全部的模式}：芯片不只是“正常工作”一种状态，还有扫描测试、低功耗、不同频率档位等，每种模式的时钟和约束都不一样。
+  \item \textbf{SI 打开}：签核必须做串扰延迟和噪声分析。
+  \item \textbf{更精细的 OCV}：用 AOCV（按路径深度和距离调整降额）或 POCV（参数化的统计偏差）代替一刀切的降额系数，既不漏掉风险，也减少不必要的悲观。
+\end{enumerate}
+
+\subsection{相关性（correlation）}
+
+一个很实际的问题：布局布线工具说时序过了，签核工具却说没过。两者的差别叫\textbf{相关性}偏差（miscorrelation）。差别太大，优化就是“对着错误的靶子打枪”。所以后端团队通常会让两个工具尽量用相同的设置，并在实现阶段给时序留一点余量（比如要求实现阶段 slack 至少 $+10$ps），来吸收这部分差别。
+
+\section{多模式多角（MCMM）}
+
+\subsection{场景的组合}
+
+把“模式”和“角”组合起来，每一种组合叫一个\textbf{场景}（scenario）。同时分析多个模式、多个角，叫 \textbf{MCMM}（multi-mode multi-corner）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.25cm,y=0.75cm]
+  \foreach \c [count=\i] in {SS/0.81V/125°C, SS/0.81V/$-40$°C, TT/0.9V/25°C, FF/0.99V/$-40$°C, FF/0.99V/125°C}
+    \node[font=\scriptsize,rotate=35,anchor=south west] at (\i+0.15,4.05) {\c};
+  \foreach \m [count=\j] in {功能模式,扫描移位,扫描捕获,低功耗}
+    \node[font=\small,anchor=east] at (0.9,4.5-\j) {\m};
+  \foreach \i in {1,...,5} \foreach \j in {1,...,4}
+    \draw[gray] (\i,4-\j) rectangle ++(1,1);
+  % setup: SS corners; hold: FF corners + all
+  \foreach \i/\j/\t/\c in {1/1/S/orange!50, 2/1/S/orange!50, 3/1/S\,H/yellow!40, 4/1/H/cyan!30, 5/1/H/cyan!30,
+                          1/2/S/orange!50, 4/2/H/cyan!30, 5/2/H/cyan!30,
+                          1/3/S/orange!50, 2/3/S/orange!50, 4/3/H/cyan!30, 5/3/H/cyan!30,
+                          1/4/S/orange!50, 3/4/S\,H/yellow!40, 5/4/H/cyan!30}
+    \fill[\c] (\i,4-\j) rectangle ++(1,1) node[midway,font=\scriptsize,black]{\t};
+  \foreach \i in {1,...,5} \foreach \j in {1,...,4}
+    \draw[gray] (\i,4-\j) rectangle ++(1,1);
+  \node[font=\scriptsize,align=left,anchor=west] at (6.3,3.0) {\colorbox{orange!50}{S} 查 setup（慢角）};
+  \node[font=\scriptsize,align=left,anchor=west] at (6.3,2.2) {\colorbox{cyan!30}{H} 查 hold（快角）};
+  \node[font=\scriptsize,align=left,anchor=west] at (6.3,1.4) {空白：该组合没被选中};
+  \node[font=\scriptsize,align=left,anchor=west] at (6.3,0.6) {每格还要再乘 RC 角};
+\end{tikzpicture}
+\caption{MCMM 场景矩阵（示意：哪些格子要查哪种检查，实际以项目的签核规范为准）}
+\label{s7-01:fig-mcmm}
+\end{figure}
+
+\subsection{算一算场景数}
+
+假设一个项目（示意）：
+
+\begin{itemize}
+  \item 4 种模式：功能、扫描移位、扫描捕获、低功耗；
+  \item 5 个 PVT 角：如图 \ref{s7-01:fig-mcmm}；
+  \item 5 个 RC 角：Cmax、Cmin、RCmax、RCmin、Typical。
+\end{itemize}
+
+全部组合：$4 \times 5 \times 5 = 100$ 个场景。每个场景跑一次签核 STA，大设计一次可能要几个小时、上百 GB 内存。所以实际会\textbf{挑选}：比如 setup 主要看慢角配 Cmax/RCmax，hold 主要看快角配 Cmin/RCmin，扫描移位频率低只查 hold，等等。挑剩下的可能只有二三十个，但这需要经验和对工艺的理解，不能随便删。
+
+\begin{keypoint}
+签核的原则：\textbf{每一个可能出现的工作状态，都必须有至少一个场景覆盖它的最坏情况}。删减场景可以，但要能说清楚“被删的场景为什么不可能比留下的更坏”。
+\end{keypoint}
+
+PrimeTime 支持把多个场景分发到多台机器上同时分析，再汇总结果，这叫 DMSA（distributed multi-scenario analysis）。
+
+\section{签核标准清单}
+
+“时序过了”到底是什么意思？每个项目会有一份书面的签核标准（sign-off criteria）。下面是一个典型清单（具体数字由项目定）：
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lXl}
+\toprule
+检查项 & 要求 & 在哪看 \\
+\midrule
+setup & 全部场景 WNS $\ge 0$（或 $\ge$ 项目规定的余量） & \code{report\_timing -delay\_type max} \\
+hold & 全部场景 WNS $\ge 0$ & \code{report\_timing -delay\_type min} \\
+恢复 / 移除时间（recovery / removal） & 异步复位/置位释放满足时序 & \code{report\_timing} \\
+最大转换时间（max transition） & 没有违例 & \code{report\_constraint} \\
+最大电容（max capacitance） & 没有违例 & \code{report\_constraint} \\
+最大扇出（max fanout） & 没有违例（如有约束） & \code{report\_constraint} \\
+最小脉冲宽度（min pulse width） & 时钟脉冲不能太窄 & 脉冲宽度检查 \\
+时钟门控检查 & 门控使能的 setup/hold 满足 & 时钟门控检查 \\
+串扰噪声 & 毛刺不超过噪声容限 & 噪声报告 \\
+未约束的路径 & 数量为 0，或者都有解释 & \code{check\_timing} \\
+约束本身 & SDC 已评审，没有可疑的 false path & 约束检查 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+几点说明：
+\begin{itemize}
+  \item \textbf{WNS 和 TNS}：WNS（worst negative slack）是最差的那条路径的 slack；TNS（total negative slack）是所有违例路径的 slack 之和。签核时看 WNS 是否 $\ge 0$，TNS 用来判断“问题有多大面积”。
+  \item \textbf{没约束的路径最危险}。一条路径没被约束，STA 根本不查它，报告里也看不到它违例。所以 \code{check\_timing} 报出的“unconstrained endpoints”必须清零或逐条解释。
+  \item \textbf{约束错了，结果就是错的}。比如有人为了让报告好看，随手加了一条 \code{set\_false\_path}，把一条真正的路径排除掉了。签核时必须审查约束。
+\end{itemize}
+
+\begin{casestudy}[：项目 tensor\_slice 离签核还有多远]
+读 \code{.eda\_staging/tensor\_slice/eda.toml}，目标是 \code{clk\_i} 周期 1.25ns（800MHz），角只有一个 \code{tt\_v0p9\_25c}。\code{.eda\_staging/tensor\_slice\_out/summary.json} 记录 DC 综合跑了 17400.9 秒后超时，没有面积和时序结果。项目自己的 \code{rtl/impl/asic/} 下有用 OpenSTA 做逐端点分析的脚本（\code{sta\_endpoints.tcl}、\code{sta\_modules.py}），我们读到的这些脚本里没有读入 SPEF 的步骤，分析对象是综合后的网表。
+
+对照本章：这些都属于\textbf{综合阶段的时序估计}，离签核还差：布局布线后的 SPEF、全部 PVT 和 RC 角（目前只有一个 TT 角）、SI 分析、hold 检查（在快角下才有意义）、多种模式。这不是批评，项目本来就处在前期；这个对照只是帮你建立“签核到底要多全”的直觉。
+\end{casestudy}
+
+\section{ECO：流片前的“打补丁”}
+
+\subsection{为什么不重新跑一遍流程}
+
+签核时发现 50 条路径 hold 违例。最直接的想法：回到综合，改约束，重跑布局布线。可是：
+
+\begin{itemize}
+  \item 一个大设计从综合跑到布线完成，可能要几天甚至一两周；
+  \item 重跑的结果会\textbf{整体变化}：今天修好的 50 条路径过了，可能又冒出 80 条新的违例，永远收敛不了；
+  \item 前面已经验证过的大量结果（DRC、LVS、IR 分析）全部作废。
+\end{itemize}
+
+所以到了后期，团队会\textbf{冻结}设计，之后所有修改都用 ECO 的方式：\textbf{只改需要改的那一小块，其余一律不动}。
+
+\subsection{ECO 的三种类型}
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+类型 & 为了什么 & 改什么 & 典型手段 \\
+\midrule
+时序 ECO & 修 setup/hold/DRV & 单元大小、缓冲器 & 换单元、插缓冲、换阈值 \\
+功能 ECO & 修逻辑 bug & 逻辑本身 & 加门、改连线 \\
+金属层 ECO & 流片后/晶圆已开工 & 只改金属层 & 用备用单元重新连线 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\section{时序 ECO}
+
+\subsection{修 setup：让慢路径变快}
+
+和《延迟从哪来，时序违例怎么修》一章讲的方法完全一样，只是改动量很小、很精准：
+
+\begin{itemize}
+  \item \textbf{换大单元}（upsize）：把路径上最慢的门换大一号。
+  \item \textbf{换低阈值单元}（VT swap）：把普通阈值（RVT）的单元换成低阈值（LVT）的同功能同尺寸单元，更快，但漏电更大。好处是\textbf{单元大小不变}，不用挪位置。
+  \item \textbf{插缓冲器}：长线中间插缓冲器，或者把一个大扇出拆开。
+\end{itemize}
+
+\subsection{修 hold：让快路径变慢}
+
+hold 违例是数据到得\textbf{太早}。修法是在路径上\textbf{加延迟}：插入专门的延迟单元（delay cell）或缓冲器，或者把单元换小、换成高阈值的。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.1cm,y=1cm]
+  % before
+  \node[anchor=east,font=\small] at (-2,2.2) {修之前};
+  \foreach \a/\b/\n/\c in {0/25/clk$\to$Q/gray!25, 25/40/BUF/blue!15}
+    \draw[fill=\c] (\a,1.9) rectangle (\b,2.5) node[midway,font=\scriptsize]{\n};
+  \node[anchor=west,font=\small] at (66,2.2) {40ps，要求 $\ge$ 55ps，slack $=-15$ \bad};
+  % after
+  \node[anchor=east,font=\small] at (-2,1.0) {修之后};
+  \foreach \a/\b/\n/\c in {0/25/clk$\to$Q/gray!25, 25/40/BUF/blue!15, 40/62/DLY/orange!30}
+    \draw[fill=\c] (\a,0.7) rectangle (\b,1.3) node[midway,font=\scriptsize]{\n};
+  \node[anchor=west,font=\small] at (66,1.0) {62ps，slack $=+7$ \ok};
+  \draw[red,dashed,thick] (55,0.4) -- (55,2.8) node[above,font=\scriptsize]{hold 要求 55ps};
+\end{tikzpicture}
+\caption{hold ECO：在过快的路径上插入一个延迟单元（示意数字）}
+\label{s7-01:fig-hold-eco}
+\end{figure}
+
+\subsection{最难的情况：setup 和 hold 打架}
+
+插延迟单元修 hold，可能让同一段逻辑上\textbf{另一条}经过这里的路径 setup 变差。所以时序 ECO 工具在修 hold 时，必须同时看所有场景的 setup，挑一个“修 hold 又不伤 setup”的位置插。这就是为什么 ECO 要在 MCMM 下一起做。
+
+\textbf{算例}：一个公共节点 N，经过它的路径 A 的 hold slack 是 $-12$ps，路径 B 的 setup slack 是 $+8$ps。如果在 N 后面插一个 15ps 的延迟单元：A 的 hold slack 变成 $+3$ps，但 B 的 setup slack 变成 $8-15=-7$ps，新的违例。正确做法是把延迟插在\textbf{只属于 A}、不属于 B 的那一段上，比如 A 的终点触发器 D 端前面。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.8cm,minimum height=0.8cm,font=\scriptsize},
+  g/.style={draw,rounded corners,minimum width=0.9cm,minimum height=0.6cm,font=\scriptsize},
+  >=Stealth]
+  \node[ff] (s) at (0,0) {FF1};
+  \node[g] (n) at (3.4,0) {N};
+  \node[g] (b) at (6.0,1.0) {逻辑};
+  \node[ff] (ea) at (9.0,-1.0) {FF2};
+  \node[ff] (eb) at (9.0,1.0) {FF3};
+  \draw[->] (s) -- (n);
+  \draw[->] (n) |- (b);
+  \draw[->] (b) -- (eb);
+  \draw[->] (n) |- (ea);
+  \node[font=\scriptsize,above] at (6.0,1.35) {路径 B（FF1$\to$FF3）：setup $+8$};
+  \node[font=\scriptsize,below] at (6.0,-1.45) {路径 A（FF1$\to$FF2）：hold $-12$};
+  \node[draw,red,fill=red!10,font=\scriptsize] at (1.7,0) {\bad 插这里};
+  \node[font=\scriptsize,red,below] at (1.7,-0.3) {A、B 共用段};
+  \node[draw,green!50!black,fill=green!10,font=\scriptsize] at (6.6,-1.0) {\ok 插这里};
+\end{tikzpicture}
+\caption{修 hold 要插在只影响 A、不影响 B 的地方}
+\label{s7-01:fig-hold-place}
+\end{figure}
+
+\subsection{工具怎么做}
+
+PrimeTime 提供 ECO 命令：\code{fix\_eco\_timing}（按 \code{-type setup} 或 \code{-type hold} 修时序，手段包括换单元、插缓冲器）和 \code{fix\_eco\_drc}（修最大转换时间、最大电容、噪声等违例）。修完用 \code{write\_changes} 把改动写成一个脚本，交给布局布线工具执行：
+
+\begin{lstlisting}[language=Tcl]
+# PrimeTime 中（示意流程）
+fix_eco_drc    -type max_transition
+fix_eco_timing -type setup
+fix_eco_timing -type hold
+write_changes -format icc2tcl -output eco_changes.tcl
+\end{lstlisting}
+
+ECO 脚本里是一条条非常具体的修改，比如：
+\begin{itemize}
+  \item 把实例 \code{u\_alu/U123} 从 \code{NAND2\_X1} 换成 \code{NAND2\_X2}；
+  \item 在线网 \code{u\_ctrl/n45} 上插一个 \code{BUF\_X1}。
+\end{itemize}
+布局布线工具读入后，只把新加或变大的单元放到附近的空位上（ECO placement），只重布受影响的线（ECO route），其他一概不动。
+
+\section{功能 ECO}
+
+\subsection{为什么会有}
+
+后端都快做完了，验证团队发现了一个逻辑 bug：比如某个状态机在一种罕见情况下少等了一个周期。改 RTL 当然要改，但如果重新综合，整个网表都会变，后端前功尽弃。于是：
+
+\begin{enumerate}
+  \item 前端在 RTL 里改 bug（新 RTL）；
+  \item 后端在\textbf{现有网表}上手工或用工具做出等价的最小修改：加几个门、改几根连线；
+  \item 用形式等价性检查（LEC，见《物理验证：DRC、LVS 与形式验证》一章）证明：\textbf{改后的网表和新 RTL 完全等价}。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.9,transform shape]
+  % before
+  \draw (0,0) node[and port] (a1) {};
+  \draw (a1.in 1) -- ++(-0.4,0) node[left]{\small en};
+  \draw (a1.in 2) -- ++(-0.4,0) node[left]{\small req};
+  \draw (a1.out) -- ++(0.6,0) node[right]{\small go};
+  \node at (0,-1.3) {\small 修改前：go = en \& req};
+  % after
+  \begin{scope}[xshift=7cm]
+    \draw (0,0.4) node[and port] (a2) {};
+    \draw (a2.in 1) -- ++(-0.4,0) node[left]{\small en};
+    \draw (a2.in 2) -- ++(-0.4,0) node[left]{\small req};
+    \draw (2.5,0) node[and port] (a3) {};
+    \draw (a2.out) -- (a3.in 1);
+    \draw (1.3,-0.9) node[not port,scale=0.7] (inv) {};
+    \draw (inv.in) -- ++(-0.6,0) node[left]{\small busy};
+    \draw (inv.out) -| ($(a3.in 2)+(-0.25,0)$) -- (a3.in 2);
+    \draw (a3.out) -- ++(0.6,0) node[right]{\small go};
+    \draw[red,dashed,rounded corners] (0.9,-1.35) rectangle (3.1,0.65);
+    \node[red,font=\scriptsize] at (2.0,0.9) {ECO 加的门};
+    \node at (1.0,-1.8) {\small 修改后：go = en \& req \& !busy};
+  \end{scope}
+\end{circuitikz}
+\caption{功能 ECO：在网表上直接加一个反相器和一个与门（示意）}
+\label{s7-01:fig-func-eco}
+\end{figure}
+
+商用工具里，Cadence Conformal ECO 和 Synopsys Formality ECO 可以自动比较新旧 RTL 和旧网表，生成最小的网表修改补丁。小的改动也常由工程师手工完成。
+
+\subsection{功能 ECO 的流程}
+
+功能 ECO 改了逻辑，必然影响时序。所以功能 ECO 之后要再做一遍时序 ECO：新加的门放到哪、线怎么走、会不会造成新的 setup/hold 违例。
+
+\section{只改金属层的 ECO 与备用单元}
+
+\subsection{掩模很贵，底层最贵}
+
+芯片制造要用几十张\textbf{掩模}（mask），每层图形一张。先进工艺一整套掩模的费用非常高，而且\textbf{最下面几层}（晶体管、接触孔、最底层金属）最精细，掩模最贵、制造时间也最长。
+
+如果修改只涉及\textbf{上面的金属层和通孔}，就只要重做这几张掩模，底下晶体管那些层完全不用动。更妙的是：工厂可以先把晶圆的底层做好，停在某一层金属之前“等着”（这种做法常叫 wafer hold 或 metal hold），改好的金属掩模一到就接着做，节省大量时间。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[red!25] (0,0) rectangle (6,0.6);  \node[font=\small] at (3,0.3) {晶体管、阱、多晶硅（FEOL）};
+  \fill[orange!35] (0,0.7) rectangle (6,1.3); \node[font=\small] at (3,1.0) {接触孔、M1};
+  \fill[cyan!20] (0,1.4) rectangle (6,2.0); \node[font=\small] at (3,1.7) {V1、M2};
+  \fill[cyan!20] (0,2.1) rectangle (6,2.7); \node[font=\small] at (3,2.4) {V2、M3};
+  \fill[cyan!20] (0,2.8) rectangle (6,3.4); \node[font=\small] at (3,3.1) {V3、M4};
+  \fill[cyan!20] (0,3.5) rectangle (6,4.1); \node[font=\small] at (3,3.8) {更高层金属};
+  \draw[decorate,decoration={brace,amplitude=6pt}] (6.2,4.1) -- (6.2,1.4)
+     node[midway,right=8pt,align=left,font=\small]{金属层 ECO 只改这些掩模\\（相对便宜、快）};
+  \draw[decorate,decoration={brace,amplitude=6pt}] (6.2,1.3) -- (6.2,0)
+     node[midway,right=8pt,align=left,font=\small]{底层：不改\\（最贵、最慢）};
+  \node[font=\small,align=center] at (3,-0.6) {晶圆可以先做完底层，停在这里等新的金属掩模};
+\end{tikzpicture}
+\caption{只改金属层的 ECO：底层掩模保持不变（示意，具体从哪层开始可改由工艺和备用单元决定）}
+\label{s7-01:fig-metal-eco}
+\end{figure}
+
+\subsection{问题：不能加新的晶体管}
+
+只改金属，就意味着\textbf{不能新增任何晶体管}。可是功能 ECO 往往需要加门（图 \ref{s7-01:fig-func-eco} 就加了两个）。门从哪里来？
+
+答案是\textbf{备用单元}（spare cell）：在布局时就有意识地在芯片各处撒一些“暂时用不上”的单元，比如若干 NAND、NOR、反相器、触发器、多路选择器。它们的输入接到固定的电平（通过 tie cell 接 0 或 1），输出悬空，平时什么也不干。等到需要金属层 ECO 时，只改金属连线，把某个备用单元“接进”电路里，就相当于加了一个门。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[thick] (0,0) rectangle (9,5);
+  \fill[gray!15] (0.6,3.0) rectangle (3.2,4.6) node[midway,font=\small]{SRAM};
+  \fill[gray!15] (5.8,0.4) rectangle (8.4,1.9) node[midway,font=\small]{SRAM};
+  \foreach \x/\y in {1.0/0.8, 2.6/1.6, 5.0/1.2, 4.0/2.6, 5.5/3.8, 7.2/3.0, 8.2/4.3, 2.2/2.4, 6.7/2.4, 4.7/4.4, 1.6/1.7, 3.6/4.3, 8.4/2.4}
+    \fill[green!50!black] (\x-0.12,\y-0.12) rectangle ++(0.24,0.24);
+  \node[font=\scriptsize,anchor=west] at (9.2,4.4) {\textcolor{green!50!black}{\rule{0.24cm}{0.24cm}} 一组备用单元};
+  \node[font=\scriptsize,anchor=west,align=left] at (9.2,3.5) {每组：若干 NAND2、NOR2、\\INV、DFF、MUX……};
+  \node[font=\scriptsize,anchor=west,align=left] at (9.2,2.4) {均匀撒开，保证任何地方\\附近都有可用的备用门};
+  \node[font=\scriptsize,anchor=west,align=left] at (9.2,1.3) {输入接 tie 单元，\\输出悬空};
+  % eco usage
+  \draw[red,thick,->] (3.0,0.65) .. controls (3.7,1.5) .. (3.95,2.45);
+  \node[red,font=\scriptsize,align=center] at (2.6,0.35) {ECO 时把附近的备用门接进电路};
+\end{tikzpicture}
+\caption{备用单元均匀分布在芯片上（俯视示意）}
+\label{s7-01:fig-spare}
+\end{figure}
+
+备用单元的设计讲究：
+\begin{itemize}
+  \item \textbf{种类要全}：常见的与、或、非、触发器、选择器都要有，否则需要的门没有。
+  \item \textbf{分布要匀}：ECO 要用的门必须离修改点近，太远了连线长、时序差。
+  \item \textbf{数量要够但不能太多}：它们占面积、漏电。常见做法是占总单元数的一个小比例，具体由项目经验决定。
+\end{itemize}
+
+还有一种更灵活的做法：用可编程的\textbf{ECO 填充单元}（有时叫 gate-array 风格的 ECO 单元）。它们平时当填充单元用，内部有一组没连好的晶体管，ECO 时只改金属就能“配置”成需要的逻辑门。
+
+\begin{casestudy}[：Intel Cougar Point 芯片组的金属层修复]
+2011 年 1 月，Intel 公布其 6 系列芯片组（代号 Cougar Point，配套 Sandy Bridge 处理器）存在设计问题：芯片组里部分 3Gb/s SATA 端口会随着使用时间逐渐退化，影响性能甚至功能。Intel 暂停出货，并表示这一问题预计使 2011 年第一季度营收减少约 3 亿美元（InfoWorld 报道）。
+
+按 AnandTech 等媒体的分析报道，问题出在 3Gb/s SATA 时钟电路里的一个晶体管，在偏置电压过高的条件下会随时间、温度和电压逐渐劣化。修复后的 B3 步进（stepping）于 2011 年 2 月中旬开始出货。Intel 的产品变更通知里把这次修复描述为一次“小的金属层修改”（minor metal layer change），改善了寿命损耗问题，功能和规格不变。
+
+和本章的联系：这就是一个典型的\textbf{只改金属层的 ECO}，而且是在产品已经量产、出货之后进行的。底层晶体管一张掩模都没改，只通过改金属连线，让出问题的那个晶体管不再承受导致劣化的电压。新的步进号（B2 $\to$ B3）正是芯片行业标记这类修订的方式。
+
+来源：AnandTech，“The Source of Intel's Cougar Point SATA Bug”，2011；Tom's Hardware，“Intel Shipping Revised Cougar Point Next Week”，2011；InfoWorld，“Intel finds design flaw in Sandy Bridge chipset”，2011。
+\end{casestudy}
+
+\section{ECO 的流程与迭代}
+
+\subsection{一轮 ECO 要做什么}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.6cm,minimum height=0.9cm,align=center,font=\small},
+  dec/.style={draw,diamond,aspect=2.2,fill=yellow!15,align=center,font=\small,inner sep=1pt},
+  >=Stealth]
+  \node[box] (db) at (0,0) {布线后的设计};
+  \node[box] (ext) at (3.6,0) {提取 SPEF};
+  \node[box] (sta) at (7.2,0) {签核 STA\\（MCMM + SI）};
+  \node[dec] (ok) at (7.2,-2.0) {全部过了？};
+  \node[box,fill=green!12] (done) at (11.0,-2.0) {进入物理\\验证 / 交付};
+  \node[box] (fix) at (3.6,-2.0) {ECO 工具\\生成改动};
+  \node[box] (impl) at (0,-2.0) {ECO 布局\\ECO 布线};
+  \draw[->] (db) -- (ext);
+  \draw[->] (ext) -- (sta);
+  \draw[->] (sta) -- (ok);
+  \draw[->] (ok) -- node[above,font=\scriptsize]{是} (done);
+  \draw[->] (ok) -- node[above,font=\scriptsize]{否} (fix);
+  \draw[->] (fix) -- (impl);
+  \draw[->] (impl) -- (db);
+  \node[font=\scriptsize,align=center] at (1.8,-3.1) {每改一次，都要重新提取、重新 STA，\\还要重跑 DRC/LVS 等物理验证};
+\end{tikzpicture}
+\caption{ECO 的闭环：改动 $\to$ 实现 $\to$ 提取 $\to$ 签核 $\to$ 再判断}
+\label{s7-01:fig-eco-loop}
+\end{figure}
+
+为什么改完要重新提取、重新签核？因为 ECO 改动会改变周围：新插的缓冲器挤占了位置、新布的线成了别人的邻居（串扰变了）、换大的单元给前一级加了负载。这些都可能带来\textbf{新的违例}。
+
+\subsection{收敛}
+
+健康的 ECO 过程，违例数应该一轮比一轮少，几轮之后归零：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=9.5cm,height=5cm,
+  xlabel={ECO 轮次},ylabel={违例路径数（示意）},
+  xmin=0.5,xmax=6.5,ymin=0,ymax=1400,
+  xtick={1,...,6},
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[blue,thick,mark=*] coordinates {(1,1200) (2,310) (3,85) (4,20) (5,3) (6,0)};
+  \addlegendentry{收敛：一轮比一轮少}
+  \addplot[red,thick,mark=square*,dashed] coordinates {(1,1200) (2,450) (3,520) (4,390) (5,610) (6,480)};
+  \addlegendentry{不收敛：此消彼长}
+\end{axis}
+\end{tikzpicture}
+\caption{ECO 迭代的两种走势（示意）}
+\label{s7-01:fig-converge}
+\end{figure}
+
+如果像红线那样此消彼长、怎么修都修不完，说明问题不是 ECO 能解决的：可能是约束有问题、某些路径逻辑级数本来就太多、或者布局有根本缺陷。这时要果断退回到更早的阶段（改约束、改 RTL 加流水线、重新布局），而不是在 ECO 里死磕。
+
+\begin{keypoint}
+ECO 适合“少量、局部”的问题。违例成千上万、分布在全芯片，就不是 ECO 的活。一个常见的经验是：进入签核 ECO 时，违例应该已经很少了。
+\end{keypoint}
+
+\begin{casestudy}[：OpenTitan Earl Grey 从 RTL 冻结到量产]
+OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）项目。2023 年 6 月 16 日，lowRISC 宣布 Earl Grey 分立芯片（第一颗 OpenTitan 流片芯片）达到 \textbf{RTL 冻结}（RTL freeze）这一里程碑，合作方包括 Nuvoton 等。2025 年 2 月，Nuvoton 宣布基于 Earl Grey 的量产芯片已开始制造，并计划在当年春季量产。
+
+“RTL 冻结”在业界的一般含义是：从这一刻起，RTL 不再随意修改，后端以冻结的版本为基础做物理实现；之后发现的问题，原则上通过严格评审的修改来处理，到后期通常以本章讲的 ECO 形式落到网表和版图上（这是一般做法的说明，不是 OpenTitan 公告的原话）。从冻结到量产，中间经过的正是本书第三到第七部分讲的全部流程。
+
+来源：lowRISC，“OpenTitan's RTL Freeze: Leveraging Transparency to Create Trustworthy Computing”，2023-06-16；CNX Software，“Nuvoton introduces the first security chip based on OpenTitan open-source silicon Root of Trust”，2025-02-07。
+\end{casestudy}
+
+\begin{backend}
+签核 STA 过了还不够，版图还必须通过 DRC、LVS 等物理验证，网表必须和 RTL 等价，功耗和 IR/EM 也要签核。下面两章《物理验证：DRC、LVS 与形式验证》《功耗、IR/EM 与可靠性签核》分别讲。每做一次 ECO，这些检查也要跟着重跑。
+\end{backend}
+
+\begin{tryit}
+\begin{enumerate}
+  \item 用 OpenSTA 打开一个布完线的小设计，分别用 \code{report\_checks -path\_delay max} 和 \code{-path\_delay min} 看 setup 和 hold；再用 \code{report\_check\_types -max\_slew -max\_capacitance -violators} 看 DRV 违例。
+  \item 在 OpenROAD 里用 \code{repair\_timing -hold} 修 hold，修之前和修之后各统计一次单元数，看看工具插了多少缓冲器。
+\end{enumerate}
+\end{tryit}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{只在一个角下看时序就说“过了”}。hold 在慢角下几乎总是过的，必须在快角下查。
+  \item \textbf{为了让报告变绿而修改约束}。约束要描述真实的电路需求，不是用来“消灭违例”的。
+  \item \textbf{功能 ECO 后忘了做 LEC}。手工改网表很容易改错，必须用形式验证证明它和新 RTL 等价。
+  \item \textbf{没留备用单元}。等到需要金属层 ECO 时才发现附近没有可用的门，就只能全层重做。
+  \item \textbf{在不收敛的 ECO 里死磕}。该回退时要回退。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 签核 STA 与实现阶段 STA 的区别：用签核 SPEF、覆盖全部模式和角、打开 SI、用更精细的 OCV，用独立的签核工具。
+  \item 模式 $\times$ PVT 角 $\times$ RC 角 = 场景数；可以挑选，但每种工作状态的最坏情况都要覆盖。
+  \item 签核清单：setup、hold、max transition、max cap、最小脉宽、时钟门控、噪声、未约束路径、约束评审。
+  \item ECO 是冻结后的小范围修改：时序 ECO（换单元、换阈值、插缓冲/延迟）、功能 ECO（改逻辑，事后必须 LEC）、金属层 ECO（不加晶体管，靠备用单元）。
+  \item 修 hold 要插在不影响其他路径 setup 的位置。
+  \item ECO 是闭环：改 $\to$ 布局布线 $\to$ 提取 $\to$ 签核，违例应一轮轮减少；不收敛就要回退。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 布局布线工具报告 WNS $= +3$ps，签核工具报告 WNS $= -12$ps。可能的原因有哪些（至少三条）？以哪个为准？
+  \item 一个设计有 3 种模式、4 个 PVT 角、5 个 RC 角，全部组合有多少场景？如果规定“扫描移位模式只查 hold，且只在 2 个快 PVT 角下查”，其余模式全查，场景数变成多少？
+  \item 一条路径 hold slack 为 $-18$ps，可用的延迟单元有 DLY1（10ps）、DLY2（20ps）、DLY4（40ps）。插哪个最合适？插完 slack 是多少？如果这条路径的终点所在的另一条路径 setup slack 只有 $+5$ps 且共享这段线，应该怎么办？
+  \item 芯片已经流片，晶圆的底层已经做完、停在 M3 之前。此时发现一个 bug，需要在逻辑里加一个两输入与门和一个反相器。这种修改可能吗？需要什么前提？
+  \item 签核 ECO 做了 5 轮，违例数分别是 900、600、650、580、700。你会怎么判断，下一步怎么做？
+  \item 为什么换阈值（VT swap）在时序 ECO 后期特别受欢迎？它的代价是什么？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+可能的原因：
+\begin{itemize}
+  \item \textbf{寄生参数不同}：布局布线工具用内部 RC 估算，签核用签核提取工具的 SPEF，后者通常更精确，耦合电容也更全。
+  \item \textbf{SI}：签核打开了串扰分析，delta delay 让路径变慢；实现工具没算或者算得简化。
+  \item \textbf{角和模式}：签核查了更多的角（比如某个 RC 角），最坏的场景实现阶段根本没看。
+  \item \textbf{OCV 模型}：签核用 AOCV/POCV，和实现阶段的简单降额不同。
+  \item \textbf{延迟计算方法}：两个工具对同一个 RC 网络的延迟计算算法不同。
+\end{itemize}
+以\textbf{签核工具}为准。这就是相关性问题，实践中要在实现阶段留余量，并尽量让两边的设置一致。
+
+\textbf{第 2 题。}
+全部：$3 \times 4 \times 5 = 60$ 个场景。
+
+扫描移位只在 2 个快 PVT 角下查 hold：$1 \times 2 \times 5 = 10$。其余 2 种模式全查：$2 \times 4 \times 5 = 40$。合计 $40 + 10 = 50$ 个场景。注意这里只是对扫描移位做了删减，另外两个模式的场景数一个没少，而且这 50 个里有的只查 setup、有的只查 hold，实际运行时还可以进一步按检查类型拆分。
+
+\textbf{第 3 题。}
+需要至少补 18ps。DLY2（20ps）最合适：插完 slack $= -18 + 20 = +2$ps。DLY1 只有 10ps 不够；DLY4 40ps 过多，会让 setup 变差 40ps，面积也大。
+
+如果终点处另一条路径共享这段线、setup slack 只有 $+5$ps，那么在共享段插 DLY2 会让那条路径 setup 变成 $5-20=-15$ps，产生新违例。应该：
+\begin{itemize}
+  \item 把延迟单元插到\textbf{只属于 hold 违例路径}的分支上（往路径起点方向找，找到两条路径分叉之前属于 hold 路径独有的段）；
+  \item 或者组合使用：在独有段插 DLY1，再把独有段上某个单元换小/换高阈值，凑够 18ps；
+  \item 实在找不到独有段，就要考虑调整时钟（比如有用偏斜），这已经超出普通 ECO 的范围。
+\end{itemize}
+
+\textbf{第 4 题。}
+有可能，前提是\textbf{附近有可用的备用单元}（与门和反相器，或者能组合出这个功能的门，比如 NAND + INV 也能当 AND 用），并且从 M3 往上的金属层有足够的空间把它们连进去。另外，要改的连接本身也只能在 M3 及以上完成：如果某个必须断开的连接在 M2 或 M1 上，而这两层已经做完了，就改不了。这就是为什么金属层 ECO 一般希望改动集中在上层，备用单元的输入输出引脚也最好容易从上层接入。改完要做 LEC、签核 STA、DRC/LVS，全部过了才能发新的金属层掩模。如果附近没有合适的备用单元，就只能重做底层掩模，时间和费用都大幅增加。
+
+\textbf{第 5 题。}
+900 $\to$ 600 有下降，但之后 650、580、700 在 600 上下来回波动，\textbf{不收敛}。说明每轮修掉的违例和新产生的违例差不多，ECO 在“拆东墙补西墙”。
+
+下一步应该停下来分析违例的\textbf{特征}，而不是继续第 6 轮：
+\begin{itemize}
+  \item 违例集中在哪些模块、哪些时钟域、哪些终点？是不是同一批路径反复出现？
+  \item 是 setup 和 hold 在互相冲突吗？如果是，可能时钟树的偏斜有问题。
+  \item 违例路径的逻辑级数是不是本来就太多？如果是，需要 RTL 层面加流水线。
+  \item 约束是否合理？有没有漏掉的多周期路径或者不该有的严格约束？
+\end{itemize}
+找到根因后，回到相应的阶段（约束、RTL、布局或 CTS）去修，再重新进入签核。
+
+\textbf{第 6 题。}
+受欢迎的原因：同一功能、同一尺寸的 LVT 单元和 RVT 单元\textbf{外形和引脚位置一样}，换过去不用挪位置、不用改布线，对周围几乎没有扰动。在后期 ECO 中，“不扰动周围”非常宝贵，因为它不会引起新的拥塞、新的 DRC、新的串扰邻居。
+
+代价：低阈值单元的\textbf{漏电功耗}明显更大（阈值低，关断时关不严）。大量换 LVT 会让芯片静态功耗上升。所以项目一般会限制 LVT 单元的比例，只在关键路径上用。反过来，在时序宽松的路径上把单元换成高阈值（HVT），可以省漏电，这也是一种常见的功耗 ECO。后面《功耗、IR/EM 与可靠性签核》一章的“多阈值”一节会再讲。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+\begin{itemize}
+  \item J. Bhasker, R. Chadha，\textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}，Springer，2009
+  \item OpenSTA 仓库与文档：\url{https://github.com/parallaxsw/OpenSTA}
+  \item lowRISC 新闻：OpenTitan RTL freeze，\url{https://lowrisc.org/news/}
+  \item AnandTech，“The Source of Intel's Cougar Point SATA Bug”，2011：\url{https://www.anandtech.com/show/4143}
+\end{itemize}

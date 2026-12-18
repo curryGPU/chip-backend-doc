@@ -1,0 +1,624 @@
+\chapter{标准单元布局 Placement}
+
+\begin{goal}
+\begin{itemize}
+  \item 理解布局的三步：全局布局、合法化、详细布局，各自解决什么问题
+  \item 会算半周长线长（HPWL），明白工具在“优化”什么
+  \item 理解密度、溢出率、拥塞的含义，会看拥塞图
+  \item 知道时序驱动布局，以及布局阶段的优化：插缓冲器、调单元尺寸、处理高扇出网络
+  \item 了解扫描链重排、布局阻挡与区域约束，以及 OpenROAD 里对应的命令
+\end{itemize}
+\end{goal}
+
+floorplan 之后，芯片的“格局”定了：宏单元放好了，电源网铺好了，tap cell 也撒好了。core 里还剩下一大片空着的单元行，等着放进\textbf{几万到几百万个标准单元}。决定每个标准单元放在哪个位置，就是\textbf{布局}（placement）。
+
+\section{打个比方：给全校学生排座位}
+
+想象你要给一所学校几千名学生在一个大礼堂里排座位，要求：
+\begin{itemize}
+  \item 经常要互相传纸条的同学（连在同一根线上的单元）\textbf{坐得近一点}，纸条传得快；
+  \item 每人一个座位，\textbf{不能两个人挤一个座}，也不能坐在过道上（单元必须放进单元行的 site 里，不能重叠）；
+  \item 不要全挤在一个角落，否则过道（布线通道）被堵死，谁也走不动（拥塞）；
+  \item 班长（关键路径上的单元）的座位要优先照顾。
+\end{itemize}
+几千人的座位不可能一个一个排。聪明的做法是分三步：
+\begin{enumerate}
+  \item \textbf{先大致分区}：让大家先按“谁跟谁关系好”大致聚成几团，暂时允许挤在一起、坐在过道上 —— \textbf{全局布局}（global placement）；
+  \item \textbf{再对号入座}：每个人就近找一个真正的空座位坐下 —— \textbf{合法化}（legalization）；
+  \item \textbf{最后微调}：相邻的同学看看换个座位会不会更方便，换一换 —— \textbf{详细布局}（detailed placement）。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.62]
+  \foreach \i/\t in {0/{(a) 全局布局：\\位置连续、允许重叠},1/{(b) 合法化：\\对齐到行和 site},2/{(c) 详细布局：\\局部交换、更短}} {
+    \begin{scope}[xshift=\i*8.4cm]
+      \draw[thick] (0,0) rectangle (7,5);
+      \foreach \y in {1,2,3,4} \draw[gray!40] (0,\y) -- (7,\y);
+      \node[font=\small,align=center,anchor=north] at (3.5,-0.2) {\t};
+    \end{scope}
+  }
+  % (a) overlapping cells
+  \foreach \x/\y/\c in {1.2/1.3/A,1.7/1.6/B,2.1/1.2/C,4.6/3.4/D,5.0/3.1/E,4.8/3.7/F,2.9/2.6/G,3.4/2.3/H} {
+    \draw[fill=green!35,opacity=0.75] (\x,\y) rectangle ++(0.9,0.75);
+    \node[font=\scriptsize] at (\x+0.45,\y+0.37) {\c};
+  }
+  % (b) legalized
+  \begin{scope}[xshift=8.4cm]
+    \foreach \x/\y/\c in {0.8/1/A,1.8/1/B,2.0/2/C,4.3/3/D,5.3/3/E,4.8/4/F,3.0/2/G,3.6/1/H} {
+      \draw[fill=green!35] (\x,\y+0.08) rectangle ++(0.9,0.84);
+      \node[font=\scriptsize] at (\x+0.45,\y+0.5) {\c};
+    }
+    \draw[->,red!70!black] (1.8,1.95) -- (2.0,2.1);
+  \end{scope}
+  % (c) detailed: swap
+  \begin{scope}[xshift=16.8cm]
+    \foreach \x/\y/\c in {0.8/1/A,1.8/1/B,2.0/2/G,4.3/3/D,5.3/3/E,4.8/4/F,3.0/2/C,3.6/1/H} {
+      \draw[fill=green!35] (\x,\y+0.08) rectangle ++(0.9,0.84);
+      \node[font=\scriptsize] at (\x+0.45,\y+0.5) {\c};
+    }
+    \draw[<->,blue!70!black,thick] (2.45,3.0) to[bend left=40] node[above,font=\scriptsize]{交换 C、G} (3.45,3.0);
+  \end{scope}
+\end{tikzpicture}
+\caption{布局三步示意。(a) 全局布局给出大致位置，单元可以互相重叠、不在行上；(b) 合法化把每个单元挪到最近的合法位置；(c) 详细布局在小范围内交换、平移单元，进一步缩短连线}
+\label{s5-01:fig-three-steps}
+\end{figure}
+
+\section{工具在优化什么：线长}
+
+\subsection{为什么用线长当目标}
+
+布局要兼顾时序、拥塞、功耗，但最基本的目标是\textbf{总线长尽量短}。原因很朴素：
+\begin{itemize}
+  \item 线越短，电阻电容越小，延迟越小（《延迟从哪来，时序违例怎么修》一章：延迟 $\approx R \times C$）；
+  \item 线越短，占的布线资源越少，越不容易拥塞；
+  \item 线越短，电容越小，每次翻转耗的电越少。
+\end{itemize}
+
+\subsection{半周长线长 HPWL}
+
+问题是，布局阶段线还没布，不知道每根线的真实长度。于是工具用一个简单好算的\textbf{估计值}：\textbf{半周长线长}（half-perimeter wirelength，HPWL）。做法是把一根线（net）连着的所有引脚用一个最小的矩形框起来，这个矩形的\textbf{宽加高}（周长的一半）就是这根线的 HPWL：
+\[
+\text{HPWL} = (x_{\max} - x_{\min}) + (y_{\max} - y_{\min})
+\]
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \draw[step=1,gray!25] (0,0) grid (9,6);
+  \foreach \x in {0,...,9} \node[font=\scriptsize,below] at (\x,0) {\x};
+  \foreach \y in {0,...,6} \node[font=\scriptsize,left] at (0,\y) {\y};
+  \draw[dashed,red!70!black,thick] (2,1) rectangle (7,5);
+  \foreach \x/\y/\n in {2/1/P1,6/4/P2,3/5/P3,7/2/P4} {
+    \fill[blue!70!black] (\x,\y) circle (3pt);
+    \node[font=\scriptsize,above right] at (\x,\y) {\n(\x,\y)};
+  }
+  \draw[<->,red!70!black] (2,0.4) -- (7,0.4) node[midway,below,font=\scriptsize,fill=white,inner sep=1pt]{宽 $=7-2=5$};
+  \draw[<->,red!70!black] (1.4,1) -- (1.4,5) node[midway,left,font=\scriptsize,fill=white,inner sep=1pt]{高 $=5-1=4$};
+  % one possible real route (Steiner tree)
+  \draw[green!50!black,thick] (2,1) -- (2,2) -- (7,2);
+  \draw[green!50!black,thick] (3,2) -- (3,5);
+  \draw[green!50!black,thick] (6,2) -- (6,4);
+  \node[font=\small,align=left,anchor=west] at (9.6,4.5) {HPWL $= 5 + 4 = 9$};
+  \node[font=\small,align=left,anchor=west,green!50!black] at (9.6,3.4) {绿线：一种可能的真实走法\\长度 $1+5+3+2=11$};
+\end{tikzpicture}
+\caption{一根连接 4 个引脚的线：红色虚线框的半周长就是 HPWL。真实布线（绿色）往往比 HPWL 稍长}
+\label{s5-01:fig-hpwl}
+\end{figure}
+
+图~\ref{s5-01:fig-hpwl} 中，4 个引脚的 $x$ 坐标最小 2、最大 7，$y$ 坐标最小 1、最大 5，所以 HPWL $= (7-2) + (5-1) = 9$。
+
+对于只连两个引脚的线，HPWL 正好等于两点之间的“曼哈顿距离”（只能横着走、竖着走的距离），也正好等于最短布线长度。连三个及以上引脚时，真实布线通常比 HPWL 稍长，但 HPWL 计算极快（只要找最大最小值），而且和真实线长大致成正比，所以几乎所有布局工具都用它（或它的光滑近似）当优化目标。
+
+\subsection{算例：两种摆法比一比}
+
+三个单元 A、B、C，有三根线：net1 连 A 和 B，net2 连 B 和 C，net3 连 A、B、C 三个。单元都当作一个点。
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & A & B & C \\
+\midrule
+摆法 1 & (0,0) & (8,0) & (4,3) \\
+摆法 2 & (0,0) & (4,0) & (8,0) \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{摆法 1}：net1 $= 8 + 0 = 8$；net2 $= |8-4| + |0-3| = 4 + 3 = 7$；net3 的框 $x$ 从 0 到 8、$y$ 从 0 到 3，$= 8 + 3 = 11$。总 HPWL $= 8 + 7 + 11 = 26$。
+
+\textbf{摆法 2}：net1 $= 4$；net2 $= 4$；net3 $= 8 + 0 = 8$。总 HPWL $= 16$。
+
+摆法 2 把“和谁都有关系”的 B 放在中间，总线长少了将近 40\%。布局工具做的就是这件事，只不过对象是几百万个单元、几百万根线。
+
+\section{全局布局：像电荷一样散开}
+
+\subsection{两股力量的拉锯}
+
+如果只追求线长最短，最优解是什么？\textbf{所有单元挤在同一个点上}，线长为零。这显然不行。所以全局布局实际上是两股力量在拉锯：
+\begin{itemize}
+  \item \textbf{线长的拉力}：连在一起的单元互相吸引，想靠近；
+  \item \textbf{密度的推力}：单元挤在一起的地方“压力”大，把单元往空旷的地方推。
+\end{itemize}
+
+OpenROAD 的全局布局器 \code{gpl} 基于 RePlAce 算法，它把这个问题类比成\textbf{静电学}：每个单元看作一个带正电的电荷，同种电荷互相排斥，电荷密集的地方电场强，会把电荷往外推；而连线像橡皮筋一样把相连的单元往回拉。工具用一种叫 Nesterov 方法的数值优化算法，一步步迭代，直到单元分布得足够均匀。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.75]
+  \foreach \i/\t in {0/(a) 初始：都挤在中间,1/(b) 迭代中：逐渐散开,2/(c) 结束：基本均匀} {
+    \begin{scope}[xshift=\i*6.6cm]
+      \draw[thick] (0,0) rectangle (5.6,4.4);
+      \node[font=\small] at (2.8,-0.5) {\t};
+    \end{scope}
+  }
+  \pgfmathsetseed{7}
+  \foreach \k in {1,...,40} {
+    \pgfmathsetmacro{\rx}{2.8+0.45*rand} \pgfmathsetmacro{\ry}{2.2+0.4*rand}
+    \fill[green!50!black,opacity=0.6] (\rx,\ry) circle (2.2pt);
+    \pgfmathsetmacro{\sx}{6.6+2.8+1.4*rand} \pgfmathsetmacro{\sy}{2.2+1.1*rand}
+    \fill[green!50!black,opacity=0.6] (\sx,\sy) circle (2.2pt);
+  }
+  \foreach \i in {0,...,7} \foreach \j in {0,...,4} {
+    \fill[green!50!black,opacity=0.6] ({13.2+0.4+\i*0.68},{0.4+\j*0.9}) circle (2.2pt);
+  }
+  \draw[->,red!70!black,thick] (2.8,2.2) -- (4.3,3.4);
+  \draw[->,red!70!black,thick] (2.8,2.2) -- (1.2,0.9);
+  \draw[->,red!70!black,thick] (2.8,2.2) -- (1.0,3.5);
+  \draw[->,red!70!black,thick] (2.8,2.2) -- (4.5,0.8);
+  \node[font=\scriptsize,red!70!black,fill=white,inner sep=1pt] at (2.8,3.95) {密度“推力”};
+\end{tikzpicture}
+\caption{全局布局的直观过程：单元像同种电荷一样互相排斥、逐渐铺开，同时连线把相连的单元往回拉（示意）}
+\label{s5-01:fig-electro}
+\end{figure}
+
+\subsection{密度与溢出率}
+
+工具怎么知道“哪里挤”？它把 core 划成一个个小方格，叫\textbf{箱子}（bin），统计每个箱子里单元面积占箱子面积的比例，这就是这个箱子的\textbf{密度}（density）。
+
+用户会给一个\textbf{目标密度}（target density），比如 0.7，意思是“每个箱子最多填到 70\%”。超出的部分叫\textbf{溢出}（overflow）。全局布局会一直迭代，直到整体的溢出率降到某个阈值以下才停。OpenROAD \code{global\_placement} 的 \code{-density} 默认是 0.7，\code{-overflow}（停止条件）默认是 0.1。
+
+\textbf{例 1}：某区域有 4 个箱子，每个面积 100 µm$^2$，目标密度 0.7（每个箱子最多 70 µm$^2$）。当前各箱子里的单元面积为：
+
+\begin{center}
+\begin{tikzpicture}[scale=0.9]
+  \foreach \i/\a/\c in {0/85/red!35,1/60/green!25,2/40/green!15,3/95/red!50} {
+    \draw[fill=\c] (\i*2.4,0) rectangle ++(2.2,1.6);
+    \node[font=\small,align=center] at (\i*2.4+1.1,0.8) {\a\ µm$^2$\\ 密度 0.\a};
+  }
+  \node[font=\small,anchor=west] at (9.8,0.8) {上限 70 µm$^2$};
+\end{tikzpicture}
+\end{center}
+
+溢出量 $= (85 - 70) + 0 + 0 + (95 - 70) = 15 + 25 = 40$ µm$^2$，单元总面积 $= 85 + 60 + 40 + 95 = 280$ µm$^2$，溢出率 $= 40 / 280 \approx 14.3\%$。它大于 10\%，全局布局还要继续，把第 1、4 个箱子里的单元往第 2、3 个箱子推。
+
+\begin{keypoint}
+目标密度设得低，单元铺得开、布线宽松，但线变长；设得高，线短，但容易拥塞，后面插缓冲器也没地方。ORFS 的 sky130hd 平台默认 \code{PLACE\_DENSITY = 0.60}。注意它和 floorplan 的利用率不是一回事：利用率是整个 core 的平均“填充程度”，目标密度是允许局部最多挤到多少。目标密度不能低于利用率，否则单元根本放不下。
+\end{keypoint}
+
+\section{合法化与详细布局}
+
+全局布局给出的位置是“连续”的：单元可能互相压着一半，可能横跨两行，可能压在宏单元的 halo 上。\textbf{合法化}（legalization）要把每个单元挪到一个\textbf{合法}的位置：
+\begin{itemize}
+  \item 必须在某一行里，而且下边沿和行对齐（方向也要跟行一致，保证电源轨对得上）；
+  \item 左边沿要对齐 site；
+  \item 不能和其他单元、宏单元、阻挡区重叠。
+\end{itemize}
+合法化的原则是\textbf{挪得越少越好}，尽量不破坏全局布局辛苦得到的结果。挪动距离太大的单元会被报告出来（OpenROAD 的 \code{detailed\_placement} 有 \code{-max\_displacement} 参数限制最大挪动距离）。
+
+合法化之后，\textbf{详细布局}（detailed placement）在小范围里进一步优化：相邻单元互换位置、在行内平移、把单元左右镜像翻转让引脚更靠近连接对象等。这些都是局部的小动作，但累积起来能把线长再降几个百分点。OpenROAD 中 \code{improve\_placement} 做局部优化，\code{optimize\_mirroring} 专门做镜像翻转。
+
+最后用 \code{check\_placement} 检查：所有单元是否都在合法位置上、有没有重叠。
+
+\section{密度与拥塞}
+
+\subsection{什么是拥塞}
+
+单元放好以后，后面要布线。芯片表面被划成一个个小格子，叫 \textbf{GCell}（global routing cell）。每个 GCell 在每层金属上能走的线数是有限的，叫\textbf{容量}（capacity）；实际要从这里经过的线数叫\textbf{需求}（demand）。
+\[
+\text{拥塞程度} = \frac{\text{需求}}{\text{容量}}
+\]
+大于 1 就是\textbf{溢出}：线比路多，布线工具只能绕路，绕不开就会留下短路、开路等违例。
+
+布局阶段线还没布，但工具可以快速做一次\textbf{粗略布线估计}（或者直接调用全局布线），画出\textbf{拥塞图}（congestion map），如图~\ref{s5-01:fig-cong}。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\textwidth]{s5-01-congestion.pdf}
+\caption{拥塞热力图示意（数据为人工构造）：绿色宽松，黄色接近容量，红色超过容量。热点常出现在 \textcircled{1} 宏单元之间的窄通道、\textcircled{2} 宏单元拐角、\textcircled{3} 宏单元引脚密集处、\textcircled{4} 连线特别密的逻辑（如 ROM、交叉开关、乘法器阵列）}
+\label{s5-01:fig-cong}
+\end{figure}
+
+\subsection{密度不高也可能拥塞}
+
+一个常见误解是“密度低就不会拥塞”。其实拥塞取决于\textbf{连线有多少、多乱}，而不只是单元多挤：
+\begin{itemize}
+  \item 一个 32 选 1 的多路选择器阵列，单元不多，但每个单元引脚多、连线交叉多，局部布线需求很高；
+  \item 一个大的移位器、交叉开关（crossbar），所有输入都要到所有输出，连线天然乱；
+  \item 引脚密度高的单元（比如很多复杂的 AOI/OAI 门）扎堆，引脚附近的低层金属会被占满。
+\end{itemize}
+
+\subsection{缓解拥塞的办法}
+
+\begin{itemize}
+  \item \textbf{降低目标密度}，或者只在热点处用部分阻挡（partial blockage）限制密度；
+  \item \textbf{单元膨胀}（cell inflation）：布局时把拥塞区里的单元“假装”变大，让它们分得更开。OpenROAD 的 \code{global\_placement} 加上 \code{-routability\_driven} 选项就是这么做的：发现某些 GCell 拥塞，就按比例把其中的单元膨胀，重新布局；
+  \item \textbf{单元填充}（padding）：给单元左右各加几个 site 的空隙。在 OpenROAD 里，这件事由下面这个命令完成：\code{set\_placement\_padding}；
+  \item 回到 floorplan：调宏单元位置、加宽通道（上一章）；
+  \item 回到综合：换一种结构实现密集逻辑。
+\end{itemize}
+
+\section{时序驱动布局}
+
+只看线长的布局对所有线一视同仁。但时序关键路径上的线，短 1 µm 都很宝贵；而有大量余量的线，长一点无所谓。\textbf{时序驱动布局}（timing-driven placement）给关键的线加大\textbf{权重}：在优化目标里，这根线的长度乘以一个大于 1 的系数，工具就会更努力地把它两端的单元拉近。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[cell/.style={draw,fill=green!25,minimum size=0.6cm,font=\scriptsize}]
+  \node[font=\small] at (2.9,2.2) {(a) 只看线长};
+  \node[cell] (f1) at (0,0) {FF};
+  \node[cell] (g1) at (1.5,0.8) {g1};
+  \node[cell] (g2) at (3.4,-0.6) {g2};
+  \node[cell] (g3) at (4.6,1.0) {g3};
+  \node[cell] (f2) at (5.8,-0.2) {FF};
+  \draw[red!70!black,very thick] (f1) -- (g1) -- (g2) -- (g3) -- (f2);
+  \node[cell,fill=gray!20] (o1) at (2.3,-1.4) {};
+  \node[cell,fill=gray!20] (o2) at (4.4,-1.6) {};
+  \draw[gray] (g2) -- (o1); \draw[gray] (g2) -- (o2);
+  \node[font=\scriptsize,red!70!black] at (2.9,-2.4) {关键路径弯弯绕绕};
+  \begin{scope}[xshift=8cm]
+    \node[font=\small] at (2.9,2.2) {(b) 时序驱动};
+    \node[cell] (h1) at (0,0) {FF};
+    \node[cell] (k1) at (1.3,0.1) {g1};
+    \node[cell] (k2) at (2.6,0) {g2};
+    \node[cell] (k3) at (3.9,0.1) {g3};
+    \node[cell] (h2) at (5.2,0) {FF};
+    \draw[red!70!black,very thick] (h1) -- (k1) -- (k2) -- (k3) -- (h2);
+    \node[cell,fill=gray!20] (p1) at (2.0,-1.5) {};
+    \node[cell,fill=gray!20] (p2) at (3.6,-1.6) {};
+    \draw[gray] (k2) -- (p1); \draw[gray] (k2) -- (p2);
+    \node[font=\scriptsize,red!70!black,align=center] at (2.6,-2.4) {关键线权重加大：路径被拉直、拉短；\\非关键的灰色线稍长一点也无妨};
+  \end{scope}
+\end{tikzpicture}
+\caption{时序驱动布局示意：给关键路径上的线加权}
+\label{s5-01:fig-td}
+\end{figure}
+
+哪些线关键？工具要在布局过程中\textbf{反复做时序分析}。OpenROAD 的做法（据官方文档）是：开启 \code{-timing\_driven} 后，全局布局在溢出率降到某几个阈值时暂停，做一次“虚拟的” \code{repair\_design}（假装插好缓冲器）来估算各条线的 slack，然后把 slack 最差的那部分线加权：最差的约 0.2\% 的线拿到最大权重，再往后线性递减到 1。线的电阻电容用 \code{set\_wire\_rc} 设定的单位长度值来估算。
+
+\section{布局阶段的优化}
+
+布局不仅是“摆位置”。有了位置，线长就能估算出来，时序就比综合时准得多，很多问题这时才暴露。所以布局阶段会穿插大量\textbf{优化}（OpenROAD 里由 \code{rsz}，即 Resizer 模块完成）。
+
+\subsection{长线插缓冲器}
+
+《延迟从哪来，时序违例怎么修》一章说过，延迟 $\approx R \times C$。一根导线的 $R$ 和 $C$ \textbf{都}随长度增长，所以导线自身的延迟大约和\textbf{长度的平方}成正比。常用的估算（分布式 RC 线的 Elmore 延迟）是：
+\[
+t_{\text{wire}} \approx \frac{1}{2}\, r\, c\, L^2
+\]
+其中 $r$、$c$ 是单位长度的电阻和电容。
+
+\textbf{例 2}：一根 2 mm 的线，$r = 1\ \Omega/\text{µm}$，$c = 0.2\ \text{fF/µm}$（都是示意数字）。
+\begin{itemize}
+  \item 不插缓冲器：$t = 0.5 \times (1\ \Omega/\text{µm}) \times (0.2\ \text{fF/µm}) \times (2000\ \text{µm})^2 = 0.5 \times 2000\ \Omega \times 400\ \text{fF} = 400$ ps。
+  \item 等分成 4 段，中间插 3 个缓冲器（每个缓冲器自身延迟按 20 ps 计，示意）：每段 500 µm，$t_{\text{段}} = 0.5 \times 500\ \Omega \times 100\ \text{fF} = 25$ ps。总计 $4 \times 25 + 3 \times 20 = 160$ ps。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.85,transform shape]
+  \draw (0,2) node[buffer,anchor=in](d1){} ;
+  \draw (d1.out) -- (11,2);
+  \draw (11,2) node[buffer,anchor=in]{};
+  \node[font=\small] at (6,2.5) {2 mm 一根到底：约 400 ps（示意）};
+  \draw (0,0) node[buffer,anchor=in](e1){};
+  \draw (e1.out) -- (3,0) node[buffer,anchor=in](b1){};
+  \draw (b1.out) -- (5.6,0) node[buffer,anchor=in](b2){};
+  \draw (b2.out) -- (8.2,0) node[buffer,anchor=in](b3){};
+  \draw (b3.out) -- (11,0) node[buffer,anchor=in]{};
+  \node[font=\small] at (6,-1.2) {插 3 个缓冲器，每段 500 µm：约 160 ps（示意）};
+\end{circuitikz}
+\caption{长线插缓冲器：把一段“平方增长”的长线切成几段“线性增长”的短线}
+\label{s5-01:fig-buffering}
+\end{figure}
+
+道理是：把长度切成 $k$ 段，每段延迟变成原来的 $1/k^2$，一共 $k$ 段，总线延迟变成 $1/k$，代价是多了 $k-1$ 个缓冲器的延迟。段数太多，缓冲器延迟又会占上风，所以存在一个最佳间距。OpenROAD 的 \code{repair\_design} 有一个 \code{-max\_wire\_length} 参数，默认就是按 \code{set\_wire\_rc} 给的电阻电容算出的“让线延迟最小的长度”。
+
+\subsection{单元尺寸调整}
+
+和综合时一样，布局后可以把关键路径上的单元换大（upsize）、把非关键的换小（downsize）省面积和功耗，也可以换阈值电压（比如换成低阈值 LVT 单元，更快但漏电更多）。不同的是，现在的负载电容里包含了\textbf{估算出来的线电容}，判断更准。
+
+\subsection{设计规则修复：slew、电容、扇出}
+
+单元库对每个单元的输出规定了\textbf{最大负载电容}（max capacitance）、\textbf{最大转换时间}（max transition，也叫 slew），SDC 里也可以设定最大扇出（max fanout）。布局后线长确定，很多原来没问题的线会超标。\code{repair\_design} 的主要工作就是修这些\textbf{电气设计规则违例}（DRV）：插缓冲器、换大驱动。
+
+\subsection{高扇出网络}
+
+有些信号要送到成千上万个单元，比如复位信号、全局使能、扫描使能。一个单元不可能直接驱动几千个负载（电容巨大，转换时间会长到不可接受）。工具会为它们建一棵\textbf{缓冲器树}。
+
+\textbf{例 3}：一个复位信号要送到 2000 个触发器，规定每个缓冲器最多驱动 20 个负载。
+\begin{itemize}
+  \item 最后一级：$2000 \div 20 = 100$ 个缓冲器，每个驱动 20 个触发器；
+  \item 中间一级：$100 \div 20 = 5$ 个缓冲器，每个驱动 20 个下一级缓冲器；
+  \item 源头驱动这 5 个缓冲器。
+\end{itemize}
+一共插入 $100 + 5 = 105$ 个缓冲器，两级。缓冲器要按位置分组：每个最后一级缓冲器驱动的那 20 个触发器，应该是\textbf{彼此靠近}的一团，这样每根线都短。这和下一章的时钟树思路一样，只是复位这类信号通常不需要严格平衡各分支的延迟。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.8,buf/.style={draw,fill=orange!25,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.42cm,inner sep=0pt}]
+  \node[draw,fill=blue!15,font=\scriptsize] (src) at (0,2) {复位源};
+  \foreach \i/\y in {1/4,2/3,3/2,4/1,5/0} {
+    \node[buf] (m\i) at (2.4,\y) {};
+    \draw (src.east) -- (m\i.west);
+  }
+  \foreach \i in {1,...,5} {
+    \foreach \j/\dy in {1/0.3,2/0,3/-0.3} {
+      \pgfmathsetmacro{\yy}{(5-\i)+\dy}
+      \node[buf,minimum size=0.22cm] (l\i\j) at (4.8,\yy) {};
+      \draw[gray] (m\i.east) -- (l\i\j.west);
+    }
+  }
+  \node[font=\scriptsize] at (4.8,4.75) {每组 20 个（只画 3 个）};
+  \foreach \i in {1,...,5} {
+    \pgfmathsetmacro{\yy}{5-\i}
+    \fill[green!40!black] (6.4,\yy-0.35) rectangle (7.6,\yy+0.35);
+    \draw[gray] (5.0,\yy) -- (6.4,\yy);
+  }
+  \node[font=\scriptsize,align=left,anchor=west] at (7.8,2) {每个末级缓冲器驱动\\附近的 20 个触发器\\（共 2000 个）};
+  \node[font=\scriptsize] at (2.2,-0.8) {第 1 级：5 个};
+  \node[font=\scriptsize] at (4.9,-0.8) {第 2 级：100 个};
+\end{tikzpicture}
+\caption{高扇出网络的缓冲器树示意（例 3）}
+\label{s5-01:fig-hfn}
+\end{figure}
+
+\section{扫描链重排}
+
+\subsection{扫描链是什么}
+
+芯片造出来以后要测试：内部几十万个触发器，每一个都要能被置成任意值、再读出来。常用的方法是\textbf{扫描链}（scan chain）：综合时把普通触发器换成\textbf{扫描触发器}（多一个选择端），测试模式下把所有触发器\textbf{首尾相连串成一条（或多条）长长的移位寄存器}，从芯片引脚一位一位地移进测试数据、再移出结果。
+
+\subsection{为什么要重排}
+
+综合时插扫描链，还不知道触发器的位置，只能按名字或者某种逻辑顺序串起来。等布局完成，你会发现链上相邻的两个触发器可能在芯片的两头，扫描链变成了一团来回穿越的“乱麻”，浪费大量布线资源（图~\ref{s5-01:fig-scan}(a)）。
+
+\textbf{扫描链重排}（scan chain reordering）就是在布局之后，按触发器的\textbf{实际位置}重新决定串接顺序，让链上相邻的触发器在物理上也相邻。只要每条链的长度、起点终点不变，测试功能就不受影响（测试图案会按新的顺序生成）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  \foreach \s/\t in {0/(a) 综合时的顺序：来回穿越,7.2/(b) 布局后重排：就近串接} {
+    \begin{scope}[xshift=\s cm]
+      \draw[thick] (0,0) rectangle (6,4.5);
+      \node[font=\small] at (3,-0.5) {\t};
+    \end{scope}
+  }
+  % positions labeled 1..9
+  \foreach \x/\y [count=\i] in {0.8/0.8,5.0/3.8,1.2/3.5,4.6/0.7,2.9/2.2,0.9/2.2,5.2/2.3,2.8/3.9,2.6/0.6} {
+    \node[draw,fill=green!25,font=\scriptsize,inner sep=1.5pt] (a\i) at (\x,\y) {\i};
+    \node[draw,fill=green!25,font=\scriptsize,inner sep=1.5pt] (b\i) at (\x+7.2,\y) {\i};
+  }
+  \draw[->,red!70!black] (a1) -- (a2); \draw[->,red!70!black] (a2) -- (a3); \draw[->,red!70!black] (a3) -- (a4);
+  \draw[->,red!70!black] (a4) -- (a5); \draw[->,red!70!black] (a5) -- (a6); \draw[->,red!70!black] (a6) -- (a7);
+  \draw[->,red!70!black] (a7) -- (a8); \draw[->,red!70!black] (a8) -- (a9);
+  \draw[->,green!50!black,thick] (b1) -- (b6); \draw[->,green!50!black,thick] (b6) -- (b3); \draw[->,green!50!black,thick] (b3) -- (b8);
+  \draw[->,green!50!black,thick] (b8) -- (b5); \draw[->,green!50!black,thick] (b5) -- (b9); \draw[->,green!50!black,thick] (b9) -- (b4);
+  \draw[->,green!50!black,thick] (b4) -- (b7); \draw[->,green!50!black,thick] (b7) -- (b2);
+  \draw[<-] (a1.west) -- ++(-0.6,0) node[left,font=\scriptsize]{SI};
+  \draw[<-] (b1.west) -- ++(-0.6,0) node[left,font=\scriptsize]{SI};
+\end{tikzpicture}
+\caption{扫描链重排示意：同样 9 个扫描触发器，左边按综合时的顺序串接，链线来回穿越；右边按位置就近重排，总长大大缩短}
+\label{s5-01:fig-scan}
+\end{figure}
+
+OpenROAD 的 DFT 模块提供 \code{scan\_opt} 命令：按当前布局对每条扫描链重新排序以缩短扫描线长，并更新链的顺序描述（SCANDEF）；加 \code{-rebalance\_chains} 还可以在同一时钟、同一边沿的链之间挪动触发器，让每条链覆盖一块紧凑的区域。
+
+重排后要注意一个副作用：链上相邻的两个触发器现在很近、中间又没有逻辑，扫描移位路径的\textbf{数据延迟极短}，在时钟树建好后容易出现 \textbf{hold 违例}（下一章详细讲），通常需要在扫描路径上插少量延迟单元。
+
+\section{布局阻挡与区域约束}
+
+floorplan 一章介绍了布局阻挡（硬、软、部分）。在布局阶段还常用另一类约束：\textbf{区域约束}，把\textbf{某一组单元}（通常是某个 RTL 层次模块）限制在指定的区域里。不同工具叫法不完全一样，常见的三种强度是：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.78]
+  \foreach \i/\t/\d in {0/引导 guide/软约束：尽量放在框里,1/区域 region/硬约束：A 必须在框里，\\别人也可以进来,2/围栏 fence/硬约束：A 必须在框里，\\别人不许进来} {
+    \begin{scope}[xshift=\i*6.4cm]
+      \draw[thick] (0,0) rectangle (5.4,4);
+      \node[font=\small] at (2.7,4.45) {\t};
+      \node[font=\scriptsize,align=center] at (2.7,-0.6) {\d};
+    \end{scope}
+  }
+  % guide: most A in box, few outside
+  \draw[thick,dashed,blue!70!black] (0.6,0.6) rectangle (3.2,3.2);
+  \foreach \x/\y in {0.9/0.9,1.5/1.2,2.2/0.9,0.9/2.0,1.6/2.4,2.5/2.1,2.6/2.8,3.6/1.6}
+    \draw[fill=blue!35] (\x,\y) rectangle ++(0.35,0.3);
+  \foreach \x/\y in {3.9/3.3,4.5/0.6,4.4/2.5,1.2/3.5}
+    \draw[fill=gray!35] (\x,\y) rectangle ++(0.35,0.3);
+  % region
+  \begin{scope}[xshift=6.4cm]
+    \draw[thick,blue!70!black] (0.6,0.6) rectangle (3.2,3.2);
+    \foreach \x/\y in {0.9/0.9,1.5/1.2,2.2/0.9,0.9/2.0,1.6/2.4,2.5/2.1,2.6/2.8}
+      \draw[fill=blue!35] (\x,\y) rectangle ++(0.35,0.3);
+    \foreach \x/\y in {3.9/3.3,4.5/0.6,4.4/2.5,1.8/1.7,0.9/2.7}
+      \draw[fill=gray!35] (\x,\y) rectangle ++(0.35,0.3);
+  \end{scope}
+  % fence
+  \begin{scope}[xshift=12.8cm]
+    \draw[very thick,blue!70!black] (0.6,0.6) rectangle (3.2,3.2);
+    \foreach \x/\y in {0.9/0.9,1.5/1.2,2.2/0.9,0.9/2.0,1.6/2.4,2.5/2.1,2.6/2.8,1.8/1.7}
+      \draw[fill=blue!35] (\x,\y) rectangle ++(0.35,0.3);
+    \foreach \x/\y in {3.9/3.3,4.5/0.6,4.4/2.5,3.6/1.5}
+      \draw[fill=gray!35] (\x,\y) rectangle ++(0.35,0.3);
+  \end{scope}
+  \node[font=\scriptsize,anchor=west] at (0,-1.5) {\textcolor{blue!70!black}{蓝色} = 模块 A 的单元；\textcolor{gray}{灰色} = 其他单元};
+\end{tikzpicture}
+\caption{三种区域约束的强度对比（名称以常见商用工具的叫法为准，各工具略有不同）}
+\label{s5-01:fig-region}
+\end{figure}
+
+什么时候用？
+\begin{itemize}
+  \item 多电源域：属于某个电源域的单元必须放在该域的区域里（这是“围栏”式的硬约束，OpenROAD 用 \code{set\_domain\_area} 设定电源域区域）；
+  \item 层次化设计：一个模块将来要单独做成硬宏，现在先用围栏圈出来试一试；
+  \item 人工引导：工具把某个模块拆得七零八落、时序很差时，用引导框“提醒”它放在一起。
+\end{itemize}
+
+约束不能滥用：框太小会让单元挤爆；框太多会限制工具的自由度，结果反而更差。一般先不加约束跑一遍，看结果再有针对性地加。
+
+\section{OpenROAD 里的布局流程}
+
+把本章内容对应到 OpenROAD 官方流程脚本（ORFS）的“place”阶段，大致是：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[st/.style={draw,thick,rounded corners,fill=blue!6,minimum width=3.3cm,minimum height=0.9cm,font=\small,align=center},node distance=0.35cm and 0.55cm]
+  \node[st] (a) {全局布局（先忽略 IO）\\ \code{global\_placement -skip\_io}};
+  \node[st,right=of a] (b) {摆 IO 引脚\\ \code{place\_pins}};
+  \node[st,right=of b] (c) {全局布局\\ \code{global\_placement}};
+  \node[st,below=of c,fill=orange!12] (d) {估算寄生、修设计规则\\ \code{estimate\_parasitics -placement}\\ \code{repair\_design}};
+  \node[st,left=of d,fill=green!10] (e) {合法化 + 详细布局\\ \code{detailed\_placement}\\ \code{optimize\_mirroring}};
+  \node[st,left=of e,fill=gray!10] (f) {检查\\ \code{check\_placement}};
+  \draw[->,thick] (a) -- (b); \draw[->,thick] (b) -- (c); \draw[->,thick] (c) -- (d);
+  \draw[->,thick] (d) -- (e); \draw[->,thick] (e) -- (f);
+\end{tikzpicture}
+\caption{ORFS 中布局阶段的主要步骤（每一步对应 \code{flow/scripts} 目录下的一个 Tcl 脚本）}
+\label{s5-01:fig-orfs}
+\end{figure}
+
+为什么全局布局要跑两次？因为引脚位置最好根据单元位置来定（引脚放在和它相连的单元附近），而单元位置又受引脚影响。所以先忽略引脚粗放一次，根据结果摆引脚，再带着引脚正式布局。
+
+一个手写的最小例子（命令和选项均来自 OpenROAD 官方文档；数值仅为示意）：
+
+\begin{lstlisting}[language=Tcl]
+# 线的单位长度 RC，用于布局阶段估算延迟
+set_wire_rc -signal -layer met2
+set_wire_rc -clock  -layer met5
+# 全局布局：目标密度 0.6，开启时序驱动和可布线性驱动
+global_placement -density 0.6 -timing_driven -routability_driven
+# 用布局位置估算寄生参数，修 slew/电容/扇出、长线插缓冲器
+estimate_parasitics -placement
+repair_design
+# 合法化 + 详细布局，最多挪动 10 um
+detailed_placement -max_displacement 10
+optimize_mirroring
+check_placement -verbose
+report_checks -path_delay max
+\end{lstlisting}
+
+\begin{casestudy}[：ORFS 中 ibex 处理器核的布局参数]
+ibex 是 lowRISC 维护的一款小型 32 位 RISC-V 处理器核，ORFS 把它作为 sky130hd 平台的示例设计之一。它的配置文件 \code{flow/designs/sky130hd/ibex/config.mk} 里和本章有关的几行是：
+\begin{itemize}
+  \item \code{CORE\_UTILIZATION = 50}：floorplan 时 core 利用率 50\%；
+  \item \code{PLACE\_DENSITY\_LB\_ADDON = 0.25}：布局的目标密度不直接写死，而是先算出“能放得下的最低密度”，再加上 0.25；
+  \item \code{CTS\_CLUSTER\_SIZE = 20}：时钟树综合时每个触发器簇最多 20 个（下一章会讲）。
+\end{itemize}
+平台默认的 \code{PLACE\_DENSITY} 是 0.60。从这几个数可以看出一个初学者常忽视的点：\textbf{利用率 50\% 并不意味着单元均匀地填一半}。全局布局会把相关单元聚在一起，局部密度由目标密度控制；剩下的空间留给后面的缓冲器、时钟树和布线。
+
+ORFS 文档对目标密度 \code{PLACE\_DENSITY} 这个变量的说明也很直白：值太低，布局器可能放不下所有单元（日志里会给出推荐的最低值）；值太高，可能导致运行时间过长，甚至在 CTS 或全局布线阶段出现隐蔽的问题。
+来源：OpenROAD-flow-scripts 仓库，\code{flow/designs/sky130hd/ibex/config.mk}、\code{flow/platforms/sky130hd/config.mk}、\code{flow/scripts/variables.yaml}。
+\end{casestudy}
+
+\begin{casestudy}[：Basilisk 的布局布线调优]
+前两章提到的 Basilisk（ETH Zürich 用开源工具做的 34 mm$^2$ Linux SoC）在论文中详细记录了他们怎么调 OpenROAD 的布局和布线来解决拥塞：
+\begin{itemize}
+  \item 他们分析发现，boot ROM 这类“密而乱”的模块是拥塞重灾区，局部布线资源需求一度达到容量的 210\%；
+  \item 调整了全局布局中可布线性相关的超参数，让布局器更早、更积极地处理拥塞；
+  \item 用 \code{set\_global\_routing\_layer\_adjustment} 把最低两层金属的目标使用率降低 30\%，给引脚接入和局部连线留余量；
+  \item 加上前一章讲的电源条带调整和针对性的小布线阻挡，最终 boot ROM 的峰值布线需求降到 100\%，core 利用率从 50\% 提高到 55\%，并且做到零 DRC 违例。
+\end{itemize}
+这说明拥塞问题不是一个开关能解决的，而是 floorplan、电源网络、布局参数、布线参数一起调出来的。
+来源：P.~Sauter 等，arXiv:2405.04257。
+\end{casestudy}
+
+\begin{casestudy}[：DREAMPlace，用 GPU 加速布局]
+全局布局的计算量很大：几百万个单元，每一步迭代都要算线长梯度和密度（电场）。DREAMPlace（德州大学奥斯汀分校与 NVIDIA 合作，获 DAC 2019 最佳论文奖）注意到：这个“定义目标函数、算梯度、迭代更新”的过程，和\textbf{训练神经网络}在数学上是一回事。于是他们把布局问题写成 PyTorch 程序，线长和密度的计算写成定制的 GPU 算子。
+
+论文报告，在 ISPD 2005 竞赛基准上，用一块 NVIDIA Tesla V100 GPU，全局布局（含合法化）比多线程 CPU 版本的 RePlAce 快 30 倍以上，并且质量不下降。
+
+这个案例告诉我们：布局本质上就是一个\textbf{大规模数值优化问题}，“线长拉力 + 密度推力”的模型可以直接借用深度学习的工具链来解。
+来源：Y.~Lin 等，“DREAMPlace: Deep Learning Toolkit-Enabled GPU Acceleration for Modern VLSI Placement”，DAC 2019；NVIDIA Research 论文页面。
+\end{casestudy}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“布局后时序和综合时一样。”} 综合时的线延迟只是粗略估计（线负载模型），布局后才有真实位置。布局后时序变差很常见，这正是布局阶段要做优化的原因。
+  \item \textbf{“目标密度越高越好，线最短。”} 高密度容易拥塞，后面插缓冲器、建时钟树都没地方。先保守，再逐步提高。
+  \item \textbf{“HPWL 就是最终线长。”} HPWL 是估计值，多引脚线的真实长度通常更长，还要考虑绕线。
+  \item \textbf{“密度低就不会拥塞。”} 拥塞看的是连线需求，连线乱的逻辑即使密度不高也会堵。
+  \item \textbf{“布局时可以不管时钟。”} 布局阶段时钟还是“理想时钟”（假设同时到达所有触发器），但触发器的分布会直接决定下一章时钟树好不好做。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 布局三步：全局布局（大致位置、允许重叠）→ 合法化（对齐行和 site、去重叠）→ 详细布局（局部交换、镜像）。
+  \item 基本目标是总线长最短，用 HPWL $= (x_{\max}-x_{\min}) + (y_{\max}-y_{\min})$ 估计每根线的长度。
+  \item 全局布局是“线长拉力”和“密度推力”的平衡；目标密度和溢出率决定何时停止。
+  \item 拥塞 = 布线需求 / 容量，热点常在窄通道、宏单元拐角和引脚处、连线密集的逻辑处；可用降密度、单元膨胀、padding 等缓解。
+  \item 时序驱动布局给关键线加权；布局阶段还要插缓冲器（长线延迟 $\propto L^2$）、调单元尺寸、修 slew/电容/扇出、为高扇出网络建缓冲器树。
+  \item 扫描链在布局后按位置重排，注意由此带来的 hold 问题；区域约束（引导、区域、围栏）用来限制某组单元的位置。
+  \item OpenROAD 对应命令：\code{global\_placement}、\code{place\_pins}、\code{estimate\_parasitics}、\code{repair\_design}、\code{detailed\_placement}、\code{optimize\_mirroring}、\code{check\_placement}，扫描链重排用 \code{scan\_opt}。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一根线连接 5 个引脚，坐标分别为 (10,20)、(35,12)、(18,40)、(30,33)、(22,15)（单位 µm）。求它的 HPWL。
+  \item 四个单元 A、B、C、D 排成一行，可选位置为 $x = 0, 1, 2, 3$（$y$ 都为 0）。线有：A–B、B–C、C–D、A–D。比较顺序 A B C D 和 A B D C 的总 HPWL，哪个更好？有没有更好的？
+  \item 某区域 6 个箱子，每个 50 µm$^2$，目标密度 0.8。各箱子单元面积为 45、30、42、20、48、25 µm$^2$。求溢出率。如果全局布局的停止条件是溢出率 $\le 10\%$，能停吗？
+  \item 一根 3 mm 的长线，$r = 0.8\ \Omega$/µm，$c = 0.2$ fF/µm（示意）。不插缓冲器时线延迟多少？均分成 3 段（插 2 个缓冲器，每个 25 ps）呢？分成 6 段（插 5 个）呢？哪种最好？
+  \item 一个扫描使能信号要驱动 4000 个扫描触发器，每个缓冲器最多驱动 16 个负载。至少要几级缓冲器？每级多少个？
+  \item 布局后发现某个 32 位乘法器所在区域严重拥塞，但该区域的密度只有 55\%。请分析可能原因，并给出至少三种处理办法。
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+$x$ 坐标：10、35、18、30、22，最小 10、最大 35，差 25；$y$ 坐标：20、12、40、33、15，最小 12、最大 40，差 28。HPWL $= 25 + 28 = 53$ µm。
+讲解：不管引脚有多少，HPWL 只看四个“极端”的坐标，中间的点对它没有影响。这也是它的缺点：一根 50 个引脚的线和一根 4 个引脚的线如果外框一样，HPWL 一样，但真实布线长度差很多。所以有的工具会对多引脚线乘一个修正系数。
+
+\textbf{第 2 题。}
+顺序 A B C D（A=0，B=1，C=2，D=3）：A–B $=1$，B–C $=1$，C–D $=1$，A–D $=3$，共 6。
+顺序 A B D C（A=0，B=1，D=2，C=3）：A–B $=1$，B–C $=2$，C–D $=1$，A–D $=2$，共 6。
+两种一样。这四根线首尾相连成一个环（A–B–C–D–A），排成一行时，环上总有一条边要跨越整个长度或者有两条边各跨越两格，所以总 HPWL 最小就是 6，不可能更小。
+讲解：这个小例子说明两点：(1) 不同摆法可能线长相同，工具要用其他指标（时序、拥塞）来选；(2) 环状连接在一维上天然有“回程”，在二维上可以把四个单元摆成 $2 \times 2$ 的正方形，每根线长度都是 1，总 HPWL 降到 4。这就是为什么布局是二维问题，单元会在行与行之间“抱团”。
+
+\textbf{第 3 题。}
+上限 $= 50 \times 0.8 = 40$ µm$^2$。超出：$45-40=5$，$42-40=2$，$48-40=8$，其余不超。溢出量 $= 5+2+8 = 15$ µm$^2$。总单元面积 $= 45+30+42+20+48+25 = 210$ µm$^2$。溢出率 $= 15 / 210 \approx 7.1\%$，小于 10\%，可以停止全局布局。
+讲解：剩下的这点溢出交给合法化去解决（把单元挪到邻近的空位）。如果溢出率阈值设得太大，合法化要挪动的距离就大，会破坏布局质量；设得太小，全局布局迭代时间长。
+
+\textbf{第 4 题。}
+总电阻 $R = 0.8 \times 3000 = 2400$ Ω，总电容 $C = 0.2 \times 3000 = 600$ fF。
+不插：$0.5 \times 2400\ \Omega \times 600\ \text{fF} = 720$ ps。
+3 段：每段 1000 µm，$R=800$ Ω，$C=200$ fF，每段 $0.5 \times 800\ \Omega \times 200\ \text{fF} = 80$ ps；总计 $3 \times 80 + 2 \times 25 = 290$ ps。
+6 段：每段 500 µm，$R=400$ Ω，$C=100$ fF，每段 20 ps；总计 $6 \times 20 + 5 \times 25 = 245$ ps。
+6 段最好。再试 8 段：每段 375 µm，每段 $0.5 \times 300\ \Omega \times 75\ \text{fF} = 11.25$ ps，总计 $8 \times 11.25 + 7 \times 25 = 265$ ps，又变差了。
+讲解：线延迟总和 $= 720/k$，缓冲器延迟总和 $= 25(k-1)$，前者随段数下降、后者上升，中间有一个最优值（这里 $k \approx 5 \sim 6$）。实际上缓冲器延迟还和它驱动的负载有关、驱动线时还有驱动电阻的影响，工具会用更精确的模型来找最佳间距，但道理相同。
+
+\textbf{第 5 题。}
+最后一级：$4000 / 16 = 250$ 个缓冲器；上一级：$250 / 16 = 15.6$，取 16 个；再上一级：$16 / 16 = 1$ 个（也可以由信号源直接驱动这 16 个，只要源的驱动能力够）。所以至少两级（16 + 250 = 266 个缓冲器），如果信号源驱动不了 16 个大缓冲器，就再加一级 1 个，共三级。
+讲解：每一级都要“向上取整”，因为 15.6 个缓冲器不存在。级数大约是 $\log_{16} 4000 \approx 3$。实际工具不一定每个缓冲器都满载 16 个，而是按位置分簇，所以缓冲器数量会比这个最少值多一些。
+
+\textbf{第 6 题。}
+可能原因：乘法器是部分积阵列和加法树，内部单元之间连线极多、交叉多，属于“连线密集逻辑”；单元引脚密度高，低层金属被引脚接入占满；如果附近还有宏单元或通道，热点会叠加。密度只有 55\% 不代表布线需求不高。
+处理办法（任选三种以上）：(1) 在该区域加部分布局阻挡，把局部密度上限再降低；(2) 开启可布线性驱动布局（单元膨胀），或给这些单元加 padding；(3) 降低整体目标密度；(4) 检查 floorplan，看附近有无窄通道或宏单元拐角，调整宏单元位置；(5) 回到综合，换一种乘法器结构（比如布斯编码、改变加法树形式）或把乘法器流水化拆开；(6) 调整布线层的容量设置（像 Basilisk 那样给低层金属留余量）。
+讲解：拥塞要“对症下药”：先确认拥塞是由单元太挤（降密度）、连线太乱（膨胀、换结构）、还是 floorplan 造成的（改 floorplan），再选办法。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{sloppypar}
+\begin{itemize}
+  \item OpenROAD 文档：Global Placement（\code{gpl}）、Detailed Placement（\code{dpl}）、Gate Resizer（\code{rsz}）、DFT（\code{dft}），\url{https://openroad.readthedocs.io}
+  \item OpenROAD-flow-scripts：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}，\code{flow/scripts/} 下的布局脚本与 \code{variables.yaml}
+  \item C.-K.~Cheng 等，“RePlAce: Advancing Solution Quality and Routability Validation in Global Placement”，IEEE TCAD, 2019
+  \item J.~Lu 等，“ePlace: Electrostatics-Based Placement Using Fast Fourier Transform and Nesterov's Method”，ACM TODAES, 2015
+  \item Y.~Lin 等，“DREAMPlace”，DAC 2019；源码 \url{https://github.com/limbo018/DREAMPlace}
+  \item P.~Sauter 等，“Insights from Basilisk”，arXiv:2405.04257
+\end{itemize}
+\end{sloppypar}

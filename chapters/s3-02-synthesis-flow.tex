@@ -1,0 +1,690 @@
+\chapter{动手综合：Yosys 与 DC 流程}
+\begingroup\setlength{\emergencystretch}{8em}% 本章局部设置：允许较宽松的断行，避免长代码名溢出
+
+\begin{goal}
+看懂一份典型综合脚本的每一步：读库、读 RTL、elaborate、link、读约束、compile、出报告、写网表和 SDC；能逐行读懂一份 Design Compiler（DC）的 Tcl 脚本和一份 Yosys 脚本；自己装上 Yosys，把一个计数器综合成门级网表，并看懂结果。
+\end{goal}
+
+上一章讲了综合工具在“黑箱”里做什么。这一章打开盒子，看看工程师是怎么\textbf{指挥}综合工具的：写一个脚本，告诉它用哪个库、读哪些文件、约束是什么、做完把结果放在哪。商用工具里最常见的是 Synopsys 的 Design Compiler（下面简称 DC），开源工具里最常见的是 Yosys。两者命令不同，但步骤几乎一一对应。
+
+\section{打个比方：委托装修公司}
+
+把综合想象成委托一家装修公司：
+
+\begin{enumerate}
+  \item 先告诉他们\textbf{建材市场}在哪（读单元库）；
+  \item 交给他们\textbf{设计图纸}（读 RTL）；
+  \item 他们把图纸翻译成\textbf{施工清单}（elaborate），并核对每一项都能找到对应的材料（link）；
+  \item 你提\textbf{要求}：“三个月完工”“预算多少”（读约束）；
+  \item 他们\textbf{施工}（compile）；
+  \item 交房前给你\textbf{验收报告}（出报告）；
+  \item 最后把\textbf{竣工图}和\textbf{合同条款}交给物业（写网表和 SDC），后面的布局布线就是“物业”。
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth, node distance=0.35cm,
+  st/.style={draw, rounded corners, fill=#1, minimum width=3.0cm, minimum height=0.75cm, align=center},
+  st/.default=blue!8,
+  nt/.style={font=\scriptsize, align=left, anchor=west}]
+  \node[st=gray!12] (s1) {(1) 设置库};
+  \node[st, below=of s1] (s2) {(2) 读 RTL（analyze）};
+  \node[st, below=of s2] (s3) {(3) elaborate};
+  \node[st, below=of s3] (s4) {(4) link + check\_design};
+  \node[st=orange!12, below=of s4] (s5) {(5) 读约束（SDC）};
+  \node[st=red!10, below=of s5] (s6) {(6) compile / compile\_ultra};
+  \node[st=green!10, below=of s6] (s7) {(7) 出报告};
+  \node[st=green!18, below=of s7] (s8) {(8) 写网表、DDC、SDC};
+  \foreach \a/\b in {s1/s2,s2/s3,s3/s4,s4/s5,s5/s6,s6/s7,s7/s8} \draw[->] (\a) -- (\b);
+  \node[nt] at ($(s1.east)+(0.4,0)$) {target\_library、link\_library：去哪个“建材市场”买单元};
+  \node[nt] at ($(s2.east)+(0.4,0)$) {语法检查，把每个模块存进工作库 WORK};
+  \node[nt] at ($(s3.east)+(0.4,0)$) {展开参数和层次，推断寄存器，变成 GTECH 通用网表};
+  \node[nt] at ($(s4.east)+(0.4,0)$) {把每个例化“对上号”；检查悬空端口、多驱动等};
+  \node[nt] at ($(s5.east)+(0.4,0)$) {时钟周期、输入输出延迟、驱动和负载、设计规则};
+  \node[nt] at ($(s6.east)+(0.4,0)$) {优化 + 映射：最花时间的一步};
+  \node[nt] at ($(s7.east)+(0.4,0)$) {report\_qor / area / timing / power / constraint};
+  \node[nt] at ($(s8.east)+(0.4,0)$) {门级 Verilog 给布局布线；SDC 给后面的 STA};
+\end{tikzpicture}
+\end{center}
+
+\begin{keypoint}
+无论 DC、Cadence Genus 还是 Yosys，综合脚本都是这八步。工具换了，命令名字换了，\textbf{顺序和意义不变}。学会一个，另一个就是查命令手册的事。
+\end{keypoint}
+
+\section{逐步拆解综合脚本}
+
+\subsection{第 1 步：设置库}
+
+DC 有几个和库相关的变量，新人最容易搞混：
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+变量 & 作用 \\
+\midrule
+\code{search\_path} & 找文件的目录列表，像 Linux 的 PATH。后面写文件名时可以不写完整路径。 \\
+\code{target\_library} & \textbf{映射时可以用的单元库}，compile 只会从这里挑单元。 \\
+\code{link\_library} & \textbf{解析引用时去查的库}。第一项通常写 \code{*}，表示“先在内存里已有的设计里找”，然后是标准单元库、SRAM 等宏单元的库。 \\
+\code{synthetic\_library} & DesignWare 运算单元库（如 \code{dw\_foundation.sldb}），compile\_ultra 用它为“+”“$\times$”挑结构。 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  lib/.style={draw, rounded corners, fill=#1, minimum width=3.2cm, minimum height=0.9cm, align=center}]
+  \node[draw, thick, fill=gray!8, minimum width=3.0cm, minimum height=3.4cm, align=center] (dc) at (0,0) {DC\\\small 内存里的设计};
+  \node[lib=green!12] (tl) at (7,1.4) {target\_library\\\scriptsize 标准单元 .db};
+  \node[lib=blue!10] (ll) at (7,0) {link\_library\\\scriptsize * + 标准单元 + 宏单元};
+  \node[lib=orange!12] (sl) at (7,-1.4) {synthetic\_library\\\scriptsize dw\_foundation.sldb};
+  \draw[->, thick] (tl.west) -- node[above, font=\scriptsize]{映射时从这里挑单元} (dc.east |- tl.west);
+  \draw[->, thick] (ll.west) -- node[above, font=\scriptsize]{link 时查找引用} (dc.east |- ll.west);
+  \draw[->, thick] (sl.west) -- node[above, font=\scriptsize]{“+”“$\times$”的结构} (dc.east |- sl.west);
+  \node[draw, dashed, rounded corners, align=center, font=\scriptsize] (sp) at (-4.0,0) {search\_path\\去这些目录\\找上面的文件};
+  \draw[->, dashed] (sp) -- (dc);
+\end{tikzpicture}
+\end{center}
+
+\begin{pitfall}
+“SRAM 宏单元的 .db 只放进了 target\_library，没放进 link\_library”——结果 link 时找不到 SRAM，报“无法解析引用”（unresolved reference）。记住：\textbf{能被例化的都要在 link\_library 里；希望工具拿来“搭电路”的才放 target\_library}。SRAM、IO 这些宏单元一般只放 link\_library，并且常常设 \code{dont\_use}/\code{dont\_touch}。
+\end{pitfall}
+
+\subsection{第 2、3 步：读 RTL——analyze 和 elaborate}
+
+DC 读 RTL 一般分两步：
+
+\begin{itemize}
+  \item \code{analyze -format sverilog \{a.v b.v ...\}}：逐个文件检查语法，把分析结果存进工作库（\code{define\_design\_lib WORK -path ./WORK} 指定的目录）。这一步不管层次关系。
+  \item \code{elaborate top}：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 \code{tensor\_dot\_lzc\_LOG\_W6}。
+\end{itemize}
+
+也可以用一步到位的 \code{read\_verilog}，但它对参数化模块支持不如 analyze + elaborate 灵活，所以脚本里常见的是后者。
+
+\subsection{第 4 步：link 和 check\_design}
+
+\code{link} 把设计里每一个例化都和具体的设计或库单元“对上号”。如果有一个模块没读进来、名字拼错了，或者 SRAM 的库没给，就在这里报错。
+
+\code{check\_design} 做一次“体检”：悬空的输入、没连的输出、多驱动、组合环、端口位宽不一致……这些问题如果留到 compile 之后，往往很难追。好习惯是\textbf{在 compile 之前就跑一次 check\_design，把报告存下来看}。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[draw, rounded corners, fill=gray!8, minimum width=2.6cm, minimum height=1.4cm, align=center] (w) at (0,0) {WORK 库\\\scriptsize 每个文件的\\\scriptsize 分析结果};
+  \node[draw, rounded corners, fill=blue!8, minimum width=3.0cm, minimum height=1.4cm, align=center] (g) at (4.6,0) {GTECH 网表\\\scriptsize 层次已展开\\\scriptsize 寄存器已推断};
+  \node[draw, rounded corners, fill=green!10, minimum width=3.0cm, minimum height=1.4cm, align=center] (l) at (9.4,0) {已链接的设计\\\scriptsize 每个例化都有着落};
+  \draw[->, thick] (-3.4,0) node[left, align=center]{RTL\\文件} -- node[above, font=\scriptsize]{analyze} (w);
+  \draw[->, thick] (w) -- node[above, font=\scriptsize]{elaborate} (g);
+  \draw[->, thick] (g) -- node[above, font=\scriptsize]{link} (l);
+  \node[red!70!black, font=\scriptsize, align=center] at (0,-1.3) {报错：语法错误};
+  \node[red!70!black, font=\scriptsize, align=center] at (4.6,-1.3) {报警：推断出锁存器、\\位宽截断等};
+  \node[red!70!black, font=\scriptsize, align=center] at (9.4,-1.3) {报错：unresolved\\reference};
+\end{tikzpicture}
+\end{center}
+
+\subsection{第 5 步：读约束}
+
+约束就是《SDC 时序约束》一章学的那些：
+
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 1.25 [get_ports clk_i]
+set_input_delay  0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
+set_output_delay 0.2 -clock clk [all_outputs]
+set_clock_uncertainty 0.1 [get_clocks clk]
+set_driving_cell -lib_cell BUF_X2 [remove_from_collection [all_inputs] [get_ports clk_i]]
+set_load 0.005 [all_outputs]
+\end{lstlisting}
+
+这里 \code{BUF\_X2} 和 0.005 只是示意，真实的单元名和数值要按所用的库和上下级模块来定。前三条定下“多快”；后三条描述\textbf{设计周围的环境}：时钟有多少不确定度、输入端口被一个多大的单元驱动、输出端口要带多大的负载。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \draw[thick, fill=blue!5, rounded corners] (3,-1.0) rectangle (8,1.2);
+  \node at (5.5,0.8) {被综合的设计};
+  \node[draw, fill=green!12, minimum width=0.6cm, minimum height=0.7cm] (ff1) at (4,-0.2) {};
+  \node[draw, fill=green!12, minimum width=0.6cm, minimum height=0.7cm] (ff2) at (7,-0.2) {};
+  \draw[->] (ff1) -- node[above, font=\scriptsize]{内部路径} (ff2);
+  \node[draw, fill=orange!15, minimum width=0.8cm, minimum height=0.6cm] (drv) at (0.8,-0.2) {\scriptsize BUF};
+  \draw[->] (drv) -- (ff1);
+  \fill (3,-0.2) circle (1.5pt);
+  \draw[->] (ff2) -- (9.6,-0.2);
+  \fill (8,-0.2) circle (1.5pt);
+  \draw (9.6,-0.2) -- (9.6,-0.5);
+  \draw (9.35,-0.5) -- (9.85,-0.5);
+  \draw (9.35,-0.65) -- (9.85,-0.65);
+  \draw (9.6,-0.65) -- (9.6,-0.8) node[ground, scale=0.6]{};
+  \node[font=\scriptsize, align=center] at (0.8,0.7) {set\_driving\_cell\\外面谁在驱动我};
+  \node[font=\scriptsize, align=center] at (9.9,0.7) {set\_load\\我要带多重的负载};
+  \node[font=\scriptsize, align=center] at (1.6,-1.6) {set\_input\_delay：\\外面已经用掉的时间};
+  \node[font=\scriptsize, align=center] at (5.5,-1.6) {输入、输出端口\\（黑点）};
+  \node[font=\scriptsize, align=center] at (9.3,-1.6) {set\_output\_delay：\\外面还要用的时间};
+\end{tikzpicture}
+\end{center}
+
+\begin{pitfall}
+“只写了 create\_clock，没写 driving cell 和 load”——工具会假设输入端口由理想源驱动（驱动能力无限大）、输出端口不带负载。端口附近的路径因此看起来很快，布局布线后才暴露问题。这些约束一行都不难写，最好不要省。
+\end{pitfall}
+
+\subsection{第 6 步：compile}
+
+DC 有两个主要的综合命令：
+\begin{itemize}
+  \item \code{compile}：基本综合，可以用 \code{-map\_effort} 调节努力程度；
+  \item \code{compile\_ultra}：DC Ultra 授权下的高级综合，默认带有自动打平小层次、DesignWare 数据通路优化、更激进的时序优化等。常用选项有 \code{-no\_autoungroup}（保留层次）、\code{-gate\_clock}（自动插时钟门控）、\code{-retime}（局部 retiming）、\code{-incremental}（在已有结果上增量优化）、\code{-spg}（topographical 模式下生成物理指导）。
+\end{itemize}
+
+compile 是整个脚本里\textbf{最花时间}的一步。小模块几分钟，几十万到上百万门的设计可能几小时甚至更久。DC 支持多核：\code{set\_host\_options -max\_cores 8} 让它最多用 8 个核心（受授权限制）。
+
+\subsection{第 7 步：出报告}
+
+常用报告（下一章《读懂综合报告与案例分析》会逐个教你读）：
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+命令 & 看什么 \\
+\midrule
+\code{report\_qor} & 一页纸总览：各时钟组的 WNS/TNS、逻辑级数、单元数、面积、编译时间 \\
+\code{report\_timing} & 最差的若干条路径的逐级延迟（和 STA 报告格式一致） \\
+\code{report\_area} & 组合/时序/缓冲器面积，加 \code{-hierarchy} 可以按模块拆分 \\
+\code{report\_power} & 动态功耗和漏电功耗的估计 \\
+\code{report\_constraint -all\_violators} & 所有违反约束的地方（时序、max\_transition、max\_capacitance 等） \\
+\code{check\_timing} & 约束本身有没有漏洞：未约束的端点、没有时钟的寄存器等 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{第 8 步：写结果}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  f/.style={draw, fill=#1, minimum width=3.0cm, minimum height=0.9cm, align=center, rounded corners=2pt},
+  u/.style={draw, dashed, rounded corners, minimum width=3.6cm, minimum height=0.9cm, align=center}]
+  \node[draw, thick, fill=red!8, minimum width=1.8cm, minimum height=5.2cm, align=center] (dc) at (0,0) {综合\\完成};
+  \node[f=green!12] (v) at (4.0,1.95) {top.v：门级网表};
+  \node[f=orange!12] (s) at (4.0,0.65) {top.sdc：约束};
+  \node[f=blue!10] (d) at (4.0,-0.65) {top.ddc：DC 数据库};
+  \node[f=purple!10] (svf) at (4.0,-1.95) {top.svf：优化记录};
+  \foreach \n in {v,s,d,svf} \draw[->] (dc.east |- \n) -- (\n);
+  \node[u] (pr) at (10,1.95) {布局布线工具（网表 + SDC）};
+  \node[u] (sta) at (10,0.65) {STA 工具（网表 + SDC）};
+  \node[u] (re) at (10,-0.65) {以后在 DC 里增量优化};
+  \node[u] (fm) at (10,-1.95) {形式验证（RTL vs 网表）};
+  \draw[->] (v) -- (pr); \draw[->] (v.east) -- (sta.west);
+  \draw[->] (s.east) -- (pr.west); \draw[->] (s) -- (sta);
+  \draw[->] (d) -- (re); \draw[->] (svf) -- (fm);
+\end{tikzpicture}
+\end{center}
+
+写网表之前通常先执行 \code{change\_names -rules verilog -hierarchy}，把网表里不合 Verilog 规则的名字（比如带特殊字符的）改掉，否则下游工具可能读不进去。SVF 文件要在脚本\textbf{一开始}用 \code{set\_svf} 打开，它记录了 DC 做过的各种变换（比如上一章说的寄存器合并、“Sequential output inversion”），给形式验证工具 Formality 用。
+
+\section{一份逐行注释的 DC 脚本}
+
+下面是一份教学用的 DC 脚本。命令和选项按 Synopsys 公开资料与大学课程里常见的写法整理；库名、路径、单元名都是示意，实际使用时换成你的。
+
+\begin{lstlisting}[language=Tcl]
+# ================= 0. 准备 =================
+set TOP     my_top                        ;# 顶层模块名
+set_host_options -max_cores 8             ;# 最多用 8 个 CPU 核心
+file mkdir out rpt
+set_svf out/$TOP.svf                      ;# 记录优化过程，给形式验证用
+
+# ================= 1. 设置库 =================
+set_app_var search_path   [list . ./rtl /path/to/stdcell/db]
+set_app_var target_library   stdcell_tt_0p9v_25c.db
+set_app_var link_library     [list * stdcell_tt_0p9v_25c.db sram_tt.db]
+set_app_var synthetic_library dw_foundation.sldb
+set_app_var link_library     [concat $link_library $synthetic_library]
+
+# ================= 2. 读 RTL =================
+define_design_lib WORK -path ./WORK       ;# 工作库目录
+analyze -format sverilog [glob ./rtl/*.v] ;# 语法分析，存入 WORK
+
+# ================= 3. elaborate =================
+elaborate $TOP                            ;# 展开参数与层次，推断寄存器
+current_design $TOP                       ;# 之后的命令都对顶层生效
+
+# ================= 4. link + 体检 =================
+link                                      ;# 解析所有引用
+check_design > rpt/check_design.rpt       ;# 悬空端口、多驱动等
+
+# ================= 5. 约束 =================
+source ./constraints.sdc                  ;# 也可用 read_sdc
+set_max_transition 0.15 [current_design]  ;# 设计规则（示意数值）
+check_timing > rpt/check_timing.rpt       ;# 约束有没有漏洞
+
+# ================= 6. 综合 =================
+compile_ultra -gate_clock                 ;# 高级综合 + 自动时钟门控
+# compile_ultra -no_autoungroup           ;# 想保留全部层次时用这个
+
+# ================= 7. 报告 =================
+report_qor                     > rpt/qor.rpt
+report_timing -delay_type max -max_paths 20 > rpt/timing.rpt
+report_area -hierarchy         > rpt/area.rpt
+report_power                   > rpt/power.rpt
+report_constraint -all_violators > rpt/violators.rpt
+
+# ================= 8. 写结果 =================
+change_names -rules verilog -hierarchy    ;# 名字合法化
+write -format verilog -hierarchy -output out/$TOP.v
+write -format ddc     -hierarchy -output out/$TOP.ddc
+write_sdc out/$TOP.sdc
+set_svf -off
+quit
+\end{lstlisting}
+
+运行方式一般是：
+
+\begin{lstlisting}[language=bash]
+dc_shell -f syn.tcl | tee syn.log           # 普通（线负载模型）模式
+dc_shell -topographical_mode -f syn.tcl     # topographical 模式，需要额外的物理库与布局信息
+\end{lstlisting}
+
+\begin{tryit}
+对照上面的脚本，回答：如果你只想先看“RTL 有没有严重问题”，不想等漫长的 compile，可以只跑到哪一步？\\[3pt]
+答案：跑到第 4 步（link + check\_design）就够了，再加上 elaborate 时打印的“Inferred memory devices”表，就能发现锁存器、多驱动、悬空端口、意外的大寄存器阵列等大部分问题。这几步通常只要几分钟。
+\end{tryit}
+
+\subsection{对照真实案例：curryGPU 的 tensor\_slice 综合脚本}
+
+本书配套项目 curryGPU 的 \code{.eda\_staging/tensor\_slice\_out/dc/dc.log} 是一次真实的 DC 运行日志（DC 版本 R-2020.09-SP4）。DC 会把执行的每条命令“回显”到日志里，所以从日志可以还原出这次运行实际执行的脚本（下面每一行都摘自日志；analyze 的文件列表很长，用 \code{...} 省略）：
+
+\begin{lstlisting}[language=Tcl]
+set_app_var search_path [list . /job/work/src/rtl /opt/pdk/smic28]
+set_app_var target_library /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db
+set_app_var link_library [list * /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db]
+set_app_var alib_library_analysis_path /opt/pdk/smic28/alib
+set_app_var hdlin_ff_always_sync_set_reset true
+set_app_var compile_seqmap_honor_sync_set_reset true
+define_design_lib WORK -path /job/work/dc/WORK
+analyze -format sverilog [list {.../ctx_bus_mux.v} ... {.../tensor_zcm_reduce_steps.v}]
+elaborate tensor_slice
+link
+create_clock -name clk -period 1.25 [get_ports clk_i]
+set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
+set_output_delay 0.2 -clock clk [all_outputs]
+compile_ultra
+\end{lstlisting}
+
+逐行对照前面的“标准八步”，可以读出很多信息：
+
+\begin{itemize}
+  \item \textbf{库}：只有一个标准单元库，SMIC 28 nm 的 HDC30P140 RVT 单元、tt 工艺角、0.9 V、25°C。没有设置 \code{synthetic\_library}，日志里 DC 自己补上了，并打印警告：
+\begin{lstlisting}
+Warning: DesignWare synthetic library dw_foundation.sldb is added to the
+         synthetic_library in the current command. (UISN-40)
+\end{lstlisting}
+  \item \code{alib\_library\_analysis\_path}：指定 DC 预先分析库得到的“alib”缓存放在哪里，可以省掉每次重新分析库的时间（日志里显示 “Alib files are up-to-date.”）。
+  \item \code{hdlin\_ff\_always\_sync\_set\_reset} 和 \code{compile\_seqmap\_honor\_sync\_set\_reset}：让 DC 把 RTL 里的同步置位/复位识别出来，并在映射时尽量用带同步复位的寄存器单元。
+  \item \textbf{约束}：只有时钟（1.25 ns，800 MHz）和输入输出延迟（各 0.2 ns），和 \code{eda.toml} 里的 \code{clock = \{ port = "clk\_i", period\_ns = 1.25 \}}、\code{io\_delay\_ns = 0.2} 一致。没有 driving cell、load、clock uncertainty。
+  \item \textbf{没有 check\_design}。compile\_ultra 开始时 DC 自己提示：
+\begin{lstlisting}
+Information: There are 394445 potential problems in your design. Please run
+             'check_design' for more information. (LINT-99)
+\end{lstlisting}
+  \item \code{compile\_ultra} 没有带任何选项。
+  \item compile 之后应该有的报告、写网表命令，日志里\textbf{一条都没出现}——因为 compile\_ultra 没跑完就超时了。这是下一章的大案例。
+\end{itemize}
+
+\section{Yosys：开源的综合工具}
+
+\subsection{Yosys 是什么}
+
+Yosys（Yosys Open SYnthesis Suite）是最流行的开源 RTL 综合框架。它自己负责读 Verilog、elaborate、做粗粒度优化和寄存器映射，组合逻辑的优化和映射交给另一个开源工具 \textbf{ABC}（加州大学伯克利分校开发的逻辑综合与验证工具，Yosys 内置调用它）。OpenROAD-flow-scripts、OpenLane 等开源后端流程的综合都用 Yosys。
+
+\subsection{synth 命令里有什么}
+
+Yosys 的 \code{synth} 是一条“打包好的通用综合脚本”。根据 Yosys 源码 \nolinkurl{techlibs/common/synth.cc} 里的帮助信息，它按标签分几段执行：
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  seg/.style={draw, rounded corners, fill=#1, minimum height=3.0cm, align=left, text width=2.9cm, anchor=north, font=\scriptsize}]
+  \node[seg=gray!10] (b) at (0,0) {\textbf{\small begin}\\[3pt] hierarchy -check\\-top \textless top\textgreater\\[3pt] 确定顶层、检查层次};
+  \node[seg=blue!8] (c) at (3.9,0) {\textbf{\small coarse}\\[3pt] proc\\flatten（仅 -flatten）\\opt、fsm、wreduce\\alumacc、share\\memory -nomap\\[3pt] 仍是 \$add、\$mux 等};
+  \node[seg=green!10] (f) at (7.8,0) {\textbf{\small fine}\\[3pt] memory\_map\\opt -full\\techmap\\abc（映射到通用门）\\opt -fast\\[3pt] 变成 \$\_AND\_ 等};
+  \node[seg=orange!12] (k) at (11.7,0) {\textbf{\small check}\\[3pt] hierarchy -check\\stat\\check\\[3pt] 统计与最终检查};
+  \draw[->, thick] (b.east |- 0,-1.5) -- (c.west |- 0,-1.5);
+  \draw[->, thick] (c.east |- 0,-1.5) -- (f.west |- 0,-1.5);
+  \draw[->, thick] (f.east |- 0,-1.5) -- (k.west |- 0,-1.5);
+\end{tikzpicture}
+\end{center}
+
+注意：\code{synth} 结束时，网表里还是 Yosys \textbf{自己的通用门}，没有用到任何工艺库！要映射到真实的标准单元，还需要后面两步：
+
+\begin{itemize}
+  \item \code{dfflibmap -liberty <库>}：把通用触发器（\code{\$\_DFF\_P\_} 等）映射成库里的触发器单元；
+  \item \code{abc -liberty <库>}：把组合逻辑交给 ABC，按库里的单元重新优化和映射。可以加 \code{-D <皮秒>} 给一个延迟目标，让 ABC 按时序来优化（Yosys 文档说明，给了 \code{-D} 时默认脚本中还会加入 retiming 步骤）。
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  c/.style={draw, fill=#1, minimum width=1.75cm, minimum height=0.6cm, font=\scriptsize}]
+  \node[font=\bfseries] at (1.9,2.2) {synth 之后（通用门）};
+  \node[c=blue!8] at (0,1.3) {\$\_DFF\_P\_};
+  \node[c=blue!8] at (1.9,1.3) {\$\_AND\_};
+  \node[c=blue!8] at (3.8,1.3) {\$\_XOR\_};
+  \node[c=blue!8] at (0,0.4) {\$\_DFF\_P\_};
+  \node[c=blue!8] at (1.9,0.4) {\$\_MUX\_};
+  \node[c=blue!8] at (3.8,0.4) {\$\_NOT\_};
+  \draw[->, thick] (5.0,1.3) -- node[above, font=\scriptsize]{dfflibmap} (7.4,1.3);
+  \draw[->, thick] (5.0,0.4) -- node[below, font=\scriptsize]{abc -liberty} (7.4,0.4);
+  \node[font=\bfseries] at (10.0,2.2) {映射之后（库单元）};
+  \node[c=green!12] at (8.4,1.3) {DFF};
+  \node[c=green!12] at (8.4,0.4) {DFF};
+  \node[c=green!12] at (10.3,1.3) {NAND};
+  \node[c=green!12] at (10.3,0.4) {NOR};
+  \node[c=green!12] at (12.2,1.3) {NOT};
+  \node[c=green!12] at (12.2,0.4) {NAND};
+  \node[font=\scriptsize, align=center] at (10.3,-0.5) {单元名、面积来自 liberty 文件};
+\end{tikzpicture}
+\end{center}
+
+\subsection{一份逐行注释的 Yosys 脚本}
+
+下面的脚本以 Yosys 官方仓库里的示例 \code{examples/cmos/counter.ys} 为基础，加了注释和几行常用命令：
+
+\begin{lstlisting}[language=bash]
+# ---- 读设计 ----
+read_verilog counter.v                 # 读 RTL
+read_verilog -lib cmos_cells.v         # 读单元的行为模型，只当“黑盒”声明用
+# ---- 通用综合 ----
+synth -top counter                     # begin/coarse/fine/check 全套
+# ---- 映射到单元库 ----
+dfflibmap -liberty cmos_cells.lib      # 触发器 -> 库里的 DFF
+abc -liberty cmos_cells.lib            # 组合逻辑 -> 库里的门（可加 -D 1250）
+opt_clean                              # 清掉悬空的线和单元
+# ---- 报告与输出 ----
+stat -liberty cmos_cells.lib           # 按库算面积、统计单元个数
+write_verilog -noattr synth.v          # 写门级网表（去掉属性，干净一些）
+\end{lstlisting}
+
+和 DC 对照：
+
+\begin{center}
+\begin{tabularx}{\linewidth}{lll}
+\toprule
+步骤 & DC & Yosys \\
+\midrule
+设置库 & \code{target\_library} 等变量 & 在映射命令里直接给 \code{-liberty} \\
+读 RTL & \code{analyze} & \code{read\_verilog}（\code{-sv} 读部分 SystemVerilog） \\
+elaborate & \code{elaborate} & \code{hierarchy -top}、\code{proc}（\code{synth} 里已含） \\
+检查 & \code{check\_design} & \code{check}、\code{hierarchy -check} \\
+约束 & SDC & 没有完整 SDC；\code{abc -D}、\code{abc -constr} 给简单目标 \\
+综合 & \code{compile\_ultra} & \code{synth} + \code{dfflibmap} + \code{abc} \\
+报告 & \code{report\_*} & \code{stat}；时序要另用 OpenSTA 等工具 \\
+输出 & \code{write -format verilog} & \code{write\_verilog} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{keypoint}
+Yosys 本身\textbf{不是}时序驱动的完整综合工具：它没有完整的 SDC 支持，也不会自己出时序报告。开源流程的做法是“Yosys 负责综合 + OpenSTA（或 iEDA 的 iSTA）负责时序分析”。下面两个案例都是这种组合。
+\end{keypoint}
+
+\subsection{对照真实案例：curryGPU 项目自己的 Yosys 脚本}
+
+curryGPU 的 \code{rtl/impl/asic/map\_modules.py} 会为每个模块单独调用 Yosys（单线程，绑定到一个 CPU 上），它拼出来的 ASIC 映射脚本是这样的（摘自源码，\code{\{...\}} 是 Python 会替换掉的变量）：
+
+\begin{lstlisting}[language=bash]
+read_rtlil {src}; opt_expr; opt_clean; wreduce; peepopt; opt_clean; memory_map;
+techmap -map +/techmap.v -map +/choices/kogge-stone.v;
+dfflibmap -liberty {liberty}; abc -liberty {liberty} -script {abc_script}; opt_clean;
+hilomap -singleton -hicell {hi...} -locell {lo...};
+tee -q -o {d}.stat stat -liberty {liberty};
+write_verilog -noattr {d}.v
+\end{lstlisting}
+
+几点值得注意：
+\begin{itemize}
+  \item 读入的是 \code{read\_rtlil}：项目先用另一个脚本（\code{elab\_split.py}）把 elaborate 好的设计存成 Yosys 的中间格式 RTLIL，再按模块拆开并行映射；
+  \item \code{techmap ... +/choices/kogge-stone.v}：加法器换成 Kogge-Stone 并行前缀结构（上一章讲的“数据通路选型”）；
+  \item ABC 脚本默认是 \code{+strash;map}（见 \code{--abc-script} 参数的默认值），即先转成 AIG 再直接映射，追求速度而不是极致的 QoR；
+  \item \code{hilomap}：把常数 0/1 接到库里专门的“输出恒为 1/0”的单元（tie cell）上；
+  \item 存储器：脚本先判断模块里有没有推断出的 memory，超过 \code{macro\_bits}（默认 4096 位）的会被替换成 SRAM 宏单元模型，而不是被拆成触发器——这个思路下一章还会遇到。
+\end{itemize}
+
+\begin{casestudy}[：lowRISC Ibex 处理器的开源综合流程]
+Ibex 是 lowRISC 维护的开源 32 位 RISC-V 小核，也是 OpenTitan 安全芯片使用的处理器核。它的仓库里有一个 \code{syn/} 目录，提供一套实验性的开源综合流程：先用 \textbf{sv2v} 把 SystemVerilog 转成 Yosys 能读的 Verilog，再用 \textbf{Yosys} 综合到开源的 \textbf{Nangate45} 单元库，最后用 \textbf{OpenSTA} 做时序分析。运行 \code{syn\_yosys.sh} 后，输出目录里有：映射前的通用门网表、映射后的门级网表、给 OpenSTA 用的网表、面积和单元统计报告，以及按 reg2reg、in2reg、reg2out、in2out 分组的时序报告。
+
+它的 README 特别声明：这套流程是实验性的，\textbf{不能产生可流片质量的网表}，给出的面积和时序数字也不代表流片级流程能达到的水平。这提醒我们：开源流程非常适合\textbf{学习和快速评估}（比如比较两种 RTL 写法哪个面积小），但和商用签核流程的结果之间要留有余地。
+
+\small 来源：GitHub 仓库 lowRISC/ibex 的 \nolinkurl{syn/README.md}。
+\end{casestudy}
+
+\begin{casestudy}[：“一生一芯”的 yosys-sta 评估流程]
+“一生一芯”（ysyx）是由中国科学院计算技术研究所包云岗团队提出、2019 年在中国科学院大学启动的教学计划，目标是让学生从零设计处理器并流片，其代码托管在 GitHub 的 OSCPU 组织下。该组织维护了一个 \textbf{yosys-sta} 项目，用来评估前端 RTL 设计的 PPA（性能、功耗、面积）：用 \textbf{Yosys} 综合，用 iEDA 工具集中的 \textbf{iSTA} 做静态时序分析、\textbf{iPA} 做功耗分析，工艺使用开源的 \textbf{icsprout55} PDK。
+
+它的用法就是一条 make 命令，把设计名、SDC、时钟频率、时钟端口和 RTL 文件交进去：
+
+\begin{lstlisting}[language=bash]
+make -C /path/to/yosys-sta sta DESIGN=mydesign SDC_FILE=/path/to/my.sdc \
+     CLK_FREQ_MHZ=100 CLK_PORT_NAME=clk O=/path/to/pwd \
+     RTL_FILES="/path/to/mydesign.v"
+\end{lstlisting}
+
+输出包括网表、综合面积与检查报告、带 WNS/TNS 的时序报告、功耗报告，以及 transition/capacitance/fanout 违例等。和 Ibex 的流程一样，它把“综合”和“时序分析”交给两个不同的工具——这是开源流程的典型分工。
+
+\small 来源：GitHub 仓库 OSCPU/yosys-sta 的 README（文中命令照录）。
+\end{casestudy}
+
+\section{动手：用 Yosys 综合一个计数器}
+
+\begin{tryit}
+\textbf{第 1 步：安装 Yosys}（任选一种）
+
+\begin{itemize}
+  \item Ubuntu/Debian 的软件源里有 yosys 包，安装最省事，但版本可能比较旧：
+\begin{lstlisting}[language=bash]
+sudo apt install yosys
+yosys -V          # 看版本
+\end{lstlisting}
+  \item 用 YosysHQ 发布的 \textbf{OSS CAD Suite}（预编译好的开源 EDA 工具合集，含 Yosys、nextpnr、Verilator、GTKWave 等），不需要 root 权限，版本新：到 GitHub 上 \code{YosysHQ/oss-cad-suite-build} 的 Releases 页面下载对应系统的压缩包，解压后：
+\begin{lstlisting}[language=bash]
+tar xzf oss-cad-suite-linux-x64-*.tgz        # 文件名以下载的为准
+source oss-cad-suite/environment             # 或 export PATH=".../oss-cad-suite/bin:$PATH"
+yosys -V
+\end{lstlisting}
+\end{itemize}
+
+\textbf{第 2 步：准备文件}。从 Yosys 官方仓库的 \code{examples/cmos/} 目录取三个文件：
+\begin{lstlisting}[language=bash]
+mkdir syn_demo && cd syn_demo
+B=https://raw.githubusercontent.com/YosysHQ/yosys/main/examples/cmos
+wget $B/counter.v $B/cmos_cells.lib $B/cmos_cells.v
+\end{lstlisting}
+
+\code{counter.v} 是一个 3 位带同步复位和使能的计数器；\code{cmos\_cells.lib} 是一个只有 BUF、NOT、NAND、NOR、DFF、DFFSR 几个单元的教学用 liberty 库（面积分别写成 6、3、4、4、18、18，单位无实际意义）。
+
+\textbf{第 3 步：写脚本并运行}。把上一节的脚本存成 \code{counter.ys}，然后：
+\begin{lstlisting}[language=bash]
+yosys -l synth.log counter.ys      # -l 把完整日志存到文件
+\end{lstlisting}
+
+\textbf{第 4 步：看结果}。在 \code{synth.log} 末尾找到 \code{stat} 的输出。下面是\textbf{示意}（格式参照常见版本，具体数字和排版以你实际跑出的为准；较新的 Yosys 版本 stat 的排版有调整）：
+
+\begin{lstlisting}
+=== counter ===
+
+   Number of wires:                 12
+   Number of wire bits:             16
+   Number of cells:                 13
+     DFF                             3
+     NAND                            4
+     NOR                             3
+     NOT                             3
+
+   Chip area for module '\counter': 91.000000
+\end{lstlisting}
+
+再打开 \code{synth.v}，你会看到形如 \code{NAND \_05\_ (.A(...), .B(...), .Y(...));} 的一行行单元例化——这就是“门级网表”。
+
+\textbf{第 5 步：做几个实验}
+\begin{enumerate}
+  \item 把 \code{counter.v} 里的位宽从 3 位改成 16 位，重新综合，DFF 数量和面积怎么变？
+  \item 去掉 \code{dfflibmap} 那一行，看 stat 里还剩什么？（提示：触发器没被映射，还是 Yosys 的通用单元。）
+  \item 在 \code{synth} 前后各加一条 \code{stat}（不带 \code{-liberty}），比较“通用门”和“库单元”的统计有什么不同。
+\end{enumerate}
+\end{tryit}
+
+如果用的是 Yosys 自带的示例库，综合结果的结构大致如下（\textbf{示意图}：3 个 DFF 加一片由库里的门组成的组合逻辑；具体用了哪些门、各几个，以工具输出为准）：
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[draw, cloud, cloud puffs=12, aspect=1.8, fill=green!10, align=center, minimum width=4.2cm, minimum height=2.6cm] (cl) at (3,0) {组合逻辑\\\scriptsize 若干 NAND / NOR / NOT\\\scriptsize （实现 $+1$、使能、复位）};
+  \foreach \i/\y in {0/1.0, 1/0, 2/-1.0} {
+    \node[draw, fill=blue!10, minimum width=1.1cm, minimum height=0.7cm, font=\scriptsize] (ff\i) at (7.5,\y) {DFF};
+    \draw[->] (cl.east |- 0,\y) -- (ff\i.west);
+    \draw[->] (ff\i.east) -- ++(1.4,0) node[right]{count[\i]};
+  }
+  \draw[->] (-0.6,0.8) node[left]{en} -- (cl.west |- 0,0.8);
+  \draw[->] (-0.6,-0.6) node[left]{rst} -- (cl.west |- 0,-0.6);
+  \draw[->] (8.4,1.0) -- (8.4,2.4) -- node[above, font=\scriptsize]{当前值 count 反馈回组合逻辑} (0.2,2.4) -- (0.2,0.2) -- (cl.west |- 0,0.2);
+  \draw[->] (7.5,-2.1) node[below]{clk} -- (ff2.south);
+\end{tikzpicture}
+\end{center}
+
+\section{带数字的算例：从单元统计算面积和“等效门数”}
+
+综合跑完，第一件事往往是看“多大”。这一节用上面计数器的\textbf{示意}统计结果，手算一遍，弄清楚这些数字是怎么来的。
+
+\paragraph{第一步：按单元面积求和} 示例库里 DFF 面积 18、NAND 4、NOR 4、NOT 3。示意统计里有 3 个 DFF、4 个 NAND、3 个 NOR、3 个 NOT：
+\[
+3\times 18 + 4\times 4 + 3\times 4 + 3\times 3 = 54 + 16 + 12 + 9 = 91
+\]
+这正是 \code{stat -liberty} 报告的 “Chip area”。可以看到，3 个触发器占了 $54/91\approx 59\%$——小设计里触发器往往是面积大头。
+
+\paragraph{第二步：换算成等效门数（GE）} 不同库的面积单位、单元大小都不一样，直接比较面积不方便。业界常用\textbf{等效门数}（gate equivalent，GE）：用设计面积除以库里最小的二输入 NAND 门的面积。
+\[
+\text{GE} = \frac{\text{设计面积}}{\text{NAND2 面积}} = \frac{91}{4} \approx 23\ \text{GE}
+\]
+论文里常说的 “1.1 MGE” 就是 110 万个 NAND2 那么大。换了工艺，只要 NAND2 面积也换成新库的，GE 数基本不变，所以它适合跨工艺比较设计规模。
+
+\paragraph{第三步：位宽变大，面积怎么变} 如果把计数器改成 16 位：触发器变成 16 个，面积 $16\times18=288$；加 1 逻辑大约随位数线性增长，按 3 位时每位约 $(16+12+9)/3\approx 12.3$ 估算，16 位约 197。合计约 485，约 121 GE（\textbf{估算}，实际以工具输出为准；位数多了，工具可能会换成更快但更大的进位结构）。
+
+\paragraph{第四步：用同样的思路读 DC 结果} DC 的 \code{report\_area} 也是“单元个数 $\times$ 单元面积”求和，单位跟着库走。看到总面积后，先做两个除法：除以 NAND2 面积得到 GE，除以触发器个数看“每个寄存器带多少逻辑”。比如一个 50 万 GE 的模块里有 8 万个触发器，而一个触发器本身就相当于好几个 GE，这个模块的面积很可能主要花在触发器上——下一章的 tensor\_slice 就是这样的例子。
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[ybar stacked, width=9cm, height=5cm, bar width=0.9cm,
+  symbolic x coords={3 位, 16 位（估算）}, xtick=data, ymin=0, ymax=560,
+  ylabel={面积（示例库单位）}, ylabel style={font=\small}, tick label style={font=\small},
+  legend style={at={(1.02,0.5)}, anchor=west, font=\scriptsize, draw=none}, enlarge x limits=0.5]
+  \addplot[fill=green!40] coordinates {(3 位,54) (16 位（估算）,288)};
+  \addlegendentry{触发器}
+  \addplot[fill=blue!35] coordinates {(3 位,37) (16 位（估算）,197)};
+  \addlegendentry{组合逻辑}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\section{好的运行习惯}
+
+综合脚本一跑就是几十分钟到几小时，出了问题再回头找线索会很痛苦。下面几个小习惯成本很低，回报很高：
+
+\begin{enumerate}
+  \item \textbf{每一步打时间戳}。在 Tcl 里写一行 \code{puts "[clock format [clock seconds]] start compile"}，放在每个大步骤前后。下一章会看到，tensor\_slice 的日志正因为缺少这类信息，只能靠 DC 自己的进度表推断各阶段用了多久。
+  \item \textbf{报告写到文件}。DC 里可以用重定向 \code{report\_qor > rpt/qor.rpt}，也可以用 \code{redirect -file rpt/qor.rpt \{report\_qor\}}；Yosys 用 \code{tee -o 文件 命令}（curryGPU 的脚本里就是 \code{tee -q -o \{d\}.stat stat ...}）。
+  \item \textbf{保存完整日志}。DC 用 \code{dc\_shell -f syn.tcl | tee syn.log}；Yosys 用 \code{yosys -l synth.log}。日志里的 Warning 和 Information 往往比报告更早暴露问题。
+  \item \textbf{先小后大}。先拿一个小模块把脚本跑通，再上整个设计；先跑到 link 看警告，再决定要不要跑 compile。
+  \item \textbf{中间结果落盘}。compile 之后立刻写 \code{.ddc}，再出报告。哪怕后面某一步出错，也不用从头再来。
+\end{enumerate}
+
+\section{常见问题}
+
+\begin{pitfall}
+\textbf{问题 1：elaborate 之后模块“不见了”}。DC 默认只 elaborate 顶层能“够得着”的模块；如果你的模块没有被顶层例化，或者 \code{TOP} 写错了，它就不会出现在设计里。Yosys 里也一样，\code{hierarchy -top} 会删掉没被用到的模块。
+\end{pitfall}
+
+\begin{pitfall}
+\textbf{问题 2：Yosys 读不了 SystemVerilog}。Yosys 自带的前端只支持 Verilog-2005 和一部分 SystemVerilog（\code{read\_verilog -sv}）。遇到 interface、package 等高级语法时，常见办法是先用 \textbf{sv2v} 转换（Ibex 的流程就是这样），或者使用带完整 SystemVerilog 前端的插件（例如 yosys-slang）。
+\end{pitfall}
+
+\begin{pitfall}
+\textbf{问题 3：DC 脚本里写了 compile，结果全是 GTECH 单元}。说明 \code{target\_library} 没设对（例如路径不在 \code{search\_path} 里，或者变量名拼错），DC 找不到可用的单元。看 \code{report\_reference} 或 \code{report\_area} 的单元名就能发现。
+\end{pitfall}
+
+\begin{pitfall}
+\textbf{问题 4：综合跑了好几个小时还没结束}。先别急着加 CPU。看日志停在哪个阶段，看 elaborate 推断出了多少寄存器，看有没有巨大的寄存器阵列和多路选择器——下一章用 curryGPU 的 tensor\_slice 详细演示这个诊断过程。
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 综合脚本八步：设置库 → 读 RTL → elaborate → link/check\_design → 读约束 → compile → 报告 → 写网表、DDC、SDC。
+  \item DC 的库变量：\code{target\_library}（映射用）、\code{link\_library}（解析引用用，第一项是 \code{*}）、\code{synthetic\_library}（DesignWare）。
+  \item 约束不只有时钟：driving cell、load、uncertainty、设计规则都影响综合结果。
+  \item \code{compile\_ultra} 常用选项：\code{-no\_autoungroup}、\code{-gate\_clock}、\code{-retime}、\code{-incremental}、\code{-spg}。
+  \item Yosys：\code{synth} 只得到通用门；\code{dfflibmap -liberty} 映射触发器，\code{abc -liberty} 映射组合逻辑，\code{stat -liberty} 统计面积。
+  \item 开源流程通常是“Yosys 综合 + OpenSTA/iSTA 时序分析”。
+  \item curryGPU 的 tensor\_slice DC 脚本：只有时钟和 IO 延迟约束、没有 check\_design、compile\_ultra 不带选项，且在 compile 阶段超时。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个设计例化了一块 SRAM 宏单元 \code{sram\_1024x64}。下面的设置有什么问题？会在哪一步报错？
+\begin{lstlisting}[language=Tcl]
+set_app_var target_library [list std.db sram_1024x64.db]
+set_app_var link_library   [list * std.db]
+\end{lstlisting}
+  \item 解释 analyze 和 elaborate 的区别。为什么同一个模块 \code{tensor\_dot\_lzc} 在 DC 日志里会以 \code{tensor\_dot\_lzc\_LOG\_W6} 的名字出现？
+  \item 在 Yosys 里只执行 \code{read\_verilog counter.v; synth -top counter; stat}，stat 里会出现 \code{DFF}、\code{NAND} 这些库单元吗？为什么？
+  \item curryGPU 的 tensor\_slice 脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
+  \item 写网表之前为什么要 \code{change\_names -rules verilog -hierarchy}？\code{set\_svf} 为什么要放在脚本开头而不是结尾？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：SRAM 放错了库}
+
+问题有两个：
+\begin{enumerate}
+  \item SRAM 的 \code{.db} 没有放进 \code{link\_library}。link 时 DC 要给例化 \code{sram\_1024x64} 找“着落”，只会在 \code{link\_library} 里找，所以会在 \textbf{link 这一步}报 unresolved reference（无法解析的引用），SRAM 变成黑盒。
+  \item SRAM 放进了 \code{target\_library}。target\_library 是“搭电路时可以挑的零件”，SRAM 不该被工具拿来搭逻辑。通常不会真的被用上，但这种写法不规范，有的流程会因此出现意外。
+\end{enumerate}
+正确写法：\code{target\_library} 只放 \code{std.db}；\code{link\_library} 写成
+\begin{lstlisting}[language=Tcl]
+set_app_var link_library [list * std.db sram_1024x64.db]
+\end{lstlisting}
+
+\subsection*{第 2 题：analyze 与 elaborate}
+
+analyze 只看单个文件：检查语法，把每个模块的“模板”存进 WORK 库，此时参数还没有确定的值。elaborate 从顶层出发，按实际例化时传入的参数把模板“实例化”，展开层次、推断寄存器，生成 GTECH 网表。
+
+同一个模块用不同参数例化时，生成的电路不一样，DC 就给每种参数组合起一个新名字：模块名后面接参数名和值。日志里那条信息是 \code{Building the design 'tensor\_dot\_lzc' ... with the parameters "LOG\_W=6"}，所以设计名就成了 \code{tensor\_dot\_lzc\_LOG\_W6}。同理 \code{tensor\_dot\_ge\_0000000a} 是参数 \code{W=32'h0000000a}（即 10）。
+
+\subsection*{第 3 题：synth 之后有没有库单元}
+
+不会。\code{synth} 里没有任何 liberty 文件，它只把设计映射到 Yosys 内部的通用单元（\code{\$\_DFF\_P\_}、\code{\$\_AND\_}、\code{\$\_XOR\_} 等），\code{synth} 内部调用的 \code{abc} 也只是映射到通用门。只有执行了 \code{dfflibmap -liberty} 和 \code{abc -liberty} 之后，网表里才会出现库单元名。此时用 \code{stat -liberty} 才能算出以库面积为单位的总面积。
+
+\subsection*{第 4 题：给 tensor\_slice 补约束}
+
+可以补的有（数值要按项目实际情况定）：
+\begin{enumerate}
+  \item \code{set\_clock\_uncertainty}：给时钟留出抖动和将来时钟树偏斜的余量，否则综合结果在布局布线后容易变差；
+  \item \code{set\_driving\_cell} / \code{set\_load}：描述输入被什么驱动、输出带多重的负载，让端口附近的路径时序更真实；
+  \item \code{set\_max\_transition} / \code{set\_max\_fanout}：设计规则，防止出现扇出极大、翻转极慢的线；
+  \item \code{check\_design} 和 \code{check\_timing}：compile 之前先体检，日志里 LINT-99 提示的 394445 个潜在问题至少要看一眼是什么类型；
+  \item 如果确有不需要按单周期检查的路径（比如准静态配置寄存器），用 \code{set\_false\_path} 或 \code{set\_multicycle\_path} 说明，避免工具在不重要的路径上浪费力气。
+\end{enumerate}
+
+\subsection*{第 5 题：change\_names 与 SVF}
+
+DC 内部的名字可以包含 Verilog 不允许的字符或写法（比如生成块名里的方括号、和关键字冲突的名字），直接写出去，下游的布局布线或仿真工具可能读不进，或者名字被各自“理解”成不同的东西。\code{change\_names -rules verilog -hierarchy} 按 Verilog 规则把整个层次的名字统一合法化。
+
+SVF 记录的是 DC 在综合\textbf{过程中}做的变换（寄存器合并、反相、常量删除、打平改名等），只有在这些变换发生\textbf{之前}打开记录才能记全。放到结尾就什么都没记下，形式验证时很多寄存器会对不上。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+{\raggedright
+\begin{itemize}
+  \item Yosys 官方文档：\texttt{https:/\allowbreak{}/\allowbreak{}yosyshq.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}projects/\allowbreak{}yosys/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}}
+  \item Yosys 示例 \code{examples/cmos}（counter.v、counter.ys、cmos\_cells.lib）：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}YosysHQ/\allowbreak{}yosys/\allowbreak{}tree/\allowbreak{}main/\allowbreak{}examples/\allowbreak{}cmos}
+  \item OSS CAD Suite 安装说明：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}YosysHQ/\allowbreak{}oss-\allowbreak{}cad-\allowbreak{}suite-\allowbreak{}build}
+  \item lowRISC Ibex 综合流程说明：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}lowRISC/\allowbreak{}ibex/\allowbreak{}blob/\allowbreak{}master/\allowbreak{}syn/\allowbreak{}README.\allowbreak{}md}
+  \item OSCPU/yosys-sta：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}OSCPU/\allowbreak{}yosys-\allowbreak{}sta}
+  \item Synopsys Design Compiler 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}synopsys.\allowbreak{}com/\allowbreak{}implementation-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}rtl-\allowbreak{}synthesis-\allowbreak{}test/\allowbreak{}design-\allowbreak{}compiler.\allowbreak{}html}
+  \item Design Compiler User Guide（Synopsys 随工具提供的用户手册，有授权的读者可在 SolvNetPlus 获取）
+\end{itemize}
+}
+\endgroup

@@ -1,0 +1,422 @@
+\chapter{延迟从哪来，时序违例怎么修}
+
+\begin{goal}
+理解门的延迟从哪里来（$R \times C$），并用它看懂四种修时序的方法，以及为什么单元不是越大越好。
+\end{goal}
+
+上一章说到，时序违例可以用“换大单元、减少级数、降频、提电压”来修，也说到“不能全换成 X4”。要真正理解这些，得先知道\textbf{门的延迟到底从哪里来}。理解了这一点，后面的内容就都顺理成章了。
+
+\section{延迟的本质：往水桶里灌水}
+
+打个比方：一个门的输出“从 0 变成 1”，就像\textbf{用水管往水桶里灌水}。
+
+\begin{center}
+\begin{tikzpicture}
+  % 比喻图
+  \draw[fill=gray!20] (-0.6,4) rectangle (0.6,4.6) node[midway]{\small 水龙头};
+  \draw[thick] (-0.12,4) -- (-0.12,2.3);
+  \draw[thick] ( 0.12,4) -- ( 0.12,2.3);
+  \node[right,align=left] at (0.3,3.2) {\small 水管 = 导通的晶体管\\ \small 有阻力：电阻 $R$};
+  \fill[blue!25] (-1,0) rectangle (1,1);
+  \draw[thick] (-1,2) -- (-1,0) -- (1,0) -- (1,2);
+  \draw[->,blue!60,thick] (0,2.3) -- (0,1.2);
+  \draw[dashed,red] (-1.3,1) -- (1.3,1) node[right,align=left]{\small 水位到一半：\\ \small 下一级认为“变成 1 了”};
+  \node[left,align=right] at (-1.1,0.3) {\small 水桶 = 负载\\ \small 电容 $C$};
+  \node at (0,-0.6) {比喻};
+  % 对应电路
+  \begin{scope}[xshift=8.5cm]
+    \draw (0,4.4) node[vcc]{VDD} to[R,l_=$R$\ (导通的 PMOS)] (0,1.8) coordinate(y)
+          to[C,l_=$C$\ (负载)] (0,0) node[ground]{};
+    \draw (y) to[short,*-o] ++(1.2,0) node[right]{Y};
+    \node at (0,-0.6) {对应的电路};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{水管越细（电阻 $R$ 越大）}，灌得越慢
+  \item \textbf{水桶越大（电容 $C$ 越大）}，灌满越慢
+\end{itemize}
+
+由此得到一条非常重要的近似关系：
+
+\begin{keypoint}
+\[
+\text{延迟} \;\approx\; R \times C \qquad\text{（驱动的阻力} \times \text{负载的大小）}
+\]
+\end{keypoint}
+
+变回 0 也是同样的道理，只不过是通过 NMOS 把水“放掉”。
+
+\subsection{水桶（负载电容）从哪来}
+
+一个门的输出连着什么，什么就是它的水桶：
+
+\begin{center}
+\begin{circuitikz}
+  \draw (0,0) node[not port] (a) {};
+  \node[below] at (a.south) {门A};
+  \draw (4,1.5) node[not port] (b) {};
+  \draw (4,0)   node[not port] (c) {};
+  \draw (4,-1.5) node[not port] (d) {};
+  \node[right] at (b.out) {门B};
+  \node[right] at (c.out) {门C};
+  \node[right] at (d.out) {门D};
+  \draw (a.out) -- (2,0) node[circ]{} -- (c.in);
+  \draw (2,0) |- (b.in);
+  \draw (2,0) |- (d.in);
+  \node[align=center] at (3,-2.8) {\small 每个输入端都有电容（晶体管的栅极）\\[2pt] \small 导线本身也有电容，线越长电容越大};
+\end{circuitikz}
+\end{center}
+
+\[
+\text{负载电容} = \text{后面所有门的输入电容之和} + \text{导线电容}
+\]
+（长导线本身也有电阻，阶段 2 和阶段 6 会展开。）
+
+后面接的门越多、越大，导线越长，桶就越大。
+
+\subsection{一句话记住}
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+想让门变快 & 怎么做 \\
+\midrule
+让 $R$ 变小（水管变粗） & 用更大的晶体管；提高电压 \\
+让 $C$ 变小（水桶变小） & 后面少接点东西、接小一点的门、导线短一点 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+下面四种修复方法，全都是在 $R$、$C$ 或者“允许的时间”上做文章。
+
+\section{方法一：换大单元（upsize）}
+
+\subsection{原理}
+
+X4 单元可以理解为\textbf{把 4 个晶体管并排放在一起}，相当于 4 根水管同时灌水，阻力 $R$ 大约变成原来的 1/4。桶还是那个桶，水管粗了，自然灌得快。
+
+\begin{center}
+\begin{tikzpicture}
+  \foreach \x/\n/\lab in {0/1/X1：一根水管, 5/4/X4：四根水管并联} {
+    \begin{scope}[xshift=\x cm]
+      \foreach \i in {1,...,\n} {
+        \draw[thick] ({(\i-1)*0.4-0.1},2.5) -- ({(\i-1)*0.4-0.1},1.2);
+        \draw[thick] ({(\i-1)*0.4+0.1},2.5) -- ({(\i-1)*0.4+0.1},1.2);
+      }
+      \fill[blue!25] (-0.6,0) rectangle (1.8,0.5);
+      \draw[thick] (-0.6,1) -- (-0.6,0) -- (1.8,0) -- (1.8,1);
+      \node at (0.6,-0.4) {\small\lab};
+    \end{scope}
+  }
+\end{tikzpicture}
+\end{center}
+
+\subsection{例子}
+
+上一章第 3 题，路径总延迟 105ps，周期 100ps，差 5ps。把最慢的 XOR 换大一号：
+
+\begin{center}
+\begin{tikzpicture}[x=0.09cm]
+  \foreach \a/\b/\n/\c in {0/15/INV/blue!20, 15/40/NAND2/green!20, 40/80/XOR X1/orange!25, 80/105/NAND2/green!20}
+    \draw[fill=\c] (\a,1.4) rectangle (\b,2.2) node[midway]{\small\n};
+  \node[left] at (-2,1.8) {修之前};
+  \node[right] at (107,1.8) {\small 105ps，slack $=-5$ \bad};
+  \foreach \a/\b/\n/\c in {0/15/INV/blue!20, 15/40/NAND2/green!20, 40/70/XOR X2/orange!25, 70/95/NAND2/green!20}
+    \draw[fill=\c] (\a,0) rectangle (\b,0.8) node[midway]{\small\n};
+  \node[left] at (-2,0.4) {修之后};
+  \node[right] at (107,0.4) {\small 95ps，slack $=+5$ \ok};
+  \draw[red,thick,dashed] (100,-0.3) -- (100,2.6) node[above]{\small 周期 100ps};
+\end{tikzpicture}
+\end{center}
+
+XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，不会严格减半，因为门本身还有一部分固定延迟。
+
+为什么挑 XOR？因为它在这条路径上\textbf{最慢}，改它收益最大。
+
+\subsection{代价与适用场合}
+
+\begin{itemize}
+  \item 面积变大：晶体管多了
+  \item 功耗变大：原因见第 \ref{sec:why-not-x4} 节
+  \item \textbf{前一级可能变慢}：原因也见第 \ref{sec:why-not-x4} 节，这是最容易忽略的一点
+\end{itemize}
+
+这是\textbf{最常用的修复方法}。改动小，只换一个单元，不改电路功能。综合工具和布局工具会自动大量地做这件事。
+
+\section{方法二：减少逻辑级数}
+
+\subsection{原理}
+
+延迟是\textbf{一级一级累加}的。同样的功能，如果能让信号少经过几个门，自然就快了。
+
+\subsection{例子：8 个信号做 AND}
+
+要计算 \code{Y = A \& B \& C \& D \& E \& F \& G \& H}，手头只有两输入的 AND 门。
+
+\textbf{写法一：排成一串（链式）}。最长路径上，A 要经过 7 个门：$7 \times 20\,\text{ps} = 140\,\text{ps}$。
+
+\begin{center}
+\begin{circuitikz}[scale=0.85, transform shape]
+  \draw (0,0) node[and port] (g1) {};
+  \draw (g1.in 1) -- ++(-0.5,0) node[left]{A};
+  \draw (g1.in 2) -- ++(-0.5,0) node[left]{B};
+  \foreach \i/\p/\l in {2/1/C, 3/2/D, 4/3/E, 5/4/F, 6/5/G, 7/6/H} {
+    \draw ({(\i-1)*2.1}, {-(\i-1)*0.28}) node[and port] (g\i) {};
+    \draw (g\p.out) -- ++(0.25,0) |- (g\i.in 1);
+    \draw (g\i.in 2) -- ++(-0.5,0) node[left]{\l};
+  }
+  \draw (g7.out) -- ++(0.5,0) node[right]{Y};
+\end{circuitikz}
+\end{center}
+
+\textbf{写法二：两两配对（树形）}。任何输入都只经过 3 个门：$3 \times 20\,\text{ps} = 60\,\text{ps}$。
+
+\begin{center}
+\begin{circuitikz}[scale=0.62, transform shape]
+  \foreach \i/\y/\a/\b in {1/4.5/A/B, 2/1.5/C/D, 3/-1.5/E/F, 4/-4.5/G/H} {
+    \draw (0,\y) node[and port] (a\i) {};
+    \draw (a\i.in 1) -- ++(-0.5,0) node[left]{\a};
+    \draw (a\i.in 2) -- ++(-0.5,0) node[left]{\b};
+  }
+  \draw (3.5,3) node[and port] (b1) {};
+  \draw (3.5,-3) node[and port] (b2) {};
+  \draw (7,0) node[and port] (c1) {};
+  \draw (a1.out) -- ++(0.4,0) |- (b1.in 1);
+  \draw (a2.out) -- ++(0.4,0) |- (b1.in 2);
+  \draw (a3.out) -- ++(0.4,0) |- (b2.in 1);
+  \draw (a4.out) -- ++(0.4,0) |- (b2.in 2);
+  \draw (b1.out) -- ++(0.4,0) |- (c1.in 1);
+  \draw (b2.out) -- ++(0.4,0) |- (c1.in 2);
+  \draw (c1.out) -- ++(0.5,0) node[right]{Y};
+  \node at (0,-6) {第 1 级};
+  \node at (3.5,-6) {第 2 级};
+  \node at (7,-6) {第 3 级};
+\end{circuitikz}
+\end{center}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & 门的数量 & 最长路径 & 延迟 \\
+\midrule
+链式 & 7 个 & 7 级 & 140ps \\
+树形 & 7 个 & 3 级 & \textbf{60ps} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\textbf{门一个没多，功能完全一样，速度快了一倍多。}这就是“减少级数”。
+
+\subsection{更彻底的办法：流水线（预告）}
+
+如果一条路径实在太长，怎么改写都超时，还有一招：\textbf{把它拆成两段，分两个时钟周期完成}，中间用触发器存一下半成品。这叫\textbf{流水线}（pipeline），是改 RTL 时最常用的手段。需要先学触发器，后面再细讲。
+
+\subsection{代价}
+
+\begin{itemize}
+  \item 简单的重组，综合工具会自动做
+  \item 复杂的（比如加流水线）要\textbf{改 RTL}，需要和前端设计师商量，因为它会改变电路的行为（结果晚一个周期出来）
+\end{itemize}
+
+\section{方法三：降频}
+
+\subsection{原理}
+
+前面两种方法是“让路径变快”，降频反过来：\textbf{给路径更多时间}。时钟周期和频率是倒数关系：
+
+\[
+f = \frac{1}{T}
+\qquad
+\begin{aligned}
+T = 1.25\,\text{ns} &\;\Rightarrow\; f = 800\,\text{MHz}\quad\text{（\code{tensor\_slice} 的目标）}\\
+T = 1.40\,\text{ns} &\;\Rightarrow\; f \approx 714\,\text{MHz}
+\end{aligned}
+\]
+
+上一章的例子里，路径要 105ps，那就把周期放宽到 105ps 以上，slack 就不再是负的了。
+
+\subsection{比方}
+
+工厂流水线每 100 秒传一个零件，有个工位要 105 秒才能做完，来不及。降频就是\textbf{把整条流水线放慢到 105 秒一个}。这个工位是赶上了，但整个工厂的产量也降了。
+
+\subsection{代价与适用场合}
+
+\begin{itemize}
+  \item \textbf{整颗芯片都变慢了}，不只是那一条路径
+  \item 频率往往是产品指标（“这颗 GPU 跑 800MHz”），不是后端工程师一个人能决定的
+\end{itemize}
+
+这是\textbf{最后的手段}：前面的方法都试过了还修不完，才和架构、产品一起讨论降频。
+
+\section{方法四：提高电压}
+
+\subsection{原理}
+
+回到水管的比方：\textbf{电压就像水压}。水压越高，同样粗的水管灌水越快。电压越高，晶体管导通得越彻底，等效电阻 $R$ 越小，门就越快。整颗芯片所有门一起变快。
+
+工作区里的 \code{tt\_v0p9\_25c} 表示在 0.9V 下分析。改成 1.0V，所有门都会更快。
+
+\subsection{代价：功耗涨得很厉害}
+
+芯片翻转时的功耗大致满足：
+
+\begin{keypoint}
+\[
+P_{\text{动态}} \;\propto\; C \cdot V^2 \cdot f \qquad\text{（电容} \times \text{电压的平方} \times \text{频率）}
+\]
+\end{keypoint}
+
+注意电压是\textbf{平方}关系：
+
+\[
+0.9\,\text{V} \to 1.0\,\text{V}:\quad \text{电压只升了 } 11\%,\quad
+\text{功耗变成 } \left(\frac{1.0}{0.9}\right)^2 \approx 1.23 \text{ 倍，多了 } 23\%
+\]
+
+功耗高了，发热更多，需要更好的散热；电压太高还会影响芯片寿命。
+
+\subsection{适用场合}
+
+电压一般是\textbf{整颗芯片（或者一大块区域）一起定}的，不能只给某一条路径加压。所以它是芯片级的决策，不是修某条路径的日常手段。
+
+\section{四种方法对比}
+
+\begin{center}
+\small
+\begin{tabular}{lllll}
+\toprule
+方法 & 改的是什么 & 影响范围 & 主要代价 & 谁来做 \\
+\midrule
+换大单元 & $R$ 变小 & 一个单元 & 面积、功耗增加，可能拖慢前一级 & 工具自动 / 后端 \\
+减少级数 & 路径上的门变少 & 一段逻辑 & 可能要改 RTL & 工具 / 前端 \\
+降频 & 允许的时间变长 & 整颗芯片 & 性能下降 & 架构 / 产品 \\
+提电压 & 所有门的 $R$ 变小 & 整颗芯片 & 功耗大增 & 芯片级决策 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+日常的后端工作，绝大部分是\textbf{前两种}。后两种属于“改指标”，一般不轻易动。
+
+\section{为什么不全部用 X4}
+\label{sec:why-not-x4}
+
+这是上一章第 4 题的完整解答。面积和功耗是主要原因，下面把三个原因都展开讲。
+
+\subsection{原因一：面积}
+
+X4 里的晶体管比 X1 大得多，单元面积可能是好几倍。一颗芯片有几百万甚至上亿个单元：
+
+\begin{itemize}
+  \item 面积越大，一片晶圆能切出的芯片越少，\textbf{成本越高}
+  \item 连锁反应：单元都变大了，彼此离得更远，\textbf{导线变长，导线电容变大，电路反而变慢}
+\end{itemize}
+
+\subsection{原因二：功耗}
+
+用水桶的比方：每次信号翻转（0$\to$1 或 1$\to$0），都要把桶灌满或放空，\textbf{用掉的水就是耗掉的电}。
+
+\begin{itemize}
+  \item \textbf{动态功耗}：大单元内部的桶更大，它的输入端也是给前一级的一个更大的桶，每翻转一次充放的电更多
+  \item \textbf{漏电功耗}：晶体管就算“关着”，也会漏一点点电，像关不严的水龙头。晶体管越大漏得越多，而且\textbf{一直在漏}，不管电路有没有在工作
+\end{itemize}
+
+几百万个单元都这样，加起来就很可观。
+
+\subsection{原因三：会拖慢前一级（最反直觉的一点）}
+
+X4 单元的\textbf{水管粗了}（输出能力强），但它的\textbf{输入端也变成了一个大水桶}（输入电容大约是 X1 的 4 倍）。
+
+\begin{center}
+\begin{circuitikz}
+  \draw (0,0) node[not port] (a1) {};
+  \draw (3,0) node[not port] (b1) {};
+  \draw (a1.out) -- (b1.in);
+  \node[below] at (a1.south) {门1 X1};
+  \node[below] at (b1.south) {门2 X1};
+  \node[right,align=left] at (4.5,0) {\small 门1 往一个小桶里灌水，很快};
+
+  \draw (0,-2.5) node[not port] (a2) {};
+  \draw (3.4,-2.5) node[not port, scale=1.6] (b2) {};
+  \draw (a2.out) -- (b2.in);
+  \node[below] at (a2.south) {门1 X1};
+  \node[below] at ($(b2.south)+(0,-0.1)$) {门2 X4};
+  \node[right,align=left] at (4.5,-2.5) {\small 门1 还是那根细水管，\\ \small 却要往一个大桶里灌水：门1 变慢了！};
+\end{circuitikz}
+\end{center}
+
+用数字感受一下（示意数字）：
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & 门1 延迟 & 门2 延迟 & 两级合计 \\
+\midrule
+门2 用 X1 & 20ps & 20ps & 40ps \\
+门2 换成 X4 & \textbf{50ps}（桶变大了） & 10ps（水管变粗了） & \textbf{60ps，反而更慢} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+门2 自己快了 10ps，却让门1 慢了 30ps，整体亏了。
+
+如果想让门2 用 X4，就得把门1 也换大；可门1 一换大，又会拖慢门0……最后整条路径都变大，面积和功耗都上去了，速度却未必提升多少。
+
+\subsection{结论}
+
+\textbf{单元不是越大越好，而是要大小合适。}一般的规律是：
+
+\begin{itemize}
+  \item 时序紧张的路径（叫\textbf{关键路径}）上，按需要适当加大
+  \item 前后级大小\textbf{逐级过渡}，不要一下从 X1 跳到 X8
+  \item 时序宽松的路径用小单元，省面积、省功耗
+\end{itemize}
+
+这件事人工做不过来（几百万个单元），所以由\textbf{综合工具和布局工具自动完成}。后端工程师的工作是：给工具设好约束、读懂报告、在工具修不动的地方动手干预。
+
+\begin{summary}
+\begin{enumerate}
+  \item \textbf{延迟 $\approx R \times C$}：驱动阻力 $\times$ 负载电容，好比水管粗细 $\times$ 水桶大小
+  \item 负载电容 = 后面所有门的输入电容 + 导线电容
+  \item 修时序的四种方法：换大单元（$R\downarrow$）、减少级数（门变少）、降频（时间变多）、提电压（$R\downarrow$，全芯片）
+  \item 日常主要用前两种，后两种是改芯片指标
+  \item 大单元的代价：面积大、功耗大（动态加漏电），\textbf{还会给前一级加负载，拖慢它}
+  \item 单元大小要合适、逐级过渡，由工具自动优化
+\end{enumerate}
+\end{summary}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“把所有门都换成 X4 一定更快”}：X4 虽然驱动电阻小，但输入电容也约是 X1 的 4 倍，会把前一级门拖慢，而且总面积和功耗大幅上升，线变长后反而可能更慢。
+  \item \textbf{“只看单元自己的延迟，不看负载”}：同一个门在空载和重负载下的延迟可以差几倍甚至十几倍。谈延迟必须同时知道它后面拖着多大的负载电容。
+\end{itemize}
+\end{pitfall}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个反相器原本驱动 1 个 X1 负载时延迟为 20\,ps（其中门自身输出电阻与负载估算按 $R \times C$ 理解）。如果它同时扇出到 4 个相同的 X1 负载，且导线电容可忽略，延迟大约变成多少？如果要拉一条很长的线去驱动远处的门，除了电容变大外，还有什么因素会让延迟继续上升？
+  \item 某芯片工作电压从 0.8\,V 提到 1.0\,V，频率保持不变。动态功耗大约变成原来的多少倍？如果同时把频率也提高 20\%，动态功耗变成原来的多少倍？
+  \item 为什么把“8 个输入串联的与门链”改成“平衡二叉树结构”能明显减小延迟？如果只靠把链上的每个门换成 X4，能不能达到同样的效果？为什么？
+  \item 一条路径上“门1（X1）$\to$ 门2（X1）”。门2 原本延迟 20\,ps，门1 原本延迟 20\,ps。如果只把门2 换成 X4，门2 自身降到 10\,ps，但门1 因为负载变大升到 50\,ps。整体变快还是变慢了？如果确实需要门2 用 X4，应该怎么处理？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\begin{enumerate}
+  \item 负载电容变成原来的 4 倍，延迟大约变成 $4 \times 20 = 80\,\text{ps}$（实际还有门内部寄生电容，增幅会略小于 4 倍，但趋势一致）。长导线除了导线电容变大，导线本身的电阻也不再可忽略，需要用分布式 RC 来算，且长线还会带来信号上升/下降变缓的问题。
+  \item 只提电压时，$(1.0 / 0.8)^2 = 1.5625$，动态功耗变成约 \textbf{1.56 倍}。若频率再提高 20\%，则 $1.5625 \times 1.2 = 1.875$，变成约 \textbf{1.88 倍}。这就是为什么电压通常是芯片级最后才动的手段。
+  \item 串行链有 7 级门延迟串联，总延迟与级数 $N$ 成正比；平衡树只有 $\log_2 8 = 3$ 级，总延迟大幅下降。单纯把门换成 X4 只能减小每级的 $R$，无法减少级数，而且大单元还会增大前级负载和面积功耗，通常不如优化逻辑结构有效。
+  \item 两级合计从 $20 + 20 = 40\,\text{ps}$ 变成 $50 + 10 = 60\,\text{ps}$，\textbf{反而慢了 20\,ps}。若需要门2 用 X4，应把门1 也适当加大（例如 X2），让驱动能力逐级过渡；若整条路径都在关键路径上，再由综合/布局工具统一权衡尺寸与面积功耗。
+\end{enumerate}
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item Neil Weste, David Harris，《CMOS VLSI Design: A Circuits and Systems Perspective》第 4 章“Delay”：讲透 RC 延迟模型、Logical Effort（逻辑努力）以及多级缓冲器逐级放大的最优比例。
+  \item Ivan Sutherland, Bob Sproull, David Harris，《Logical Effort: Designing Fast CMOS Circuits》：用极直观的比值方法解释为什么“每级放大约 3--4 倍”往往最省延迟。
+\end{itemize}

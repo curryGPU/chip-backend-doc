@@ -1,0 +1,1005 @@
+\chapter{常用数字电路积木}
+
+% 本章用到的图形（pic），名字带前缀避免和其他章节冲突
+\tikzset{
+  s04ff/.pic={
+    \draw[thick,fill=white] (0,0) rectangle (1.0,1.3);
+    \node[font=\scriptsize] at (0.22,1.0) {D};
+    \node[font=\scriptsize] at (0.8,1.0) {Q};
+    \draw (0,0.2) -- (0.18,0.32) -- (0,0.44);
+    \coordinate (-d) at (0,1.0);
+    \coordinate (-q) at (1.0,1.0);
+    \coordinate (-clk) at (0,0.32);
+    \coordinate (-top) at (0.5,1.3);
+    \coordinate (-bot) at (0.5,0);
+  },
+  s04mux/.pic={
+    \draw[thick,fill=white] (0,0) -- (0,1.6) -- (0.8,1.25) -- (0.8,0.35) -- cycle;
+    \coordinate (-in0) at (0,1.2);
+    \coordinate (-in1) at (0,0.4);
+    \coordinate (-out) at (0.8,0.8);
+    \coordinate (-sel) at (0.4,0.18);
+    \node[font=\scriptsize] at (0.2,1.2) {0};
+    \node[font=\scriptsize] at (0.2,0.4) {1};
+  },
+}
+
+\begin{goal}
+\begin{itemize}
+  \item 认识数字芯片里最常用的“积木”：多路选择器、译码器、加法器、比较器、计数器、移位寄存器、有限状态机、寄存器堆、SRAM 和时钟门控；
+  \item 每种积木都能看懂它的电路图、真值表或波形；
+  \item 知道每种积木到了后端会带来什么：占多大面积、延迟从哪来、哪根线扇出大；
+  \item 通过加法器体会“同样的功能，结构不同，延迟可以差好几倍”；
+  \item 明白 SRAM 为什么在后端是一个“宏单元”，时钟门控为什么能省电。
+\end{itemize}
+\end{goal}
+
+前三章我们有了门（组合逻辑）和触发器（时序逻辑）。就像有了砖和水泥，接下来要认识用它们砌出来的“预制件”。一个 GPU 不管多复杂，拆开来看都是这些积木反复组合：选数据用多路选择器，算地址用加法器，记步骤用状态机，存数据用寄存器堆和 SRAM。
+
+后端工程师不需要会设计这些积木，但要能\textbf{认出它们}：综合报告里突然多出几千个 MUX，时序报告里最差的路径穿过一个 32 位加法器，布局图上有一块巨大的长方形挡在中间……认得出积木，才知道问题出在哪、该找谁、怎么修。
+
+\section{多路选择器 MUX}
+
+\subsection{功能：铁路上的道岔}
+
+\textbf{多路选择器}（multiplexer，简称 MUX）从几个输入里\textbf{挑一个}送到输出，挑哪个由\textbf{选择信号}（select，常写作 S 或 sel）决定。打个比方，它像铁路上的\textbf{道岔}：几条轨道汇成一条，扳道工（S）决定哪一条的火车能开过去。
+
+最简单的是 2 选 1 MUX：S=0 时输出 A，S=1 时输出 B。用逻辑式写就是
+
+\[
+Y = (\overline{S} \cdot A) + (S \cdot B)
+\]
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  % 符号
+  \pic (m) at (0,0) {s04mux};
+  \draw (m-in0) -- ++(-0.7,0) node[left]{A};
+  \draw (m-in1) -- ++(-0.7,0) node[left]{B};
+  \draw (m-out) -- ++(0.7,0) node[right]{Y};
+  \draw (m-sel) -- ++(0,-0.7) node[below]{S};
+  \node at (0.4,-2.1) {\small 符号};
+  % 门级
+  \begin{scope}[xshift=4.2cm,yshift=0.8cm]
+    \draw (2.5,0.9) node[and port] (a1) {};
+    \draw (2.5,-0.9) node[and port] (a2) {};
+    \draw (5,0) node[or port] (o) {};
+    \draw (0.9,0.62) node[not port, scale=0.6] (n) {};
+    \draw (a1.in 1) -- ++(-2.2,0) node[left]{A};
+    \draw (a2.in 2) -- ++(-2.2,0) node[left]{B};
+    \draw (n.out) -- (a1.in 2);
+    \draw (-0.4,-2.0) node[below]{S} -- (-0.4,0.62) -- (n.in);
+    \draw (-0.4,-0.62) node[circ]{} -- (a2.in 1);
+    \draw (a1.out) -- ++(0.2,0) |- (o.in 1);
+    \draw (a2.out) -- ++(0.2,0) |- (o.in 2);
+    \draw (o.out) -- ++(0.5,0) node[right]{Y};
+    \node at (2.5,-2.9) {\small 门级：两个与门 + 一个或门 + 一个反相器};
+  \end{scope}
+  % 真值表
+  \begin{scope}[xshift=13.6cm,yshift=0.6cm]
+    \node at (0,0) {\begin{tabular}{cc}
+      \toprule
+      S & Y \\
+      \midrule
+      0 & A \\
+      1 & B \\
+      \bottomrule
+    \end{tabular}};
+  \end{scope}
+\end{tikzpicture}
+\caption{2 选 1 MUX：符号（梯形，短边是输出）、门级结构和功能表}
+\label{s0-04:fig-mux2}
+\end{figure}
+
+标准单元库里一般直接有 MUX2 单元，例如开源 SKY130 库里的\\ \code{sky130\_fd\_sc\_hd\_\_mux2\_1}（官方描述“2-input multiplexer”），内部用晶体管做得比上面的门级搭法更紧凑。
+
+\subsection{更多路：用 2 选 1 搭成一棵树}
+
+4 选 1 需要 2 位选择信号 S[1:0]。用三个 2 选 1 搭成两级的树：第一级用 S[0] 在两对里各挑一个，第二级用 S[1] 在两个结果里再挑一个。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \pic (a) at (0,1.6) {s04mux};
+  \pic (b) at (0,-0.8) {s04mux};
+  \pic (c) at (2.6,0.4) {s04mux};
+  \draw (a-in0) -- ++(-0.6,0) node[left]{D0};
+  \draw (a-in1) -- ++(-0.6,0) node[left]{D1};
+  \draw (b-in0) -- ++(-0.6,0) node[left]{D2};
+  \draw (b-in1) -- ++(-0.6,0) node[left]{D3};
+  \draw (a-out) -- ++(0.6,0) |- (c-in0);
+  \draw (b-out) -- ++(0.6,0) |- (c-in1);
+  \draw (c-out) -- ++(0.6,0) node[right]{Y};
+  \draw (a-sel) -- (0.4,1.15) coordinate(t);
+  \draw (b-sel) -- (0.4,-1.3) coordinate(u);
+  \draw (t) -- (-1.4,1.15) node[left]{S[0]};
+  \draw (u) -- (-1.4,-1.3) -- (-1.4,1.15) node[circ]{};
+  \draw (c-sel) -- (3.0,-1.7) node[below]{S[1]};
+  \node[right,align=left,font=\small] at (5.0,0.8) {第 1 级：S[0] 选出 D0/D1 中一个、D2/D3 中一个\\ 第 2 级：S[1] 在两个结果里再选一个\\[4pt] $N$ 选 1 需要 $N-1$ 个 MUX2，级数 $\log_2 N$\\ 例：32 选 1 = 31 个 MUX2，5 级};
+\end{tikzpicture}
+\caption{用 2 选 1 MUX 搭成的 4 选 1 MUX（树形结构）}
+\label{s0-04:fig-mux4}
+\end{figure}
+
+这和第 2 章“8 个信号做 AND 用树形比链式快”是同一个道理：树形结构让级数只随 $\log_2 N$ 增长。
+
+\subsection{在后端会带来什么}
+
+\begin{itemize}
+  \item \textbf{选择信号扇出大}：要在两个 32 位数里选一个，就需要 32 个 MUX2，\textbf{同一根 S} 要接到 32 个单元上。回忆第 2 章“负载越大越慢”：S 的负载是 32 个输入电容加上一大段导线，驱动它的门会很慢。工具通常会插一棵\textbf{缓冲器树}（buffer tree）来分担负载。
+  \item \textbf{宽 MUX 又大又深}：32 选 1、每路 64 位，就是 $31 \times 64 = 1984$ 个 MUX2，5 级。GPU 里在很多寄存器、很多线程之间选数据，这种大 MUX 很常见，往往是面积和拥塞（导线太多挤在一起）的大户。
+  \item RTL 里的 \code{if/else}、\code{case}、\code{? :} 基本都会综合成 MUX。
+\end{itemize}
+
+\section{译码器}
+
+\textbf{译码器}（decoder）把一个 $n$ 位的二进制编号变成 $2^n$ 根线里\textbf{恰好一根}为 1。打个比方：电梯按钮面板。你按下“3 楼”（输入编号 3），只有通往 3 楼的那根线亮起来。
+
+2 线-4 线译码器的真值表和电路：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \node at (-4.2,0) {\begin{tabular}{cc|cccc}
+    \toprule
+    A1 & A0 & Y0 & Y1 & Y2 & Y3 \\
+    \midrule
+    0 & 0 & 1 & 0 & 0 & 0 \\
+    0 & 1 & 0 & 1 & 0 & 0 \\
+    1 & 0 & 0 & 0 & 1 & 0 \\
+    1 & 1 & 0 & 0 & 0 & 1 \\
+    \bottomrule
+  \end{tabular}};
+  \begin{scope}[xshift=0.6cm]
+    \foreach \i/\y in {0/1.8,1/0.6,2/-0.6,3/-1.8}
+      \draw (6.2,\y) node[and port, scale=0.8] (g\i) {} (g\i.out) -- ++(0.4,0) node[right]{Y\i};
+    % 输入线：A0、~A0、A1、~A1 竖线
+    \draw (0,3.3) node[above]{A0} -- (0,-2.4);
+    \draw (0,2.9) node[circ]{} -- (0.25,2.9) node[not port,scale=0.5,anchor=in] (n0) {};
+    \draw (n0.out) -- (1.3,2.9) -- (1.3,-2.4);
+    \draw (2.6,3.3) node[above]{A1} -- (2.6,-2.4);
+    \draw (2.6,2.9) node[circ]{} -- (2.85,2.9) node[not port,scale=0.5,anchor=in] (n1) {};
+    \draw (n1.out) -- (3.9,2.9) -- (3.9,-2.4);
+    \node[font=\scriptsize] at (1.3,-2.65) {$\overline{\text{A0}}$};
+    \node[font=\scriptsize] at (3.9,-2.65) {$\overline{\text{A1}}$};
+    % 连接
+    \draw (g0.in 1) -- (3.9,0 |- g0.in 1) node[circ]{};  \draw (g0.in 2) -- (1.3,0 |- g0.in 2) node[circ]{};
+    \draw (g1.in 1) -- (3.9,0 |- g1.in 1) node[circ]{};  \draw (g1.in 2) -- (0,0 |- g1.in 2) node[circ]{};
+    \draw (g2.in 1) -- (2.6,0 |- g2.in 1) node[circ]{};  \draw (g2.in 2) -- (1.3,0 |- g2.in 2) node[circ]{};
+    \draw (g3.in 1) -- (2.6,0 |- g3.in 1) node[circ]{};  \draw (g3.in 2) -- (0,0 |- g3.in 2) node[circ]{};
+  \end{scope}
+\end{tikzpicture}
+\caption{2 线-4 线译码器：每个输出是一个与门，检查输入是不是“自己的编号”}
+\label{s0-04:fig-decoder}
+\end{figure}
+
+每个输出 $Y_i$ 就是一个与门，检查“输入是不是等于 $i$”。比如 Y2 $= \text{A1} \cdot \overline{\text{A0}}$，只有输入为 10（即 2）时才是 1。
+
+\textbf{在后端会带来什么}：
+\begin{itemize}
+  \item 译码器常用在\textbf{选地址}的地方：寄存器堆选哪一行写、SRAM 打开哪一条字线（后面都会讲到）。
+  \item \textbf{输入扇出大}：$n$ 位输入要送到 $2^n$ 个与门。5 线-32 线译码器里，每根地址线（或它的反）要接 16 个门。地址线通常又是从远处来的长线，所以很容易成为慢路径，需要加缓冲。
+  \item 输出只有一根为 1，正好可以拿来当“使能”：配合 MUX 或寄存器的写使能用。
+\end{itemize}
+
+\section{加法器：结构决定延迟}
+
+加法器是这一章的重点，它是“\textbf{同样的功能，结构不同，延迟和面积差别很大}”的最好例子。
+
+\subsection{全加器}
+
+第 1 章的半加器只能加两个 1 位数。做多位加法时，每一位除了 A、B 两个数，还要加上低位送来的\textbf{进位} $C_{in}$。三个 1 位数相加的电路叫\textbf{全加器}（full adder，FA）：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \node at (0,0) {\begin{tabular}{ccc|cc}
+    \toprule
+    A & B & $C_{in}$ & $C_{out}$ & S \\
+    \midrule
+    0 & 0 & 0 & 0 & 0 \\
+    0 & 0 & 1 & 0 & 1 \\
+    0 & 1 & 0 & 0 & 1 \\
+    0 & 1 & 1 & 1 & 0 \\
+    1 & 0 & 0 & 0 & 1 \\
+    1 & 0 & 1 & 1 & 0 \\
+    1 & 1 & 0 & 1 & 0 \\
+    1 & 1 & 1 & 1 & 1 \\
+    \bottomrule
+  \end{tabular}};
+  \begin{scope}[xshift=5.8cm]
+    \draw[thick,fill=blue!8] (0,-1) rectangle (2,1) node[midway,align=center]{全加器\\FA};
+    \draw[-{Stealth}] (0.6,2) node[above]{A} -- (0.6,1);
+    \draw[-{Stealth}] (1.4,2) node[above]{B} -- (1.4,1);
+    \draw[-{Stealth}] (3.2,0) node[right]{$C_{in}$} -- (2,0);
+    \draw[-{Stealth}] (0,0) -- (-1.2,0) node[left]{$C_{out}$};
+    \draw[-{Stealth}] (1,-1) -- (1,-2) node[below]{S};
+    \node[right,align=left,font=\small] at (3.6,-1.4) {$S = A \oplus B \oplus C_{in}$\\[2pt] $C_{out} = A B + C_{in}(A \oplus B)$};
+  \end{scope}
+\end{tikzpicture}
+\caption{全加器的真值表与方框图（$\oplus$ 表示异或 XOR）。三个 1 加起来是二进制 11，所以最后一行 $C_{out}=1$、$S=1$}
+\label{s0-04:fig-fa}
+\end{figure}
+
+SKY130 库里就有现成的全加器单元 \code{sky130\_fd\_sc\_hd\_\_fa\_1} 和\\ 半加器单元 \code{sky130\_fd\_sc\_hd\_\_ha\_1}。
+
+\subsection{行波进位加法器：一个接一个传}
+
+把 $N$ 个全加器串起来，每一位的 $C_{out}$ 接到高一位的 $C_{in}$，就是\textbf{行波进位加法器}（ripple-carry adder，RCA）。“行波”是说进位像水波一样，从最低位一格一格往高位传。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \i/\x in {3/0, 2/3, 1/6, 0/9} {
+    \draw[thick,fill=blue!8] (\x,0) rectangle ++(1.8,1.2) node[midway]{FA\i};
+    \draw[-{Stealth}] (\x+0.5,2) node[above]{\small A\i} -- (\x+0.5,1.2);
+    \draw[-{Stealth}] (\x+1.3,2) node[above]{\small B\i} -- (\x+1.3,1.2);
+    \draw[-{Stealth}] (\x+0.9,0) -- (\x+0.9,-0.8) node[below]{\small S\i};
+  }
+  \foreach \x/\c in {3/C3, 6/C2, 9/C1} \draw[-{Stealth},red,thick] (\x,0.6) -- (\x-1.2,0.6) node[midway,above,font=\scriptsize]{\c};
+  \draw[-{Stealth}] (11.8,0.6) node[right]{$C_{in}$=0} -- (10.8,0.6);
+  \draw[-{Stealth},red,thick] (0,0.6) -- (-0.8,0.6) node[left]{$C_{out}$};
+  \draw[red,-{Stealth},dashed] (11,-1.6) -- (-0.5,-1.6) node[midway,below,font=\small]{进位链：最坏情况下从最低位一路传到最高位};
+\end{tikzpicture}
+\caption{4 位行波进位加法器，红色箭头是进位链}
+\label{s0-04:fig-rca}
+\end{figure}
+
+最坏情况是什么？比如 $0111\ 1111 + 0000\ 0001$：最低位产生进位，这个进位要一路把每一位的 1 “推”成 0，一直传到最高位。最高位的和必须等进位传到才能算出来。
+
+算一算（\textbf{示意数字}）：假设进位每经过一个全加器要 30ps。
+
+\begin{center}
+\begin{tabular}{rcc}
+\toprule
+位宽 & 进位要经过的全加器 & 最坏延迟（约） \\
+\midrule
+8 位 & 8 & 240ps \\
+16 位 & 16 & 480ps \\
+32 位 & 32 & 960ps \\
+64 位 & 64 & 1920ps \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+延迟和位宽\textbf{成正比}。在 \code{tensor\_slice} 的 1.25ns 周期里，一个 64 位的行波进位加法器光进位链就超时了。
+
+\subsection{超前进位：不等了，提前算}
+
+行波进位慢，是因为每一位都要\textbf{等}低位的进位。能不能不等？能。观察每一位，它对进位的作用只有三种可能：
+
+\begin{itemize}
+  \item A=B=1：不管低位来不来进位，这一位\textbf{一定产生}进位。记作 \textbf{generate}：$g = A \cdot B$；
+  \item A、B 一个为 1：低位来进位，这一位就\textbf{传下去}；不来就没有。记作 \textbf{propagate}：$p = A \oplus B$；
+  \item A=B=0：这一位\textbf{一定没有}进位输出。
+\end{itemize}
+
+于是第 $i$ 位的进位输出可以写成 $c_{i+1} = g_i + p_i c_i$。把它一层层展开，以 4 位为例：
+
+\[
+\begin{aligned}
+c_1 &= g_0 + p_0 c_0\\
+c_2 &= g_1 + p_1 g_0 + p_1 p_0 c_0\\
+c_3 &= g_2 + p_2 g_1 + p_2 p_1 g_0 + p_2 p_1 p_0 c_0\\
+c_4 &= g_3 + p_3 g_2 + p_3 p_2 g_1 + p_3 p_2 p_1 g_0 + p_3 p_2 p_1 p_0 c_0
+\end{aligned}
+\]
+
+每个进位都\textbf{只用到最初的输入}（$g$、$p$ 和 $c_0$），不用等别人。所有 $g$、$p$ 同时算出来，每个进位就各自用一个“与-或”结构一步算出。这就是\textbf{超前进位加法器}（carry-lookahead adder，CLA）的思想。
+
+代价也看得出来：位数越高，式子越长，与门的输入越多。位宽大的时候直接展开不现实，实际做法是把“合并 $g$、$p$”的工作组织成一棵\textbf{树}，叫\textbf{并行前缀加法器}（parallel prefix adder）。下图对比 8 位时进位怎么传：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.75cm,y=0.75cm,dot/.style={circle,fill=black,inner sep=1.5pt}]
+  % 行波
+  \node[font=\small] at (3.5,1.2) {行波进位：7 级};
+  \foreach \i in {0,...,7} \node[font=\scriptsize] at (7-\i,0.5) {\i};
+  \foreach \i in {1,...,7} {
+    \node[dot] at (7-\i,-\i) {};
+    \draw[gray] (7-\i,0.2) -- (7-\i,-7.4);
+    \draw[red,thick] (8-\i,-\i+1) -- (7-\i,-\i);
+  }
+  \draw[gray] (7,0.2) -- (7,-7.4);
+  \node[font=\scriptsize,left] at (-0.3,-3.5) {级数};
+  \draw[{Stealth}-{Stealth}] (-0.3,-0.6) -- (-0.3,-7.2);
+  % 前缀树（Kogge-Stone）
+  \begin{scope}[xshift=8.5cm]
+    \node[font=\small] at (3.5,1.2) {前缀树（Kogge-Stone）：3 级};
+    \foreach \i in {0,...,7} {\node[font=\scriptsize] at (7-\i,0.5) {\i}; \draw[gray] (7-\i,0.2) -- (7-\i,-3.4);}
+    \foreach \lvl/\d in {1/1,2/2,3/4} {
+      \foreach \i in {\d,...,7} {
+        \node[dot] at (7-\i,-\lvl) {};
+        \draw[red,thick] (7-\i+\d,-\lvl+1) -- (7-\i,-\lvl);
+      }
+    }
+    \node[align=left,font=\small,right] at (-0.2,-4.6) {每一级把“跨度”翻倍：1、2、4……\\ 8 位只要 3 级，32 位只要 5 级};
+  \end{scope}
+\end{tikzpicture}
+\caption{8 位加法的进位计算。黑点是一个“合并 $g$、$p$”的小单元，红线表示它要用到哪一位的结果。左：行波进位一位一位传，7 级；右：前缀树每级跨度翻倍，3 级，但黑点多得多}
+\label{s0-04:fig-prefix}
+\end{figure}
+
+\subsection{用数字比较}
+
+下面以 32 位为例比较三种结构。合并单元个数和级数是这几种结构的标准结论（$N=32$），延迟只为说明趋势，取示意值：行波每级 30ps；前缀树每级 40ps（合并单元比全加器的进位部分稍复杂），另加生成 $g$/$p$ 和最后求和两级各 30ps。
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+32 位加法器 & 进位部分的级数 & 合并单元个数 & 最坏延迟（示意） \\
+\midrule
+行波进位 & 32 & 32（就是全加器本身） & 约 960ps \\
+Brent-Kung 前缀树 & $2\log_2 N - 1 = 9$ & $2N - 2 - \log_2 N = 57$ & $9\times40+60 = 420$ps \\
+Kogge-Stone 前缀树 & $\log_2 N = 5$ & $N\log_2 N - N + 1 = 129$ & $5\times40+60 = 260$ps \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.72\textwidth, height=5.8cm,
+  xlabel={位宽 $N$}, ylabel={最坏延迟（ps，示意）},
+  xmode=log, log basis x=2, xtick={4,8,16,32,64}, xticklabels={4,8,16,32,64},
+  ymin=0, ymax=2000, grid=major, legend pos=north west, legend style={font=\small},
+]
+  \addplot[red,thick,mark=*] coordinates {(4,120) (8,240) (16,480) (32,960) (64,1920)};
+  \addlegendentry{行波进位：$30N$}
+  \addplot[orange,thick,mark=square*] coordinates {(4,180) (8,260) (16,340) (32,420) (64,500)};
+  \addlegendentry{Brent-Kung：$40(2\log_2 N-1)+60$}
+  \addplot[blue,thick,mark=triangle*] coordinates {(4,140) (8,180) (16,220) (32,260) (64,300)};
+  \addlegendentry{Kogge-Stone：$40\log_2 N+60$}
+\end{axis}
+\end{tikzpicture}
+\caption{加法器延迟随位宽的变化（示意数字，横轴按 2 的倍数刻度）。行波进位成正比增长，前缀树只按 $\log_2 N$ 增长}
+\label{s0-04:fig-adder-curve}
+\end{figure}
+
+注意 4 位时行波进位反而最快：位数少的时候，树形结构“组织”的开销不划算。位数一多，树形结构的优势就压倒性了。
+
+\begin{keypoint}
+\textbf{结构影响延迟}：同样是 32 位加法，换一种组织方式，延迟可以差三四倍。代价是面积（合并单元更多）和布线（Kogge-Stone 有很多跨越很远的长线）。Brent-Kung 是折中：级数多一些，但单元和长线少得多。
+\end{keypoint}
+
+\begin{casestudy}[：Yosys 默认用 Brent-Kung 结构实现加法]
+开源综合工具 Yosys 在把 RTL 里的 \code{a + b} 变成门的时候，会先变成一个叫 \code{\$alu} 的内部单元，再把其中的进位部分变成一个“超前进位单元” \code{\$lcu}（lookahead carry unit）。在 Yosys 的通用映射库 \code{techlibs/common/techmap.v} 里，\code{\$lcu} 的默认实现名为 \code{\_90\_lcu\_brent\_kung}，源码注释直接引用了 Brent 和 Kung 1982 年发表在 IEEE Transactions on Computers 上的论文“A Regular Layout for Parallel Adders”。同一目录下的 \code{choices/} 子目录里，还提供了 \code{kogge-stone.v}、\code{sklansky.v}、\code{han-carlson.v} 等其他前缀结构供选择。
+
+这说明：你在 RTL 里只写了一个“+”，最后是什么结构、有多快多大，是综合工具替你决定的。商用综合工具（如 Synopsys DC）也会根据时序约束在不同的加法器结构之间挑选，时序越紧，越倾向于选快而大的结构。
+
+来源：Yosys 官方仓库（网址见章末延伸阅读）中的 \code{techlibs/common/techmap.v} 与 \code{techlibs/common/choices/} 目录。
+\end{casestudy}
+
+\textbf{在后端会带来什么}：加法器（以及以加法器为核心的减法器、比较器、乘法器）常常就是\textbf{关键路径}所在。时序报告里如果看到一长串 XOR、AOI（与-或-非）单元，十有八九是穿过了一个加法器。修法往往不是换大单元，而是让综合工具换成更快的结构，或者在 RTL 里把运算拆进两级流水线。
+
+\section{比较器}
+
+\subsection{相等比较}
+
+判断两个数是否\textbf{相等}：每一位用一个 XNOR（同或：两个输入相同时输出 1），再把所有结果\textbf{与}起来。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.85, transform shape]
+  \foreach \i/\y in {3/2.4,2/0.8,1/-0.8,0/-2.4} {
+    \draw (0,\y) node[xnor port] (x\i) {};
+    \draw (x\i.in 1) -- ++(-0.5,0) node[left]{A\i};
+    \draw (x\i.in 2) -- ++(-0.5,0) node[left]{B\i};
+  }
+  \draw (3,1.6) node[and port] (a1) {};
+  \draw (3,-1.6) node[and port] (a2) {};
+  \draw (6,0) node[and port] (a3) {};
+  \draw (x3.out) -- ++(0.3,0) |- (a1.in 1);
+  \draw (x2.out) -- ++(0.3,0) |- (a1.in 2);
+  \draw (x1.out) -- ++(0.3,0) |- (a2.in 1);
+  \draw (x0.out) -- ++(0.3,0) |- (a2.in 2);
+  \draw (a1.out) -- ++(0.3,0) |- (a3.in 1);
+  \draw (a2.out) -- ++(0.3,0) |- (a3.in 2);
+  \draw (a3.out) -- ++(0.5,0) node[right]{EQ（A==B 时为 1）};
+\end{circuitikz}
+\caption{4 位相等比较器：4 个 XNOR + 一棵与门树}
+\label{s0-04:fig-eq}
+\end{figure}
+
+$N$ 位相等比较器 = $N$ 个 XNOR + 一棵 $\log_2 N$ 级的与门树。32 位只要 1 级 XNOR 加 5 级与门（实际电路里会用 NAND/NOR 交替实现，原理一样），很快。
+
+\subsection{大小比较}
+
+判断 $A < B$ 就难一些：要从最高位往下比，第一个不同的位决定大小，这和进位链一样存在“一位一位往下看”的依赖。最常见的做法是\textbf{直接做减法} $A - B$，看最高位的借位（也就是加法器的进位输出）。所以\textbf{大小比较器的延迟和面积，基本就是一个加法器}，加法器的结构选择同样适用。
+
+\textbf{在后端会带来什么}：GPU 和 CPU 里有大量比较器，比如缓存查找要拿地址的高位（tag）和存着的几十个 tag 同时比较是否相等。比较器本身不大，但\textbf{同时比较很多个}时，输入地址要扇出到几十个比较器，又是一个扇出大户。
+
+\section{计数器}
+
+\textbf{计数器}（counter）每个时钟周期把自己加 1。它就是上一章“累加器”的特例：一个寄存器，加上一个“+1”的加法器，结果绕回来。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \pic (r) at (0,0) {s04ff};
+  \node[above,font=\small] at (r-top) {4 位寄存器};
+  \draw[thick,fill=blue!8] (-3.2,0.5) rectangle (-1.6,1.5) node[midway]{$+1$};
+  \draw[-{Stealth}] (-1.6,1.0) -- (r-d);
+  \draw[-{Stealth}] (r-q) -- (2.2,1.0) node[right]{Q[3:0]};
+  \draw (1.6,1.0) node[circ]{} |- (-0.8,-0.7) -| (-3.8,1.0) -- (-3.2,1.0);
+  \draw (r-clk) -- (-0.6,0.32) |- (-0.6,-0.2) node[left]{CLK};
+  \node[font=\small] at (-1.2,-1.2) {寄存器 $\to$ 加 1 $\to$ 回到寄存器：一条“自己到自己”的时序路径};
+\end{tikzpicture}
+
+\vspace{6pt}
+\begin{tikztimingtable}[timing/slope=0.1, xscale=1.7, yscale=1.1, timing/rowdist=3]
+  CLK     & L 8{1H 1L} \\
+  Q[3:0]  & 1.2D{0} 2D{1} 2D{2} 2D{3} 2D{4} 2D{5} 2D{6} 2D{7} 1.8D{8} \\
+\extracode
+  \foreach \a in {1,3,...,15} \draw[red,dashed,thin] (\a,1.3) -- (\a,-4.2);
+\end{tikztimingtable}
+\caption{4 位计数器：结构（上）和波形（下）。每个上升沿之后稍过一会儿（clk-to-q），Q 加 1}
+\label{s0-04:fig-counter}
+\end{figure}
+
+计数器到处都在用：数周期、产生地址、控制交通灯每个状态持续多少秒（后面的状态机例子）。
+
+\textbf{在后端会带来什么}：计数器是一条\textbf{寄存器 $\to$ 加法器 $\to$ 同一个寄存器}的环路。位宽越大，+1 的进位链越长。一个 32 位计数器如果用行波进位，最高位要等 31 级进位，可能成为全芯片最慢的路径之一。另外，计数器的低位每个周期都在翻转，是“爱动”的电路，功耗不低。
+
+\section{移位寄存器}
+
+把几个触发器\textbf{首尾相连}，前一个的 Q 直接接后一个的 D，就是\textbf{移位寄存器}（shift register）。每个时钟沿，数据往后挪一格，像排队时每过一拍大家往前走一步。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \i in {0,1,2,3} {
+    \pic (f\i) at ({\i*2.4},0) {s04ff};
+    \node[above,font=\small] at (f\i-top) {Q\i};
+    \draw (f\i-clk) -- ++(-0.3,0) -- ++(0,-0.7) node[circ]{};
+  }
+  \draw (-0.9,1.0) node[left]{IN} -- (f0-d);
+  \foreach \i/\j in {0/1,1/2,2/3} \draw[-{Stealth}] (f\i-q) -- (f\j-d);
+  \draw[-{Stealth}] (f3-q) -- ++(0.6,0) node[right]{OUT};
+  \draw (-0.9,-0.38) node[left]{CLK} -- ($(f3-clk)+(-0.3,-0.7)$);
+\end{tikzpicture}
+
+\vspace{6pt}
+\begin{tikztimingtable}[timing/slope=0.1, xscale=1.7, yscale=1.1, timing/rowdist=3]
+  CLK & L 7{1H 1L} \\
+  IN  & 0.5L 2H 12.5L \\
+  Q0  & 1.2L 2H 11.8L \\
+  Q1  & 3.2L 2H 9.8L \\
+  Q2  & 5.2L 2H 7.8L \\
+  Q3  & 7.2L 2H 5.8L \\
+\extracode
+  \foreach \a in {1,3,...,13} \draw[red,dashed,thin] (\a,1.3) -- (\a,-16.2);
+\end{tikztimingtable}
+\caption{4 位移位寄存器：IN 上的一个“1”每拍往后挪一格}
+\label{s0-04:fig-shift}
+\end{figure}
+
+用途：串行和并行互相转换（比如把一根线上一个一个送来的比特收齐成一个字节）、延迟几拍、记录最近几拍发生过什么。
+
+\textbf{在后端会带来什么}：移位寄存器里，FF 和 FF 之间\textbf{没有任何组合逻辑}。回忆上一章：路径太短，最容易出 \textbf{hold 违例}。特别是在时钟树做完之后，如果后一个触发器的时钟比前一个到得晚，新数据就更容易“冲掉”旧数据。后端工具会在这类路径上插入延迟缓冲器来修 hold，所以移位寄存器多的设计，修完 hold 之后单元数会明显增加。
+
+\begin{backend}
+项目里的 \code{tensor\_dot\_core.v}（在 \code{.eda\_staging/tensor\_slice/rtl/} 下）就有一个 8 位的移位寄存器：
+\begin{lstlisting}[language=Verilog]
+busy_q <= {busy_q[6:0], |vld_i};
+\end{lstlisting}
+每拍把“这一拍有没有有效输入”（\code{|vld\_i}，所有 \code{vld\_i} 位做或运算）塞进最低位，整体左移一格。于是 \code{busy\_q} 记录了最近 8 拍里哪些拍有数据进来。它被用来判断流水线里是否还有活在干，后面“时钟门控”一节还会用到它。
+\end{backend}
+
+\section{有限状态机 FSM}
+
+\subsection{什么是状态机}
+
+很多电路要“按步骤”工作：先做 A，满足条件再做 B，然后做 C……这种电路叫\textbf{有限状态机}（finite state machine，FSM）。“有限”是说它只有有限几种状态。
+
+任何状态机都由三部分组成：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[blk/.style={draw,thick,minimum height=1.3cm,align=center}]
+  \node[blk,fill=green!8,minimum width=2.8cm] (ns) at (0,0) {下一状态逻辑\\\small（组合逻辑）};
+  \node[blk,fill=orange!15,minimum width=1.8cm] (sr) at (4.4,0) {状态寄存器\\\small（触发器）};
+  \node[blk,fill=green!8,minimum width=2.4cm] (ol) at (8.8,0) {输出逻辑\\\small（组合逻辑）};
+  \draw[-{Stealth}] (-2.8,0.3) node[left]{输入} -- (ns.west |- 0,0.3);
+  \draw[-{Stealth}] (ns) -- (sr) node[midway,above,font=\small]{下一状态};
+  \draw[-{Stealth}] (sr) -- (ol) node[midway,above,font=\small]{当前状态};
+  \draw[-{Stealth}] (ol) -- ++(1.9,0) node[right]{输出};
+  \draw[-{Stealth}] (6.5,0) node[circ]{} |- (2.5,-1.4) -| (-1.8,-0.65) node[pos=0.25,below,font=\small]{当前状态绕回来};
+  \draw[-{Stealth}] (4.4,1.6) node[above]{CLK} -- (sr.north);
+\end{tikzpicture}
+\caption{有限状态机的一般结构}
+\label{s0-04:fig-fsm-struct}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{状态寄存器}：几个触发器，记住“现在走到哪一步了”；
+  \item \textbf{下一状态逻辑}：根据当前状态和输入，算出下一拍应该进入哪个状态；
+  \item \textbf{输出逻辑}：根据当前状态（有时也看输入）决定输出什么。
+\end{itemize}
+
+\subsection{例子：十字路口的交通灯}
+
+一个简化的十字路口：南北方向和东西方向轮流通行。有四个状态，每个状态持续一段时间，由一个计数器（定时器）计时，时间到了（定时器发出 \code{done=1}）就进入下一个状态。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[st/.style={circle,draw,thick,minimum size=2.2cm,align=center,font=\small}, every edge/.style={draw,-{Stealth},thick}]
+  \node[st,fill=green!15] (s0) at (0,0) {S0\\南北绿\\东西红};
+  \node[st,fill=yellow!30] (s1) at (6,0) {S1\\南北黄\\东西红};
+  \node[st,fill=green!15] (s2) at (6,-4) {S2\\南北红\\东西绿};
+  \node[st,fill=yellow!30] (s3) at (0,-4) {S3\\南北红\\东西黄};
+  \draw (s0) edge node[above,font=\small]{done=1} (s1);
+  \draw (s1) edge node[right,font=\small]{done=1} (s2);
+  \draw (s2) edge node[below,font=\small]{done=1} (s3);
+  \draw (s3) edge node[left,font=\small]{done=1} (s0);
+  \foreach \s/\a in {s0/135, s1/45, s2/-45, s3/-135}
+    \draw[-{Stealth},thick] (\s.\a+15) .. controls +(\a+15:1.2) and +(\a-15:1.2) .. (\s.\a-15);
+  \node[font=\small] at (-1.8,1.6) {done=0};
+  \node[font=\small] at (7.8,1.6) {done=0};
+  \node[font=\small] at (7.8,-5.6) {done=0};
+  \node[font=\small] at (-1.8,-5.6) {done=0};
+  \draw[-{Stealth},thick] (-2.2,0) node[left,font=\small]{复位} -- (s0);
+\end{tikzpicture}
+\caption{交通灯状态机的状态图：圆圈是状态，箭头是转移条件。done=0 时留在原状态（自环）}
+\label{s0-04:fig-traffic}
+\end{figure}
+
+把状态图写成表，就是下一状态逻辑要实现的功能：
+
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+当前状态 & 编码 & done=0 时下一状态 & done=1 时下一状态 \\
+\midrule
+S0 南北绿 & 00 & S0 & S1 \\
+S1 南北黄 & 01 & S1 & S2 \\
+S2 东西绿 & 10 & S2 & S3 \\
+S3 东西黄 & 11 & S3 & S0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+输出逻辑：根据当前状态点亮对应的灯，比如在 S0 时“南北绿灯 = 1，东西红灯 = 1”，其他灯为 0。
+
+\subsection{状态编码：二进制还是独热码}
+
+四个状态，用 2 位二进制编码（00、01、10、11）就够了，只要 2 个触发器。另一种编码叫\textbf{独热码}（one-hot）：有几个状态就用几个触发器，每个状态只有一位是 1（0001、0010、0100、1000）。
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & 触发器个数（4 个状态） & 下一状态/输出逻辑 & 适合 \\
+\midrule
+二进制编码 & 2 & 要先译码，逻辑多一些 & 状态多、省面积 \\
+独热码 & 4 & 每一位只看少数几位，逻辑浅 & 状态少、要速度 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+独热码多花了触发器，却让组合逻辑变浅、变快，又是一个“面积换速度”的例子。综合工具通常会自动识别状态机，并按约束选择编码方式。
+
+\textbf{在后端会带来什么}：状态机本身一般不大，但它的\textbf{输出往往是控制信号}，要送去控制大量数据通路（比如“这一拍要不要写寄存器”）。所以状态机的输出常常扇出很大，从状态寄存器出发的路径也常常很长、很关键。
+
+\section{寄存器堆}
+
+\subsection{结构}
+
+处理器里有一组通用寄存器，比如 RISC-V 的 32 个 32 位寄存器 x0--x31。把它们组织在一起、能按编号读写的结构，叫\textbf{寄存器堆}（register file）。它就是前面几种积木的组合：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[reg/.style={draw,thick,fill=orange!15,minimum width=2.6cm,minimum height=0.55cm,font=\small}]
+  \node[reg] (r0) at (0,1.8) {寄存器 0（32 位）};
+  \node[reg] (r1) at (0,1.0) {寄存器 1（32 位）};
+  \node[font=\small] at (0,0.35) {$\vdots$};
+  \node[reg] (r31) at (0,-0.4) {寄存器 31（32 位）};
+  % 写译码器
+  \node[draw,thick,fill=blue!8,minimum width=1.4cm,minimum height=2.8cm,align=center,font=\small] (dec) at (-3.6,0.7) {写地址\\译码器\\5 线-\\32 线};
+  \draw[-{Stealth}] (-5.4,0.7) node[left,align=right,font=\small]{写地址\\(5 位)} -- (dec.west);
+  \foreach \r in {r0,r1,r31} \draw[-{Stealth}] (dec.east |- \r) -- (\r.west);
+  \node[font=\scriptsize,above] at (-2.3,1.8) {写使能};
+  \draw[-{Stealth}] (0,3.0) node[above,font=\small]{写数据（32 位，送到每一行）} -- (r0.north);
+  % 读 MUX
+  \draw[thick,fill=white] (3.4,-0.9) -- (3.4,2.3) -- (4.4,1.8) -- (4.4,-0.4) -- cycle;
+  \node[font=\small,align=center] at (3.9,0.7) {32\\选\\1};
+  \foreach \r in {r0,r1,r31} \draw[-{Stealth}] (\r.east) -- (3.4,0 |- \r);
+  \draw[-{Stealth}] (4.4,0.7) -- (5.4,0.7) node[right,font=\small]{读数据};
+  \draw[-{Stealth}] (3.9,-1.8) node[below,font=\small]{读地址（5 位）} -- (3.9,-0.65);
+\end{tikzpicture}
+\caption{一个 1 写 1 读的寄存器堆：写端用译码器选中一行，读端用一个 32 选 1 的 MUX 挑出一行}
+\label{s0-04:fig-regfile}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{写}：写地址经过 5 线-32 线译码器，只有被选中的那一行的写使能为 1，在时钟沿把写数据存进去；
+  \item \textbf{读}：读地址控制一个 32 位宽的 32 选 1 MUX，把选中那一行送出来；
+  \item 每多一个\textbf{读端口}（一拍能同时读几个寄存器），就要多一整套 32 选 1 MUX；每多一个写端口，每个比特前面又要多一级选择。
+\end{itemize}
+
+\subsection{用 SKY130 单元粗估面积}
+
+一条 RISC-V 指令通常要同时读两个寄存器、写一个，所以需要 2 读 1 写。x0 恒为 0 不用存，实际要存 $31\times32=992$ 位。用 SKY130 库的单元尺寸粗算（只为感受比例，\textbf{不是综合结果}，没算译码器、缓冲器和布线）：
+
+\begin{center}
+\small
+\begin{tabular}{lrrr}
+\toprule
+部分 & 单元个数 & 单元面积（$\mu$m$^2$） & 合计（$\mu$m$^2$） \\
+\midrule
+存储：带使能的触发器 \code{edfxtp\_1}（$11.04\times2.72$） & 992 & 30.03 & 约 29\,800 \\
+读端口 1：32 位 $\times$ 31 个 \code{mux2\_1}（$4.14\times2.72$） & 992 & 11.26 & 约 11\,200 \\
+读端口 2：同上 & 992 & 11.26 & 约 11\,200 \\
+\midrule
+合计 & & & 约 52\,200 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+两个读端口的 MUX 加起来（约 22\,400$\mu$m$^2$）已经快赶上存储本身了。如果要 4 个读端口，MUX 就会比存储还大。这就是寄存器堆“端口越多越贵”的原因。
+
+\begin{casestudy}[：NVIDIA V100 GPU 的寄存器堆]
+GPU 要同时运行成千上万个线程，每个线程都有自己的寄存器，所以 GPU 的寄存器堆特别大。根据 NVIDIA 的《Volta 架构白皮书》：
+
+\begin{itemize}
+  \item GV100 芯片有 211 亿个晶体管，面积 815mm$^2$，采用台积电 12nm FFN 工艺；Tesla V100 产品启用了 80 个 SM（流式多处理器）；
+  \item 每个 SM 分成 4 个处理块，每块有 64KB 寄存器堆，即每个 SM \textbf{256KB}；
+  \item 整个 Tesla V100 的寄存器堆合计 \textbf{20\,480KB}（$80 \times 256$KB，即 20MB）。
+\end{itemize}
+
+算一算比特数：$20\,480 \times 1024 \times 8 \approx 1.68$ 亿位。如果每一位都用触发器（一个静态触发器通常要二十个左右晶体管，视结构而定），光存储就要 30 多亿个晶体管；如果用 6 个晶体管的 SRAM 单元（下一节），大约 10 亿个。这么大的容量用触发器加 MUX 搭显然不划算，GPU 的寄存器堆通常用 SRAM 类的存储阵列来实现（这一点是业界常见做法，白皮书没有给出电路细节）。
+
+本项目叫 curryGPU，也会遇到同样的问题：寄存器和缓存一旦做大，就要考虑换成 SRAM 宏单元，而这会直接影响布局规划。
+
+来源：NVIDIA，“NVIDIA Tesla V100 GPU Architecture”白皮书（WP-08608-001\_v1.1），表 1 及 SM 结构说明。
+\end{casestudy}
+
+\section{SRAM：后端眼里的“大方块”}
+
+\subsection{6 管存储单元}
+
+\textbf{SRAM}（static random-access memory，静态随机存储器）是芯片里最常用的片上存储。它的每一位用\textbf{6 个晶体管}存储：两个首尾相接的反相器（4 个管子，就是上一章那个“互相撑着”的圈），再加两个开关管把它接到外面的位线上。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}
+  % 交叉耦合反相器
+  \draw (3,0.9) node[not port, scale=0.8] (i1) {};
+  \draw (3,-0.9) node[not port, scale=0.8, rotate=180] (i2) {};
+  \draw (i1.out) -- (4.6,0.9) |- (i2.in);
+  \draw (i2.out) -- (1.4,-0.9) |- (i1.in);
+  \coordinate (QB) at (4.6,0); \coordinate (Q) at (1.4,0);
+  \node[circ] at (Q) {}; \node[circ] at (QB) {};
+  \node[font=\small,right] at (4.6,0.3) {$\overline{\text{Q}}$};
+  \node[font=\small,left] at (1.4,0.3) {Q};
+  % 开关管
+  \draw (0,0) node[nmos, rotate=-90] (m1) {};
+  \draw (6,0) node[nmos, rotate=-90] (m2) {};
+  \draw (m1.D) -- (Q);
+  \draw (m2.S) -- (QB);
+  % 位线
+  \draw (m1.S) -- (-1,0) coordinate(bl);
+  \draw (-1,2.6) node[above]{BL} -- (-1,-2.2);
+  \draw (m2.D) -- (7,0);
+  \draw (7,2.6) node[above]{$\overline{\text{BL}}$} -- (7,-2.2);
+  % 字线
+  \draw (-2,2.0) node[left]{WL（字线）} -- (7.8,2.0);
+  \draw (m1.G) -- (0,2.0) node[circ]{};
+  \draw (m2.G) -- (6,2.0) node[circ]{};
+  \node[font=\small,align=center] at (3,-2.2) {两个反相器 = 4 个晶体管，保存数据};
+  \node[font=\small] at (0,-0.9) {开关管};
+  \node[font=\small] at (6,-0.9) {开关管};
+\end{circuitikz}
+\caption{6 管 SRAM 单元（6T cell）：字线 WL 打开两个开关管，存储点通过位线 BL / $\overline{\text{BL}}$ 被读出或写入}
+\label{s0-04:fig-6t}
+\end{figure}
+
+和触发器比，SRAM 单元的晶体管少得多（6 个对二十来个），而且是由专门的存储器设计团队把版图“抠”到极致的，所以\textbf{密度高得多}。代价是它不能单独用，必须配上一圈“外围电路”。
+
+\subsection{阵列和外围电路}
+
+成千上万个 6T 单元排成一个方阵：每一行共用一根\textbf{字线}（word line），每一列共用一对\textbf{位线}（bit line）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \r in {0,...,5} \foreach \c in {0,...,7}
+    \draw[fill=blue!10] (\c*0.7,-\r*0.5) rectangle ++(0.55,0.35);
+  \foreach \r in {0,...,5} \draw[red] (-0.15,-\r*0.5+0.175) -- (5.45,-\r*0.5+0.175);
+  \draw[thick,fill=green!10] (-2.6,-2.65) rectangle (-0.3,0.45) node[midway,align=center,font=\small]{行译码器\\（选字线）};
+  \draw[thick,fill=orange!15] (-0.15,-3.9) rectangle (5.45,-2.85) node[midway,align=center,font=\small]{灵敏放大器 + 列选择 + 写驱动};
+  \draw[thick,fill=gray!15] (-2.6,-3.9) rectangle (-0.3,-2.85) node[midway,font=\small]{控制};
+  \draw[-{Stealth}] (-3.6,-1.1) node[left,font=\small]{地址} -- (-2.6,-1.1);
+  \draw[{Stealth}-{Stealth}] (2.65,-3.9) -- (2.65,-4.7) node[below,font=\small]{数据输入/输出};
+  \node[right,align=left,font=\small] at (5.8,-0.4) {蓝色小方块：6T 单元\\ 红线：字线，一次打开一行\\ 每列的位线把这一行的数据\\ 送到下面的灵敏放大器};
+  \draw[decorate,decoration={brace,amplitude=5pt}] (-0.15,0.55) -- (5.45,0.55) node[midway,above=6pt,font=\small]{存储阵列};
+\end{tikzpicture}
+\caption{SRAM 的组织：存储阵列 + 行译码器 + 灵敏放大器等外围电路}
+\label{s0-04:fig-sram-array}
+\end{figure}
+
+读的时候，行译码器（就是前面讲的译码器）打开一根字线，这一行所有单元把数据放到位线上；位线很长、挂了很多单元，电压变化很小很慢，所以底下有\textbf{灵敏放大器}（sense amplifier）把微小的电压差放大成清楚的 0/1。这些模拟味很重的电路，不是普通标准单元能搭出来的。
+
+\subsection{为什么是“宏单元”}
+
+因为上面这些原因，SRAM 不是由综合工具用标准单元搭出来的，而是由\textbf{存储器编译器}（memory compiler）按需要的容量和位宽直接生成一整块现成的版图，交给后端的是：
+
+\begin{itemize}
+  \item 一个\textbf{固定形状的长方形}（LEF 文件里描述大小和引脚位置）；
+  \item 它的时序模型（\code{.lib}），描述从时钟到读数据要多久、地址和写数据的建立/保持时间等；
+  \item 版图（GDS）等。
+\end{itemize}
+
+这种“一整块、内部不许动”的大单元，叫\textbf{宏单元}（macro，也叫硬核 hard macro）。在 LEF 文件里，标准单元的类别写作 \code{CLASS CORE}，SRAM 宏写作 \code{CLASS BLOCK}，工具据此区别对待。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.5cm,y=0.5cm]
+  \draw[thick] (0,0) rectangle (20,14);
+  \node[above] at (10,14) {芯片（或模块）的核心区};
+  % 宏
+  \foreach \x/\y in {0.3/10.2, 5.3/10.2} \draw[thick,fill=blue!20] (\x,\y) rectangle ++(4.6,3.5) node[midway,font=\small]{SRAM};
+  \foreach \y in {0.3, 4.1} \draw[thick,fill=blue!20] (15.1,\y) rectangle ++(4.6,3.5) node[midway,font=\small]{SRAM};
+  % 引脚边
+  \foreach \x in {0.3,5.3} \draw[very thick,red] (\x+0.2,10.2) -- (\x+4.4,10.2);
+  \foreach \y in {0.3,4.1} \draw[very thick,red] (15.1,\y+0.2) -- (15.1,\y+3.3);
+  % 标准单元区域
+  \fill[pattern=north east lines,pattern color=green!50!black] (0.3,0.3) rectangle (14.6,9.6);
+  \fill[pattern=north east lines,pattern color=green!50!black] (10.3,10.2) rectangle (19.7,13.7);
+  \fill[pattern=north east lines,pattern color=green!50!black] (15.1,8.0) rectangle (19.7,9.6);
+  \node[fill=white,font=\small,align=center] at (7.4,5) {标准单元区\\（几十万个小单元，工具自动摆放）};
+  \node[right,align=left,font=\small] at (20.6,10) {蓝色：SRAM 宏单元\\ 形状固定，一般靠边、靠角摆放\\[3pt] 红色粗线：引脚所在的一边\\ 要朝向使用它的逻辑\\[3pt] 绿色斜线：标准单元区};
+\end{tikzpicture}
+\caption{布局规划示意：SRAM 宏单元通常先由人摆好位置，其余空间留给标准单元}
+\label{s0-04:fig-floorplan}
+\end{figure}
+
+\textbf{SRAM 宏对后端的影响}：
+
+\begin{enumerate}
+  \item \textbf{面积大、形状死}：一个宏可能比几万个标准单元还大，而且长宽固定，不能像标准单元那样“随便塞”。
+  \item \textbf{要先摆好}：在《布局规划 Floorplan》阶段，工程师通常要\textbf{手动}决定每个宏放在哪、朝哪个方向。一般靠边、靠角放，把中间大块连续的区域留给标准单元；引脚那一边朝向使用它的逻辑。
+  \item \textbf{挡路}：宏的内部已经用掉了几层金属，导线一般不能从宏上面穿过低层金属，绕路会让附近变得拥挤、导线变长。
+  \item \textbf{时序上是一个“寄存器”}：SRAM 内部有时钟，读数据在时钟沿之后若干时间才出来（类似一个很慢的 clk-to-q），地址和写数据也有建立/保持要求。所以在 STA 看来，SRAM 是时序路径的\textbf{起点和终点}，路径不会“穿过”它。
+\end{enumerate}
+
+\begin{casestudy}[：SKY130 开放流片里的 OpenRAM SRAM 宏]
+Efabless 和 Google 的开放流片项目让人们免费用 SKY130 工艺做芯片，用户自己的设计放在 Caravel 模板的“用户项目区”里，面积为 \textbf{2.92mm $\times$ 3.52mm}（约 10.3mm$^2$）。Efabless 的 \code{sky130\_sram\_macros} 仓库提供了用开源存储器编译器 OpenRAM 生成的几种 SRAM 宏。以 1KB 的 \code{sky130\_sram\_1kbyte\_1rw1r\_32x256\_8} 为例（32 位宽、256 个字、一个读写口加一个只读口）：
+
+\begin{itemize}
+  \item 它的 LEF 文件写着 \code{CLASS BLOCK}，尺寸 \textbf{479.78$\mu$m $\times$ 397.5$\mu$m}，约 0.19mm$^2$，占用户项目区的约 1.9\%；
+  \item 作为对比，8192 个最小的 D 触发器 \code{dfxtp\_1}（每个 20.02$\mu$m$^2$）光触发器本身就要约 0.164mm$^2$，还没算读出用的 MUX 和写入逻辑。按上一节寄存器堆的估算，两个读端口的 MUX 差不多又是一大块。
+\end{itemize}
+
+这个例子也提醒我们：存储器编译器做的 SRAM 有不小的外围电路开销，容量很小时，密度优势不明显；容量越大，阵列占比越高，优势越明显。具体多大容量开始换成 SRAM，要用工艺的实际数据比较，不能想当然。
+
+来源：Caravel 官方文档；Efabless 的 \code{sky130\_sram\_macros} 仓库中该宏的 LEF 文件（网址见章末延伸阅读）。
+\end{casestudy}
+
+\begin{backend}
+项目 \code{rtl/impl/asic/} 目录下的 ASIC 脚本里能看到 SRAM 被当作特殊对象处理：
+\begin{itemize}
+  \item \code{sram\_model.py} 提供 \code{--sram-lib-dir} 选项，用来读入存储器编译器生成的 \code{.lib} 时序模型；
+  \item \code{check\_levels.md} 在列举逻辑级数统计可能出错的情况时，专门写了一条“SRAM 宏把计数传了过去，而不是在这里结束一条、开始一条”，也就是说，在这个流程里 SRAM 宏必须被当作时序路径的终点和起点。
+\end{itemize}
+\end{backend}
+
+\section{时钟门控：不干活就别打拍子}
+
+\subsection{为什么时钟费电}
+
+回忆第 2 章的动态功耗：$P \propto C V^2 f$，每次翻转都要给电容充放电。时钟是芯片里\textbf{翻转最勤快}的信号：每个周期翻两次（一上一下），而且要送到每一个触发器。就算一个模块这一拍什么都不干，只要时钟还在打，时钟线和每个触发器内部的时钟部分就一直在耗电。
+
+打个比方：一栋楼里有些办公室没人，但灯和空调整天开着。\textbf{时钟门控}（clock gating）就是“人走关灯”：一个模块不干活的时候，把送给它的时钟关掉。
+
+\subsection{直接用与门？会出毛刺}
+
+最直接的想法是 $\text{GCLK} = \text{CLK} \cdot \text{EN}$：EN=1 时时钟通过，EN=0 时时钟被挡住。问题在于，EN 是普通逻辑产生的，它可能在 CLK 为高的时候变化，这样 GCLK 上就会出现一个\textbf{半截的短脉冲}（毛刺，glitch）。触发器会把这个毛刺当成一个时钟沿，错误地采样。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikztimingtable}[timing/slope=0.1, xscale=1.7, yscale=1.1, timing/rowdist=3]
+  CLK                     & L 6{2H 2L} \\
+  EN                      & 6L 12H 7L \\
+  与门：CLK$\cdot$EN       & 6L 1H 2L 2H 2L 2H 2L 1H 7L \\
+  门控单元：GCLK          & 9L 2H 2L 2H 2L 2H 6L \\
+\extracode
+  \draw[red,thick] (6.5,-5.5) ellipse (0.8 and 0.9);
+  \node[red,font=\small,above] at (6.5,-4.6) {毛刺！};
+  \draw[red,thick] (17.5,-5.5) ellipse (0.8 and 0.9);
+  \node[red,font=\small,above] at (17.5,-4.6) {毛刺！};
+\end{tikztimingtable}
+\caption{EN 在 CLK 为高时变化：直接用与门会产生半截脉冲（毛刺）；锁存器型门控单元只放出完整的时钟脉冲}
+\label{s0-04:fig-cg-wave}
+\end{figure}
+
+\subsection{正确做法：锁存器 + 与门}
+
+标准做法是先用一个\textbf{锁存器}把 EN “锁”一下：锁存器在 CLK 为\textbf{低}时透明、为高时锁住。这样，CLK 为高的整段时间里，送进与门的使能不会变化，毛刺就消失了。这种“锁存器 + 与门”合在一起做成的单元，叫\textbf{集成时钟门控单元}（integrated clock gating cell，ICG）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \draw[thick,fill=white] (0,0) rectangle (1.6,2) ;
+  \node[font=\small] at (0.3,1.6) {D}; \node[font=\small] at (1.3,1.6) {Q}; \node[font=\small] at (0.35,0.4) {EN};
+  \node[above,font=\small] at (0.8,2) {锁存器};
+  \draw (-1.2,1.6) node[left]{EN（使能）} -- (0,1.6);
+  \draw (1.6,1.6) -- (3.2,1.6) node[midway,above,font=\scriptsize]{en\_l};
+  \draw (3.6,1.15) node[and port] (g) {};
+  \draw (3.2,1.6) |- (g.in 1);
+  \draw (g.out) -- ++(1.6,0) node[right,align=left]{GCLK\\ \small（门控后的时钟）};
+  \draw (-1.2,-0.8) node[left]{CLK} -- (2.4,-0.8) |- (g.in 2);
+  \node[not port, rotate=90, scale=0.5] (inv) at (-0.5,-0.15) {};
+  \draw (-0.5,-0.8) node[circ]{} -- (inv.in);
+  \draw (inv.out) |- (0,0.4);
+  \draw[dashed,gray] (-0.9,-1.2) rectangle (5.0,2.9);
+  \node[gray,font=\small,anchor=north east] at (5.0,-1.25) {ICG 单元};
+  \node[right,align=left,font=\small] at (7.6,0.6) {CLK 为低：锁存器透明，\\ \quad en\_l 跟着 EN\\ CLK 为高：锁存器锁住，\\ \quad en\_l 不变\\ $\Rightarrow$ 与门只放出完整的脉冲};
+\end{tikzpicture}
+\caption{锁存器型时钟门控单元（ICG）的原理}
+\label{s0-04:fig-icg}
+\end{figure}
+
+标准单元库里有现成的 ICG 单元，例如 SKY130 库里的 \code{sky130\_fd\_sc\_hd\_\_dlclkp}（官方描述就是“Clock gate”，端口为 CLK、GATE 和输出 GCLK），以及带测试使能端的 \code{sdlclkp}（“Scan gated clock”）。名字里的 “dl” 正是锁存器（latch）的意思。
+
+\subsection{能省多少（示意）}
+
+假设一个模块有 2000 个触发器，在 80\% 的周期里没活干。不加门控时，这 2000 个触发器的时钟端每个周期都在翻转；加了门控以后，只有 20\% 的周期在翻转，这部分时钟功耗大约降到原来的 1/5（ICG 本身和它前面那一小段时钟线还在耗电，所以实际省得少一点）。代价只是一个 ICG 单元和一点使能逻辑。所以现代芯片里时钟门控用得非常普遍，综合工具也能自动插入：RTL 里凡是“满足条件才更新”的寄存器，工具都可以把条件提出来做成门控时钟。
+
+\begin{casestudy}[：本项目 tensor\_dot\_core 里的时钟门控]
+项目的 \code{tensor\_dot\_core.v} 里例化了一个时钟门控模块 \code{tensor\_clk\_gate}，它的实现（不旁路时）正是本节讲的锁存器 + 与门结构：
+
+\begin{lstlisting}[language=Verilog]
+always @(*)
+begin
+    if (!clk_i)          // CLK 为低时锁存器透明
+        en_l = en_i;
+end
+assign gclk_o = clk_i && en_l;
+\end{lstlisting}
+
+使能信号是 \code{clk\_en = adv \&\& (vld\_i[0] || (|busy\_q))}：只有当流水线允许前进（\code{adv}），并且这一拍有新数据进来、或者前面那个 8 位移位寄存器 \code{busy\_q} 显示最近 8 拍里还有数据在流水线中时，才放出时钟。流水线全空时，整个点积核心的寄存器都不打拍子。这里把移位寄存器、锁存器、与门、时钟门控几种积木都用上了。
+
+后端方面，项目的 \code{rtl/impl/asic/check\_clock\_gate.md} 记录了一个真实的坑：在按模块做时序模型时，如果时钟门控被当成一个“时序边界单元”，下游的时钟就丢了，后面那些寄存器的 setup 路径会悄悄变成 \code{INF}（不检查），看起来没有违例，其实是根本没查。所以流程里专门加了检查，确保时钟能穿过门控单元传下去。（以上均为阅读项目文件所见；这个模块最终用的是库里的 ICG 单元还是由锁存器和与门搭成，要看综合结果，这里不做推测。）
+\end{casestudy}
+
+\textbf{在后端会带来什么}：
+\begin{itemize}
+  \item 时钟门控单元位于\textbf{时钟树上}，时钟树综合（CTS）要把它当作时钟网络的一部分来处理，它后面挂的触发器构成一棵子树；
+  \item EN 信号要在 CLK 上升沿之前稳定，所以存在一种专门的\textbf{时钟门控检查}（clock gating check），本质上就是 EN 到 ICG 的 setup/hold 检查；
+  \item 门控用得好，功耗显著下降；门控单元摆放的位置也会影响时钟偏差，这些在《时钟树综合 CTS》和《功耗、IR/EM 与可靠性签核》两章再讲。
+\end{itemize}
+
+\section{积木总表}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+积木 & 做什么 & 在后端要注意 \\
+\midrule
+多路选择器 MUX & 从多个输入里挑一个 & 选择线扇出大；宽 MUX 面积大、易拥塞 \\
+译码器 & 编号 $\to$ 只有一根线为 1 & 地址线扇出大，常是慢路径 \\
+加法器 & 多位相加 & 常是关键路径；结构（行波/前缀树）决定延迟和面积 \\
+比较器 & 相等 / 大小 & 相等快（XNOR + 与树）；大小比较 $\approx$ 加法器 \\
+计数器 & 每拍加 1 & 自己到自己的环路，位宽大时进位链长 \\
+移位寄存器 & 每拍往后挪一格 & FF 直连，hold 风险高，修 hold 要加缓冲 \\
+状态机 FSM & 按步骤工作 & 输出是控制信号，扇出大、路径关键 \\
+寄存器堆 & 按编号读写一组寄存器 & 读端口越多 MUX 越大；容量大时换 SRAM \\
+SRAM & 大容量片上存储 & 宏单元：形状固定、要先摆、挡布线、是时序起终点 \\
+时钟门控 & 不干活时关时钟 & 在时钟树上；有门控检查；大幅省动态功耗 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{常见误区}
+
+\begin{pitfall}
+\begin{enumerate}
+  \item \textbf{“RTL 里写个 + 就行，加法器结构不用管。”}结构是综合工具替你选的，但它选得对不对取决于约束；时序报告里加法器是关键路径时，要知道还有更快的结构可选，或者要拆流水线。
+  \item \textbf{“直接用与门关时钟就行。”}EN 在时钟高电平时变化会产生毛刺，必须用锁存器型的 ICG 单元。
+  \item \textbf{“SRAM 和普通单元一样，交给工具自动摆。”}SRAM 宏通常要在布局规划阶段人工决定位置和朝向，摆得不好会造成拥塞和长线。
+  \item \textbf{“独热码总是比二进制编码好。”}它用更多触发器换更浅的逻辑，状态很多时触发器开销会很大，要看情况。
+  \item \textbf{“移位寄存器没有逻辑，时序肯定没问题。”}setup 确实宽松，但 hold 正是它的高发区。
+\end{enumerate}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item MUX 选数据，译码器选地址，二者都有“一根线驱动很多门”的扇出问题。
+  \item 加法器是“结构影响延迟”的典型：行波进位延迟和位宽成正比，前缀树（Brent-Kung、Kogge-Stone）只按 $\log_2 N$ 增长，但面积和布线更多。
+  \item 相等比较很快，大小比较本质上是减法。
+  \item 计数器 = 寄存器 + 加 1；移位寄存器 = 触发器直连，hold 风险高。
+  \item 状态机 = 状态寄存器 + 下一状态逻辑 + 输出逻辑；编码方式在触发器个数和逻辑深度之间取舍。
+  \item 寄存器堆 = 译码器 + 寄存器 + 读 MUX，读端口越多越贵；GPU 的寄存器堆极大（V100 每 SM 256KB），要用 SRAM 类阵列。
+  \item SRAM 是由存储器编译器生成的宏单元，形状固定，影响布局规划、布线和时序。
+  \item 时钟门控用“锁存器 + 与门”在模块空闲时关掉时钟，省动态功耗，并会在时钟树和时序检查里留下痕迹。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item \textbf{MUX}：要做一个 16 选 1、每路 8 位的 MUX，用 MUX2 搭需要多少个？最长路径经过几级？最低位的选择信号 S[0] 要驱动多少个 MUX2 的选择端？
+  \item \textbf{加法器}：用本章的示意数字（行波每位 30ps；前缀树每级 40ps，另加 60ps），16 位行波进位加法器和 16 位 Kogge-Stone 加法器的最坏延迟各是多少？如果周期是 400ps，且 $t_{cq}+t_{su}=50$ps，哪个能用？
+  \item \textbf{状态机}：给交通灯状态机加一个“夜间模式”：输入 \code{night=1} 时，无论在哪个状态，下一拍都进入新状态 S4“四向黄灯闪烁”；\code{night=0} 时从 S4 回到 S0。(1) 现在有几个状态？二进制编码要几个触发器？独热码要几个？(2) 在状态图上应该加哪些箭头？
+  \item \textbf{寄存器堆}：一个 GPU 的寄存器堆有 64 个 32 位寄存器（全部要存），需要 3 个读端口。仿照本章的估算，用 \code{edfxtp\_1}（30.03$\mu$m$^2$）和 \code{mux2\_1}（11.26$\mu$m$^2$）估算存储和读 MUX 的面积，哪个大？
+  \item \textbf{时钟门控}：为什么 ICG 里的锁存器要在 CLK 为\textbf{低}时透明，而不是为高时透明？（提示：想想与门在 CLK 为高时会怎样。）
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：16 选 1 MUX}
+
+每一位需要一棵 16 选 1 的 MUX2 树：$16-1=15$ 个 MUX2，共 $\log_2 16 = 4$ 级。8 位就是 8 棵树：$15 \times 8 = 120$ 个 MUX2，最长路径 4 级。
+
+S[0] 控制的是每棵树的\textbf{第一级}。第一级有 $16/2=8$ 个 MUX2，8 棵树共 $8 \times 8 = 64$ 个。所以 S[0] 要驱动 64 个选择端。同理 S[1] 驱动 $4\times8=32$ 个，S[2] 驱动 16 个，S[3] 驱动 8 个。
+
+讲解：这道题说明了“选择线扇出大”的意思。S[0] 一根线挂 64 个负载，按第 2 章的 $R\times C$，如果只用一个小门驱动，会非常慢。后端工具会给 S[0] 插缓冲器树：比如一个缓冲器驱动 4 个缓冲器，每个再驱动 16 个 MUX，把大负载分散开。这也是综合后网表里缓冲器很多的原因之一。
+
+\subsection*{第 2 题：16 位加法器}
+
+行波进位：$16 \times 30 = 480$ps。
+
+Kogge-Stone：级数 $\log_2 16 = 4$，延迟 $4 \times 40 + 60 = 220$ps。
+
+周期 400ps，扣掉寄存器开销 50ps，组合逻辑最多 350ps：
+
+\begin{itemize}
+  \item 行波进位 480ps $>$ 350ps，slack $= 400 - 50 - 480 = -130$ps，\textbf{不能用}；
+  \item Kogge-Stone 220ps $\le$ 350ps，slack $= 400 - 50 - 220 = +130$ps，\textbf{能用}，还有不少余量。
+\end{itemize}
+
+讲解：同一个“16 位加法”，结构一换，从违例 130ps 变成富余 130ps。也可以算一下 Brent-Kung：级数 $2\times4-1=7$，延迟 $7\times40+60=340$ps，slack $=+10$ps，刚好能用，而且面积比 Kogge-Stone 小。时序紧时选快的，时序松时选小的，这正是综合工具在做的权衡。（注意这些都是示意数字，真实延迟要看工艺和单元。）
+
+\subsection*{第 3 题：夜间模式}
+
+(1) 现在有 S0--S4 共 5 个状态。二进制编码需要 $\lceil \log_2 5 \rceil = 3$ 个触发器（2 个触发器只能表示 4 种状态，不够）；独热码需要 5 个触发器。
+
+(2) 要加的箭头：
+\begin{itemize}
+  \item 从 S0、S1、S2、S3 各画一条到 S4 的箭头，条件 \code{night=1}；
+  \item 原来的四条 \code{done=1} 箭头和自环，条件要改成同时满足 \code{night=0}（例如“\code{night=0} 且 \code{done=1}”），否则同一时刻会有两个箭头都成立，状态机就不确定了；
+  \item S4 上画一个自环，条件 \code{night=1}；从 S4 到 S0 一条箭头，条件 \code{night=0}。
+\end{itemize}
+
+讲解：画状态图时要检查两件事：每个状态在任何输入下\textbf{都有且只有一个}去处（不能没有，也不能两个同时成立）。这正是下一状态逻辑这块组合逻辑要实现的内容。加了一个状态，触发器从 2 个变成 3 个（二进制），下一状态逻辑也会变复杂一些。
+
+\subsection*{第 4 题：64$\times$32、3 读端口寄存器堆}
+
+存储：$64 \times 32 = 2048$ 位，$2048 \times 30.03 \approx 61\,500\mu$m$^2$。
+
+读 MUX：每个读端口是 32 位宽的 64 选 1，每位要 $64-1=63$ 个 MUX2，每个端口 $63 \times 32 = 2016$ 个，3 个端口共 6048 个，面积 $6048 \times 11.26 \approx 68\,100\mu$m$^2$。
+
+\textbf{读 MUX 比存储还大}（约 68\,100 对 61\,500）。
+
+讲解：寄存器越多（64 选 1 比 32 选 1 深一级）、读端口越多，MUX 增长越快。这就是为什么大容量、多端口的寄存器堆最终要换成 SRAM 类的阵列，或者把寄存器堆分成多个“存储体”（bank）、每个 bank 端口少一些。前面 V100 的案例里，每个 SM 的寄存器堆分成 4 块各 64KB，就是“分块”的思路。（估算没算译码器、缓冲器和布线；真实的综合结果会用 MUX4 等更大的单元，数字会不同，但趋势一致。）
+
+\subsection*{第 5 题：ICG 的锁存器为什么在 CLK 低时透明}
+
+与门的输出 $\text{GCLK} = \text{CLK} \cdot \text{en\_l}$。
+
+\begin{itemize}
+  \item CLK 为低时，不管 en\_l 是多少，与门输出都是 0。这时让 en\_l 随便变（锁存器透明）\textbf{不会}影响 GCLK。
+  \item CLK 为高时，与门输出直接等于 en\_l。这时 en\_l 一变，GCLK 就跟着变，正好就是毛刺。所以 CLK 为高时必须把 en\_l 锁住不动。
+\end{itemize}
+
+所以锁存器要在 CLK 低时透明（接收新的 EN），CLK 高时锁住。如果反过来，CLK 为高时透明，EN 的任何变化都会直接穿过锁存器和与门变成毛刺，等于没加锁存器。
+
+讲解：这也解释了 EN 为什么必须在 CLK 上升沿之前稳定：上升沿一到锁存器就锁住了，此后 EN 再变也要等下一个周期才生效。这就是“时钟门控检查”的由来，本质上就是 EN 对 ICG 的建立时间要求。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item David Harris, Sarah Harris，《Digital Design and Computer Architecture》第 5 章“数字积木”（Digital Building Blocks）：加法器、比较器、计数器、移位寄存器、存储阵列都有讲；第 3 章讲状态机。
+  \item Neil Weste, David Harris，《CMOS VLSI Design》：“数据通路子系统”一章详细比较了行波进位、超前进位和各种前缀加法器；“阵列子系统”一章讲 SRAM。
+  \item R. P. Brent, H. T. Kung, “A Regular Layout for Parallel Adders”, IEEE Transactions on Computers, Vol. C-31, No. 3, 1982。
+  \item Yosys 源码中的加法器映射：\\ \url{https://github.com/YosysHQ/yosys/blob/main/techlibs/common/techmap.v}。
+  \item Caravel 文档：\url{https://caravel-harness.readthedocs.io}。
+  \item OpenRAM 开源存储器编译器：\url{https://github.com/VLSIDA/OpenRAM}；SKY130 SRAM 宏：\url{https://github.com/efabless/sky130_sram_macros}。
+  \item NVIDIA Volta 架构白皮书：\\ {\scriptsize\url{https://images.nvidia.com/content/volta-architecture/pdf/volta-architecture-whitepaper.pdf}}。
+\end{itemize}

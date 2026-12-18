@@ -1,0 +1,800 @@
+\chapter{搭建开源后端环境 OpenROAD}
+
+\begin{goal}
+\begin{itemize}
+  \item 说清楚 OpenROAD、OpenROAD-flow-scripts（ORFS）、Yosys、KLayout 各管什么，它们和商业工具大致怎么对应。
+  \item 会用三种方式之一装好 ORFS：Docker、预编译包、源码构建，并会验证装好了没有。
+  \item 认识 ORFS 的目录结构，知道设计、平台、日志、结果、报告分别放在哪里。
+  \item 能逐行读懂一个设计的 \code{config.mk}，知道每个变量对应前面哪一章的知识。
+  \item 遇到常见安装问题时，知道先查什么。
+\end{itemize}
+\end{goal}
+
+前面二十多章，我们一直在“纸上谈兵”：讲 STA、讲综合、讲布局布线、讲签核，例子都是手算的小电路。从这一章开始，我们要真正\textbf{动手}，在自己的电脑上把一个电路从 RTL 一路做到 GDS。
+
+打个比方：前面各章像是在烹饪学校上理论课，你学了怎么切菜（综合）、怎么摆盘（布局）、怎么控制火候（时序）。现在要进厨房了。商业 EDA 工具（Synopsys、Cadence 的那些）像是五星级酒店的后厨：设备一流，但要授权、要钱，个人基本进不去。\textbf{OpenROAD 是一套免费的家用厨房}：灶台、锅碗瓢盆都开源，谁都能装。而 \textbf{ORFS 是一本写好的菜谱}：它告诉你先放什么、后放什么、火候多大，照着做就能出一道完整的菜。
+
+\begin{pitfall}
+本章的所有命令都是\textbf{给读者自己执行的指南}。命令格式以 2026 年 12 月 ORFS 官方文档和仓库 master 分支为准（见章末延伸阅读）。开源项目变化很快，如果你看到的官方文档和本书不一样，\textbf{以官方文档为准}。
+\end{pitfall}
+
+\section{OpenROAD 和 ORFS 是什么}
+
+\subsection{一段简短的历史}
+
+OpenROAD 项目于 2018 年 6 月在美国 DARPA 的 IDEA 计划下启动，由加州大学圣地亚哥分校（UCSD）的 Andrew Kahng 教授团队牵头。它的目标写得非常直白：\textbf{“24 小时、无需人工介入（no human in the loop）”}，从 RTL 自动生成可制造的版图。
+
+这个目标说明了 OpenROAD 的性格：它从一开始就是为\textbf{全自动}设计的。商业工具往往要工程师在每一步盯着、调参数；OpenROAD 则希望一条命令跑到底。所以后面你会看到，ORFS 里一个 \code{make} 就能从综合跑到 GDS。
+
+\subsection{四个主角}
+
+一个完整的开源后端环境里有四个主角，见图~\ref{s8-01:fig-layers}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners=2pt,minimum height=0.9cm,align=center,font=\small},
+  lab/.style={font=\small\bfseries,align=right,anchor=east}]
+  \def\labx{-0.4}
+  % ORFS layer
+  \node[box,fill=orange!15,text width=11cm,minimum height=1.1cm] (orfs) at (5.7,3.2)
+    {\textbf{OpenROAD-flow-scripts（ORFS）}\\ \footnotesize Makefile + 各步 Tcl 脚本 + 平台文件 + 示例设计};
+  % tools layer
+  \node[box,fill=blue!10,text width=2.9cm] (yosys) at (1.6,1.6) {Yosys\\ \footnotesize 逻辑综合};
+  \node[box,fill=green!12,text width=3.6cm] (or) at (5.7,1.6) {OpenROAD\\ \footnotesize 布局规划 $\to$ 布线、STA};
+  \node[box,fill=purple!10,text width=2.9cm] (kl) at (9.8,1.6) {KLayout\\ \footnotesize 合并/查看 GDS\\ DRC/LVS};
+  % PDK layer
+  \node[box,fill=gray!15,text width=11cm] (pdk) at (5.7,0) {工艺平台（platform）：标准单元库 .lib / .lef、工艺 LEF、布线层、GDS 等};
+  \node[lab] at (\labx,3.2) {菜谱};
+  \node[lab] at (\labx,1.6) {灶具};
+  \node[lab] at (\labx,0) {食材};
+  \draw[-{Stealth},thick] (orfs.south -| yosys) -- (yosys.north);
+  \draw[-{Stealth},thick] (orfs.south -| or) -- (or.north);
+  \draw[-{Stealth},thick] (orfs.south -| kl) -- (kl.north);
+  \draw[-{Stealth}] (yosys.south) -- (yosys.south |- pdk.north);
+  \draw[-{Stealth}] (or.south) -- (or.south |- pdk.north);
+  \draw[-{Stealth}] (kl.south) -- (kl.south |- pdk.north);
+\end{tikzpicture}
+\caption{开源后端环境的分层：ORFS 调度工具，工具读取工艺平台文件}
+\label{s8-01:fig-layers}
+\end{figure}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[Yosys] 开源的逻辑综合工具。它读入 Verilog/SystemVerilog，做《逻辑综合原理》一章讲的那些事：翻译、优化、映射到标准单元，输出门级网表。ORFS 默认用 Yosys 做综合（其中的工艺映射交给内嵌的 ABC）。另外，OpenROAD 新近内置了一个实验性的综合工具 \code{syn}，ORFS 用变量 \code{SYNTH\_USE\_SYN=1} 切换过去，后面讲 asap7 的 gcd 配置时会碰到它。
+  \item[OpenROAD] 一个可执行程序，里面装了布局规划、布局、时钟树、布线、时序分析等几乎全部物理实现步骤。它的时序分析引擎就是开源的 \textbf{OpenSTA}。
+  \item[KLayout] 开源的版图查看与编辑工具。ORFS 用它把各单元的 GDS 合并成最终的 \code{6\_final.gds}，也可以用它跑 DRC/LVS 规则，读者可以用它打开 GDS 看版图。
+  \item[ORFS] 把上面三个工具串起来的“胶水”：一个 Makefile，加上每一步调用的 Tcl 脚本、各个工艺平台的配置、一批示例设计。
+\end{description}
+
+\subsection{OpenROAD 内部：一个数据库，很多模块}
+
+OpenROAD 和“很多个独立小工具”最大的不同是：它的所有模块\textbf{共享同一个内存中的数据库 OpenDB}。布局模块把单元摆好，时钟树模块直接在同一个数据库上插缓冲器，不需要来回写文件、读文件。见图~\ref{s8-01:fig-modules}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  mod/.style={draw,rounded corners=2pt,fill=green!8,minimum width=2.3cm,minimum height=0.75cm,align=center,font=\footnotesize}]
+  \node[draw,circle,fill=yellow!25,minimum size=2.4cm,align=center,font=\small] (db) at (0,0) {OpenDB\\ \footnotesize（共享数据库）};
+  \foreach \ang/\name/\desc in {
+     90/ifp/布局规划初始化,
+     57.3/ppl/引脚摆放,
+     24.6/pdn/电源网络,
+     -8.2/tap/阱接触单元,
+     -40.9/mpl/宏单元摆放,
+     -73.6/gpl/全局布局,
+     -106.4/dpl/详细布局,
+     -139.1/rsz/尺寸调整与缓冲,
+     -171.8/cts/时钟树综合,
+     155.4/grt/全局布线,
+     122.7/drt/详细布线} {
+    \node[mod] (m\name) at (\ang:4.9cm and 3.3cm) {\textbf{\name}\\ \desc};
+    \draw[{Stealth}-{Stealth},gray] (db) -- (m\name);
+  }
+  \node[draw,rounded corners=2pt,fill=blue!8,align=center,font=\footnotesize,minimum width=2.3cm] at (7.6,-2.6) {\textbf{sta}（OpenSTA）\\ 时序分析};
+  \node[draw,rounded corners=2pt,fill=blue!8,align=center,font=\footnotesize,minimum width=2.3cm] at (7.6,-1.4) {\textbf{rcx} 寄生提取\\ \textbf{psm} IR drop};
+  \node[draw,rounded corners=2pt,fill=blue!8,align=center,font=\footnotesize,minimum width=2.3cm] at (7.6,-0.2) {\textbf{ant} 天线检查\\ \textbf{fin} 金属填充};
+  \node[font=\footnotesize,align=center] at (7.6,0.9) {其他常用模块};
+\end{tikzpicture}
+\caption{OpenROAD 的主要模块都读写同一个 OpenDB 数据库（模块缩写取自官方文档目录）}
+\label{s8-01:fig-modules}
+\end{figure}
+
+这些模块缩写在日志里会反复出现，比如日志行开头的 \code{[INFO GPL-0001]} 就表示这条信息来自全局布局模块 gpl。记住这张图，读日志会轻松很多。
+
+\subsection{和商业工具怎么对应}
+
+新人常问：“我以后工作用的是商业工具，学开源的有用吗？”答案是：\textbf{概念完全一样}，只是命令名和成熟度不同。表~\ref{s8-01:tab-map} 给出大致的角色对应（只是“做同一类事”，不代表能力相当）。
+
+\begin{table}[htbp]
+\centering
+\caption{开源工具和商业工具的角色对应}
+\label{s8-01:tab-map}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+后端步骤 & 开源（ORFS 里用的） & 商业工具里做同类事的 \\
+\midrule
+逻辑综合 & Yosys（+ ABC） & Synopsys Design Compiler、Cadence Genus \\
+布局布线 & OpenROAD & Cadence Innovus、Synopsys IC Compiler II / Fusion Compiler \\
+静态时序分析 & OpenSTA（集成在 OpenROAD 内） & Synopsys PrimeTime、Cadence Tempus \\
+寄生提取 & OpenRCX（rcx 模块） & Synopsys StarRC、Cadence Quantus \\
+版图查看/DRC/LVS & KLayout & Siemens Calibre、Synopsys IC Validator \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{keypoint}
+OpenROAD 是“工具”，ORFS 是“流程”。你可以单独打开 \code{openroad} 敲 Tcl 命令一步步做，也可以让 ORFS 的 Makefile 自动帮你按顺序调用。入门阶段\textbf{先用 ORFS 跑通}，再去读它调用的脚本，是最省力的学习路线。
+\end{keypoint}
+
+\section{装之前先想清楚：选哪条路}
+
+ORFS 官方文档目前给出几种安装方式：Docker、预编译包（pre-built binaries）、本地源码构建，以及基于 Bazel 的 bazel-orfs、在 Windows 的 WSL 里安装。对新人来说，前三种最常用。图~\ref{s8-01:fig-choose} 是一个简单的选择流程。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  q/.style={draw,diamond,aspect=2.4,fill=yellow!15,align=center,font=\footnotesize,inner sep=1pt},
+  a/.style={draw,rounded corners=3pt,fill=green!10,align=center,font=\footnotesize,minimum width=3.0cm,minimum height=0.9cm},
+  >={Stealth}]
+  \node[q] (q1) at (0,0) {机器能装 Docker 吗？};
+  \node[q] (q2) at (0,-2.4) {系统是 Ubuntu\\24.04 / 26.04 吗？};
+  \node[q] (q3) at (0,-4.8) {想读/改 OpenROAD\\源码吗？};
+  \node[a] (d) at (5.6,0) {方式一：Docker\\ \scriptsize 最省事，新人首选};
+  \node[a] (p) at (5.6,-4.8) {方式二：预编译包\\ \scriptsize 装得快，原生运行};
+  \node[a] (s) at (-5.2,-4.8) {方式三：源码构建\\ \scriptsize 最灵活，编译慢};
+  \node[a,fill=gray!12] (w) at (-5.2,-2.4) {换一台 Ubuntu 机器\\或用 WSL/虚拟机};
+  \draw[->] (q1) -- node[above,font=\footnotesize]{能} (d);
+  \draw[->] (q1) -- node[right,font=\footnotesize]{不能} (q2);
+  \draw[->] (q2) -- node[above,font=\footnotesize]{不是} (w);
+  \draw[->] (q2) -- node[right,font=\footnotesize]{是} (q3);
+  \draw[->] (q3) -- node[above,font=\footnotesize]{否} (p);
+  \draw[->] (q3) -- node[above,font=\footnotesize]{是} (s);
+\end{tikzpicture}
+\caption{三种安装方式的选择流程（只是建议，三种方式跑出来的流程是一样的）}
+\label{s8-01:fig-choose}
+\end{figure}
+
+\subsection{机器要多大}
+
+官方没有给出一个统一的“最低配置”数字，因为需要的资源完全取决于设计大小。可以参考两个公开的数据点：
+
+\begin{itemize}
+  \item 官方教程里说，在 sky130hd 上跑 \code{ibex}（一个小型 RISC-V 核）在“8 核、16\,GB 内存”的机器上大约要 8 分钟。
+  \item 下一章用的 \code{gcd} 比 ibex 小得多，普通笔记本就能跑完。
+\end{itemize}
+
+源码构建时编译 OpenROAD 本身要吃不少内存和时间，内存小的机器可以用 \code{--threads N} 限制并行编译线程数（见后文）。
+
+\section{方式一：Docker（新人首选）}
+
+\subsection{Docker 是什么}
+
+打个比方：Docker 镜像像一个\textbf{装好全部厨具的集装箱厨房}。官方把 Ubuntu、Yosys、OpenROAD、KLayout、Python 包全部装进一个镜像，你只要把集装箱搬回家（拉镜像），把自己的设计目录“接进去”（挂载），就能开工，不用管里面装了什么依赖。
+
+图~\ref{s8-01:fig-docker} 展示了“挂载”是什么意思：宿主机上的一个目录，在容器里以另一个路径出现，两边看到的是\textbf{同一份文件}。所以容器里跑出来的结果，退出容器后在宿主机上照样在。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>={Stealth}]
+  \draw[thick,fill=gray!5,rounded corners] (0,0) rectangle (5.4,3.6);
+  \node[font=\small\bfseries] at (2.7,3.25) {宿主机（你的 Linux）};
+  \node[draw,fill=yellow!20,align=left,font=\footnotesize,text width=4.4cm] (h) at (2.7,1.7)
+    {\texttt{\textasciitilde/orfs-work/}\\ \quad\texttt{designs/}\\ \quad\texttt{logs/ results/ reports/}};
+  \draw[thick,fill=blue!5,rounded corners] (7,0) rectangle (12.6,3.6);
+  \node[font=\small\bfseries] at (9.8,3.25) {容器（openroad/orfs 镜像）};
+  \node[draw,fill=yellow!20,align=left,font=\footnotesize,text width=4.4cm] (c) at (9.8,1.7)
+    {\texttt{/work/}\\ \quad\texttt{designs/}\\ \quad\texttt{logs/ results/ reports/}};
+  \node[font=\footnotesize,align=center] at (9.8,0.45) {里面已装好 yosys、openroad、klayout};
+  \draw[<->,very thick,red!60!black] (h.east) -- node[above,font=\footnotesize]{挂载 \texttt{-v}} node[below,font=\footnotesize]{同一份文件} (c.west);
+\end{tikzpicture}
+\caption{Docker 挂载示意：\code{util/docker\_shell} 把当前目录挂到容器里的 \code{/work}}
+\label{s8-01:fig-docker}
+\end{figure}
+
+\subsection{第 1 步：装好 Docker}
+
+按 Docker 官方文档在你的系统上安装 Docker Engine（Linux）或 Docker Desktop（Windows/macOS）。Linux 上装好后，通常还要把自己加入 \code{docker} 组，否则每条命令都要 \code{sudo}：
+
+\begin{lstlisting}[language=bash]
+sudo usermod -aG docker $USER   # 加入 docker 组
+# 注销再登录（或重启）后生效，然后验证：
+docker run --rm ubuntu:26.04 nproc   # 打印容器能用的 CPU 数
+\end{lstlisting}
+
+最后这条命令来自 ORFS 官方文档，它顺便检查 Docker 能不能正常拉镜像、跑容器，并告诉你容器能用几个 CPU。用 Docker Desktop 时，要在它的设置里给虚拟机分配足够的内存。
+
+\subsection{第 2 步：拿到 ORFS 并运行}
+
+ORFS 的 Docker 用法有两种：直接用官方发布的镜像 \code{openroad/orfs}，或者从源码构建一个镜像。新人用前者就够了。
+
+\begin{lstlisting}[language=bash]
+git clone --recursive https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
+cd OpenROAD-flow-scripts
+
+# 写法 A：直接 docker run，把本地的 flow 目录挂进容器
+docker run --rm -it -u $(id -u ${USER}):$(id -g ${USER}) \
+    -v $(pwd)/flow:/OpenROAD-flow-scripts/flow openroad/orfs
+
+# 进入容器后：
+source ./env.sh
+yosys -help
+yosys -p "slang_version"   # 检查 SystemVerilog 前端插件
+openroad -help
+cd flow
+make                       # 默认设计：nangate45 上的 gcd
+\end{lstlisting}
+
+官方还提供了一个更方便的包装脚本 \code{util/docker\_shell}，它会自动挂载当前目录、映射用户身份，并把 GUI 需要的 X11 设置好：
+
+\begin{lstlisting}[language=bash]
+cd OpenROAD-flow-scripts/flow
+util/docker_shell make                 # 在容器里跑默认设计
+util/docker_shell make gui_final       # 打开最终版图的 GUI
+util/docker_shell bash                 # 进入容器的交互 shell
+\end{lstlisting}
+
+\code{docker\_shell} 默认用的镜像是 \code{openroad/orfs:latest}，可以用环境变量 \code{OR\_IMAGE} 换成别的标签。它把当前目录挂到容器的 \code{/work}，所以\textbf{要在包含你的设计文件的目录下执行}，容器看不到这个目录以外的文件。
+
+\subsection{第 3 步（可选）：从源码构建镜像}
+
+如果你想用最新的源码而不是发布的镜像，在仓库根目录执行：
+
+\begin{lstlisting}[language=bash]
+./build_openroad.sh              # 不加 --local 时，构建 Docker 镜像
+./build_openroad.sh --threads 4  # 内存不够时限制并行线程
+\end{lstlisting}
+
+官方文档列出 Docker 构建支持的基础系统是 \code{ubuntu26.04} 和 \code{ubuntu24.04}。
+
+\subsection{在 Docker 里开 GUI}
+
+GUI 要把图形窗口从容器“送”到宿主机的显示器上。Ubuntu 上官方给的命令是：
+
+\begin{lstlisting}[language=bash]
+docker run --rm -it \
+    -u $(id -u ${USER}):$(id -g ${USER}) \
+    -v $(pwd)/flow:/OpenROAD-flow-scripts/flow \
+    -e DISPLAY=${DISPLAY} \
+    -v /tmp/.X11-unix:/tmp/.X11-unix \
+    -v ${HOME}/.Xauthority:/.Xauthority \
+    --network host \
+    --security-opt seccomp=unconfined \
+    openroad/orfs
+\end{lstlisting}
+
+每个 \code{-v}、\code{-e} 都是在“接线”：把显示器编号、X11 套接字、授权文件交给容器。用 \path{util/docker_shell} 的话，这些它都替你做了。
+
+\section{方式二：预编译包}
+
+如果你的系统正好是官方支持的 Ubuntu 版本，又不想用 Docker，可以装预编译好的二进制包，这样 OpenROAD 原生运行，省掉容器那一层。官方文档的步骤是：
+
+\begin{enumerate}
+  \item \textbf{OpenROAD}：到官方文档指向的下载站（Precision Innovations 的 VaultLink，\url{https://vaultlink.precisioninno.com/}）下载与你 Ubuntu 版本匹配的 \code{.deb} 包（文档写明支持 26.04 和 24.04），然后安装：
+\begin{lstlisting}[language=bash]
+sudo apt install ./openroad_<版本>_amd64-ubuntu-26.04.deb
+\end{lstlisting}
+  \item \textbf{Yosys}：文档要求 Yosys 0.58 或更新，建议从 YosysHQ 的 \code{oss-cad-suite-build} 发布页下载。
+  \item \textbf{KLayout}：用 \code{pip install klayout} 安装它的 Python 模块（ORFS 用它写 GDS）。
+  \item \textbf{ORFS 本身}：克隆仓库，并告诉 Makefile 工具在哪：
+\begin{lstlisting}[language=bash]
+git clone https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts.git
+export OPENROAD_EXE=$(command -v openroad)
+export YOSYS_EXE=$(command -v yosys)
+openroad -help
+cd OpenROAD-flow-scripts/flow
+make
+make gui_final
+\end{lstlisting}
+\end{enumerate}
+
+\code{OPENROAD\_EXE} 和 \code{YOSYS\_EXE} 是 \code{flow/Makefile} 读取的变量，它们告诉 ORFS 用哪个可执行文件。这一点很有用：哪天你想换一个自己编译的 Yosys，只改这个变量即可。
+
+\section{方式三：源码构建}
+
+源码构建最灵活：你可以改 OpenROAD 源码、加调试信息、跟进最新提交。代价是编译时间长，依赖多。官方文档写明本地构建支持 \textbf{Ubuntu 26.04 和 Ubuntu 24.04}。
+
+\begin{lstlisting}[language=bash]
+git clone --recursive https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
+cd OpenROAD-flow-scripts
+sudo ./setup.sh                 # 安装依赖（需要 sudo）
+./build_openroad.sh --local     # 本地编译 Yosys 和 OpenROAD
+source ./env.sh                 # 把工具加进 PATH
+yosys -help
+yosys -p "slang_version"
+openroad -help
+cd flow
+make
+make gui_final
+\end{lstlisting}
+
+几个要点：
+
+\begin{itemize}
+  \item \code{--recursive} 不能漏。Yosys 和 OpenROAD 的源码是以 git 子模块（submodule）的形式放在 \code{tools/} 下面的，不加这个选项，\code{tools/} 是空的。
+  \item \code{setup.sh} 会把 ORFS 用的 Python 包（包括写 GDS 用的 \code{klayout} 模块）装进仓库里的虚拟环境 \code{.venv}，\code{env.sh} 会把它放到 \code{PATH} 最前面。\textbf{这些包要求 Python 3.12 或更新}。如果已有的 \code{.venv} 是旧版 Python 建的，官方建议把它挪开再重跑 \code{setup.sh}。
+  \item 每次构建都会在仓库根目录生成 \code{build\_openroad.log}。构建失败时先看它，向官方提 issue 时也要附上它。
+  \item \textbf{每开一个新终端都要重新 \code{source ./env.sh}}，否则找不到 \code{yosys} 和 \code{openroad}。
+\end{itemize}
+
+以后要更新 ORFS，官方 FAQ 的做法是：\code{git checkout master \&\& git pull}，然后本地安装执行 \code{./build\_openroad.sh --local --clean}，Docker 安装执行 \code{./build\_openroad.sh --clean}，预编译包方式 \code{git pull} 完就能直接用。
+
+\begin{table}[htbp]
+\centering
+\caption{三种安装方式对比}
+\label{s8-01:tab-install}
+\small
+\begin{tabularx}{\textwidth}{lXXX}
+\toprule
+ & Docker & 预编译包 & 源码构建 \\
+\midrule
+需要的系统 & 能跑 Docker 即可 & Ubuntu 24.04/26.04 & Ubuntu 24.04/26.04 \\
+需要 sudo & 装 Docker 时需要 & 装 \code{.deb} 时需要 & \code{setup.sh} 需要 \\
+上手时间 & 拉镜像即可 & 下载几个包 & 要编译，最慢 \\
+GUI & 要额外配置 X11 & 原生 & 原生 \\
+能改工具源码 & 不方便 & 不能 & 能 \\
+适合谁 & 第一次接触的新人 & 想要原生速度的使用者 & 想研究或改工具的人 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{ORFS 的目录结构}
+
+装好之后，先别急着跑，花五分钟认识一下目录。仓库顶层最重要的是两个目录：
+
+\begin{itemize}
+  \item \code{tools/}：Yosys 和 OpenROAD 的源码（git 子模块），以及 AutoTuner 等辅助工具。
+  \item \code{flow/}：Makefile、每一步的脚本、平台文件、示例设计。\textbf{日常工作几乎都在这里}。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  every node/.style={font=\footnotesize,anchor=west},
+  d/.style={font=\footnotesize\ttfamily,anchor=west},
+  c/.style={font=\footnotesize,anchor=west,text=gray!50!black}]
+  \def\dy{0.5}
+  \node[d] at (0,0) {OpenROAD-flow-scripts/};
+  \node[d] at (0.5,-1*\dy) {build\_openroad.sh  setup.sh  env.sh};
+  \node[c] at (7.2,-1*\dy) {安装、构建、设环境变量};
+  \node[d] at (0.5,-2*\dy) {tools/};
+  \node[c] at (7.2,-2*\dy) {Yosys、OpenROAD 源码（子模块）};
+  \node[d] at (0.5,-3*\dy) {flow/};
+  \node[c] at (7.2,-3*\dy) {流程所在地，下面逐个看};
+  \node[d] at (1.0,-4*\dy) {Makefile};
+  \node[c] at (7.2,-4*\dy) {总入口：make 的所有目标};
+  \node[d] at (1.0,-5*\dy) {scripts/};
+  \node[c] at (7.2,-5*\dy) {每一步的 Tcl 脚本，variables.yaml};
+  \node[d] at (1.0,-6*\dy) {platforms/};
+  \node[c] at (7.2,-6*\dy) {工艺平台：asap7、sky130hd、nangate45 …};
+  \node[d] at (1.0,-7*\dy) {designs/};
+  \node[c] at (7.2,-7*\dy) {示例设计：<平台>/<设计>/config.mk};
+  \node[d] at (1.5,-8*\dy) {src/};
+  \node[c] at (7.2,-8*\dy) {设计的 RTL 源码，如 src/gcd/gcd.v};
+  \node[d] at (1.0,-9*\dy) {util/};
+  \node[c] at (7.2,-9*\dy) {辅助脚本，如 docker\_shell};
+  \node[d,text=blue!60!black] at (1.0,-10*\dy) {logs/  results/  reports/  objects/};
+  \node[c,text=blue!60!black] at (7.2,-10*\dy) {运行后才生成（下一张图）};
+  \draw[gray] (0.25,-0.25) -- (0.25,-3*\dy);
+  \foreach \y in {1,2,3} \draw[gray] (0.25,-\y*\dy) -- (0.5,-\y*\dy);
+  \draw[gray] (0.75,-3.25*\dy) -- (0.75,-10*\dy);
+  \foreach \y in {4,5,6,7,9,10} \draw[gray] (0.75,-\y*\dy) -- (1.0,-\y*\dy);
+  \draw[gray] (1.25,-7.25*\dy) -- (1.25,-8*\dy) -- (1.5,-8*\dy);
+\end{tikzpicture}
+\caption{ORFS 仓库的主要目录（只列出新人最常用的部分）}
+\label{s8-01:fig-tree}
+\end{figure}
+
+\subsection{运行后生成的四个目录}
+
+跑完一个设计，\code{flow/} 下会多出四个目录。它们的结构完全一样：\code{<目录>/<平台>/<设计>/<变体>/}。其中“变体”由变量 \code{FLOW\_VARIANT} 决定，默认是 \code{base}。比如在 asap7 上跑 gcd，日志就在 \code{logs/asap7/gcd/base/} 下。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  dir/.style={draw,rounded corners=2pt,minimum width=2.6cm,minimum height=0.8cm,font=\small\ttfamily},
+  note/.style={font=\footnotesize,align=left,text width=3.0cm},>={Stealth}]
+  \node[dir,fill=yellow!20] (l) at (0,0) {logs/};
+  \node[dir,fill=green!15] (r) at (3.4,0) {results/};
+  \node[dir,fill=orange!15] (p) at (6.8,0) {reports/};
+  \node[dir,fill=gray!15] (o) at (10.2,0) {objects/};
+  \node[note,below=0.25cm of l] {每步的运行日志\\ \ttfamily 2\_1\_floorplan.log};
+  \node[note,below=0.25cm of r] {每步的产物\\ \ttfamily 3\_place.odb\\ 6\_final.gds};
+  \node[note,below=0.25cm of p] {给人看的报告\\ \ttfamily synth\_stat.txt\\ 4\_cts\_final.rpt};
+  \node[note,below=0.25cm of o] {中间文件\\ 处理后的库、\\ KLayout 技术文件};
+  \node[font=\small] (path) at (5.1,1.6) {每个目录下都是 \texttt{<平台>/<设计>/<变体>/}，例如 \texttt{asap7/gcd/base/}};
+  \foreach \n in {l,r,p,o} \draw[->,gray] (path.south) -- (\n.north);
+\end{tikzpicture}
+\caption{运行后生成的四个目录及其用途}
+\label{s8-01:fig-outdirs}
+\end{figure}
+
+\begin{keypoint}
+看问题的顺序一般是：先看 \code{reports/}（报告，结论性的），有疑问再看 \code{logs/}（日志，过程性的），要打开版图或给下一步用就找 \code{results/}。\code{objects/} 一般不用管。
+\end{keypoint}
+
+\section{支持的工艺平台}
+
+\code{flow/platforms/} 下的每个子目录就是一个“平台”，也就是一套 PDK 加上 ORFS 为它写的配置。截至 2026 年 12 月，master 分支里有这些平台目录：\code{asap7}、\code{gf180}、\code{ihp-sg13g2}、\code{nangate45}、\code{sky130hd}、\code{sky130hs}，以及辅助用的 \code{sky130io}、\code{sky130ram}、\code{common} 等。Makefile 里还列着 \code{gf12}、\code{intel16}、\code{intel22} 等设计配置，但这些平台的文件受保密协议约束，不在公开仓库里。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, width=11cm, height=6cm,
+  xmode=log, log basis x=10,
+  xlabel={工艺节点（nm，对数坐标）},
+  symbolic y coords={asap7,nangate45,ihp-sg13g2,sky130hd,gf180},
+  ytick=data, y tick label style={font=\small\ttfamily},
+  xmin=3, xmax=600,
+  point meta=rawx, nodes near coords, nodes near coords align={horizontal},
+  every node near coord/.append style={font=\footnotesize},
+  bar width=0.45cm, enlarge y limits=0.15,
+  xtick={5,10,50,100,500}, xticklabels={5,10,50,100,500},
+]
+\addplot[fill=blue!35] coordinates {(7,asap7) (45,nangate45) (130,ihp-sg13g2) (130,sky130hd) (180,gf180)};
+\end{axis}
+\end{tikzpicture}
+\caption{ORFS 主要公开平台的工艺节点。asap7 和 nangate45 是教学研究用的“预测/开放单元库”，不能流片；sky130、gf180、ihp-sg13g2 是真实可流片工艺的开源 PDK}
+\label{s8-01:fig-platforms}
+\end{figure}
+
+\begin{table}[htbp]
+\centering
+\caption{常用平台一览（节点信息取自各 PDK 公开资料）}
+\label{s8-01:tab-platforms}
+\small
+\begin{tabularx}{\textwidth}{lllX}
+\toprule
+平台 & 节点 & 能否流片 & 说明 \\
+\midrule
+\code{asap7} & 7\,nm FinFET & 否 & 亚利桑那州立大学与 ARM 合作的预测性 PDK，2016 年发表，只供学术研究。时间单位是 ps \\
+\code{nangate45} & 45\,nm & 否 & 基于 FreePDK45 的开放单元库，ORFS 的默认平台 \\
+\code{sky130hd/hs} & 130\,nm & 是 & SkyWater 开源 PDK；hd 是高密度库，hs 是高速库 \\
+\code{gf180} & 180\,nm & 是 & GlobalFoundries 开源 PDK \\
+\code{ihp-sg13g2} & 130\,nm & 是 & IHP 开源 SiGe BiCMOS PDK \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{backend}
+本书后续实验推荐用 \textbf{asap7}：它最接近先进工艺（FinFET、多层金属），跑得也快；curryGPU 项目自己的综合流程也支持 ASAP7（见《案例：curryGPU 项目的后端流程》一章）。但要记住它\textbf{不能流片}，结果只用于学习和比较。如果你想做一颗真的芯片，就用 sky130、gf180 或 ihp-sg13g2。
+\end{backend}
+
+\begin{pitfall}
+不同平台的时间单位不一样！asap7 的单元库以 \textbf{ps} 为单位，所以它的 gcd 约束里写的是 \code{set clk\_period 310}，意思是 310\,ps；而 sky130hd 的 gcd 约束写的是 \code{set clk\_period 1.1}，意思是 1.1\,ns。把一个平台的 SDC 照搬到另一个平台，周期可能差 1000 倍。
+\end{pitfall}
+
+\section{逐行读懂 config.mk}
+
+ORFS 里每个设计由一个 \code{config.mk} 描述。它是 Makefile 语法：\code{export 变量 = 值}。\code{make} 时用 \code{DESIGN\_CONFIG=} 指定它。下面是 2026 年 12 月 master 分支上 \path{flow/designs/asap7/gcd/config.mk} 的完整内容：
+
+\begin{lstlisting}
+export PLATFORM               = asap7
+
+export DESIGN_NAME            = gcd
+
+export VERILOG_FILES          = $(sort $(wildcard $(DESIGN_HOME)/src/$(DESIGN_NAME)/*.v))
+export SDC_FILE               = $(DESIGN_HOME)/$(PLATFORM)/$(DESIGN_NAME)/constraint.sdc
+
+export CORE_UTILIZATION         = 65
+export CORE_ASPECT_RATIO        = 1
+export CORE_MARGIN              = 0.5
+# The goal of this design is to have a smoketest that builds quickly,
+# that said, this design will go through grt with a 0.99 placement density.
+export PLACE_DENSITY          = 0.35
+export GPL_PLACE_IOS          = 1
+
+# a smoketest for this option, there are a
+# few last gasp iterations
+export SKIP_LAST_GASP ?= 1
+
+export SYNTH_USE_SYN = 1
+export SETUP_REPAIR_PHASES = PARALLEL_EVAL
+export REBUFFER_SIZE_DRIVER = 1
+\end{lstlisting}
+
+我们一行一行看。变量含义取自 ORFS 的变量说明文件 \code{flow/scripts/variables.yaml}。
+
+\subsection{第一组：设计是谁、用什么工艺}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{PLATFORM = asap7}] 用哪个平台，也就是 \code{flow/platforms/} 下的哪个子目录。ORFS 会去读那个平台自己的 \code{config.mk}，拿到单元库、工艺 LEF、布线层范围等。
+  \item[\code{DESIGN\_NAME = gcd}] 顶层模块名，必须和 Verilog 里的 \code{module gcd} 一致。它也决定了输出目录名（除非另设 \code{DESIGN\_NICKNAME}）。
+  \item[\code{VERILOG\_FILES = ...}] RTL 源文件列表。这里用 Makefile 函数 \code{wildcard} 找出 \code{src/gcd/} 下所有 \code{.v} 文件，再 \code{sort} 排个序。\code{DESIGN\_HOME} 默认指向 \code{flow/designs}。
+  \item[\code{SDC\_FILE = ...}] 时序约束文件，也就是《SDC 时序约束》一章讲的那种文件。
+\end{description}
+
+asap7 的 gcd 约束文件内容如下（同样取自 master 分支）：
+
+\begin{lstlisting}[language=SDC]
+current_design gcd
+
+set clk_name core_clock
+set clk_port_name clk
+set clk_period 310
+set clk_io_pct 0.2
+
+set clk_port [get_ports $clk_port_name]
+
+create_clock -name $clk_name -period $clk_period $clk_port
+set clk_io_name vclk_$clk_name
+create_clock -name $clk_io_name -period $clk_period
+set_clock_latency 36.225 [get_clocks $clk_name]
+set_clock_latency 36.225 [get_clocks $clk_io_name]
+
+set non_clock_inputs [all_inputs -no_clocks]
+
+set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_clock_inputs
+set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_outputs]
+\end{lstlisting}
+
+用前面学过的知识翻译一下：时钟周期 310\,ps（约 3.2\,GHz）；另建一个同周期的\textbf{虚拟时钟} \code{vclk\_core\_clock} 给输入输出用；两个时钟都设了 36.225\,ps 的时钟延迟（latency）；输入、输出延迟各占周期的 20\%，即 $310 \times 0.2 = 62$\,ps。也就是说，从输入端口进来的信号，只剩 $310 - 62 = 248$\,ps 留给芯片内部的逻辑（还没算建立时间和不确定度）。
+
+\subsection{第二组：芯片多大——布局规划}
+
+这一组对应《布局规划 Floorplan》一章。图~\ref{s8-01:fig-core} 画出了它们的几何意义。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>={Stealth}]
+  % die
+  \draw[thick,fill=gray!10] (0,0) rectangle (6,6);
+  \node[anchor=north west,font=\footnotesize] at (0,6) {die（整个芯片）};
+  % core
+  \draw[thick,fill=white] (0.8,0.8) rectangle (5.2,5.2);
+  \node[anchor=north west,font=\footnotesize] at (0.8,5.2) {core（放单元的区域）};
+  % rows
+  \foreach \y in {1.1,1.5,...,4.8} \draw[gray!40] (0.8,\y) -- (5.2,\y);
+  % cells
+  \foreach \x/\y/\w in {1.0/1.1/0.5,1.7/1.1/0.3,2.3/1.1/0.6,3.4/1.1/0.4,4.2/1.1/0.5,
+                        1.2/1.5/0.4,2.0/1.5/0.7,3.1/1.5/0.3,3.8/1.5/0.6,
+                        0.9/1.9/0.6,1.9/1.9/0.4,2.6/1.9/0.5,3.5/1.9/0.4,4.4/1.9/0.5,
+                        1.1/2.3/0.5,1.9/2.3/0.6,3.0/2.3/0.5,4.0/2.3/0.6,
+                        1.4/2.7/0.4,2.2/2.7/0.5,3.2/2.7/0.7,4.3/2.7/0.4,
+                        0.9/3.1/0.5,1.8/3.1/0.4,2.5/3.1/0.6,3.6/3.1/0.5,
+                        1.3/3.5/0.6,2.4/3.5/0.4,3.1/3.5/0.5,4.1/3.5/0.5,
+                        1.0/3.9/0.4,1.7/3.9/0.5,2.7/3.9/0.6,3.8/3.9/0.4,
+                        1.5/4.3/0.5,2.3/4.3/0.4,3.3/4.3/0.6,4.4/4.3/0.5}
+     \fill[blue!35] (\x,\y+0.03) rectangle (\x+\w,\y+0.37);
+  % margin arrow
+  \draw[<->,red!70!black] (0,3) -- (0.8,3);
+  \draw[red!70!black] (0.4,3) -- (-0.6,3.8);
+  \node[font=\scriptsize,red!70!black,align=right,anchor=east] at (-0.6,3.8) {\code{CORE\_MARGIN}};
+  % W, H
+  \draw[<->] (0.8,-0.35) -- node[below,font=\footnotesize]{core 宽 $W$} (5.2,-0.35);
+  \draw[<->] (6.35,0.8) -- node[right,font=\footnotesize]{core 高 $H$} (6.35,5.2);
+  % legend
+  \node[align=left,font=\footnotesize,anchor=west,text width=4.5cm] at (7.2,3.2)
+   {\code{CORE\_UTILIZATION} $= \dfrac{\text{蓝色单元总面积}}{W \times H} \times 100$\\[6pt]
+    \code{CORE\_ASPECT\_RATIO} $= H/W$\\[6pt]
+    蓝色单元越挤，利用率越高；\\ 灰色细线是标准单元行（row）};
+\end{tikzpicture}
+\caption{\code{CORE\_UTILIZATION}、\code{CORE\_ASPECT\_RATIO}、\code{CORE\_MARGIN} 的几何意义}
+\label{s8-01:fig-core}
+\end{figure}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{CORE\_UTILIZATION = 65}] 核心利用率，单位是百分比（0--100）。ORFS 用“综合后单元总面积 $\div$ 利用率”算出 core 该多大。65 表示单元占 core 面积的 65\%。
+  \item[\code{CORE\_ASPECT\_RATIO = 1}] core 的高宽比（高 $\div$ 宽），1 就是正方形。只在设了 \code{CORE\_UTILIZATION} 时才用。
+  \item[\code{CORE\_MARGIN = 0.5}] core 边界到 die 边界的距离，单位 \textmu m。可以给一个值（四边相同），也可以按“下、上、左、右”给四个值。
+\end{description}
+
+\textbf{算例}：假设综合后 gcd 的单元总面积是 $A_\text{cell} = 52\,\mu\text{m}^2$（示意数字），利用率 65\%，高宽比 1，边距 0.5\,\textmu m。那么：
+\[
+A_\text{core} = \frac{52}{0.65} = 80\,\mu\text{m}^2,\qquad
+W = H = \sqrt{80} \approx 8.94\,\mu\text{m}
+\]
+\[
+\text{die 边长} = 8.94 + 2 \times 0.5 = 9.94\,\mu\text{m}
+\]
+实际工具还会把 core 尺寸对齐到单元行高和布线网格，所以最终数字会略有出入。
+
+\subsection{第三组：单元摆多密——布局}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{PLACE\_DENSITY = 0.35}] 全局布局的目标密度，0 到 1 之间：1.0 表示挤得很紧，0.0 表示摊得很开。官方说明里提醒：太低时布局器可能放不下所有单元（日志里会给出建议的最小值）；太高则可能运行时间过长，甚至导致之后的 CTS、全局布线中时序修复失败。
+  \item[\code{GPL\_PLACE\_IOS = 1}] 让全局布局把 IO 引脚和单元一起摆（对应 gpl 的 \code{-place\_ios} 选项），不预先固定引脚位置。
+\end{description}
+
+注意 \code{CORE\_UTILIZATION} 和 \code{PLACE\_DENSITY} 的区别（图~\ref{s8-01:fig-density}）：前者决定“房子盖多大”，后者决定“家具在房子里扎堆还是摊开”。gcd 的利用率是 65\%，但布局密度只有 0.35，意思是：房子按 65\% 的满度来盖，但布局时让单元尽量摊开、局部密度不超过 35\% 左右的目标（摊不开的地方会更高）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \x/\title/\pts in {
+    0/{PLACE\_DENSITY 低（0.35）：摊开，线长些，布线空间大}/{0.4/0.4,1.6/0.5,2.8/0.4,0.9/1.3,2.2/1.4,0.4/2.3,1.6/2.2,2.9/2.3,1.0/3.1,2.3/3.1},
+    7.5/{PLACE\_DENSITY 高（0.9）：扎堆，线短，易拥塞}/{1.0/1.2,1.4/1.2,1.8/1.2,2.2/1.2,1.0/1.6,1.4/1.6,1.8/1.6,2.2/1.6,1.2/2.0,1.6/2.0}} {
+    \begin{scope}[xshift=\x cm]
+      \draw[thick] (0,0) rectangle (3.6,3.6);
+      \foreach \px/\py in \pts \fill[blue!45] (\px,\py) rectangle +(0.35,0.3);
+      \node[font=\footnotesize,align=center,text width=5.4cm] at (1.8,-0.6) {\title};
+    \end{scope}
+  }
+\end{tikzpicture}
+\caption{同样大小的 core，布局密度不同时单元的分布（示意）}
+\label{s8-01:fig-density}
+\end{figure}
+
+\subsection{第四组：优化选项}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{SKIP\_LAST\_GASP ?= 1}] 跳过“最后一搏”（last gasp）时序优化。默认是做的；gcd 是冒烟测试（smoketest），为了跑得快就跳过。注意这里用的是 \code{?=}：只有在你没在命令行或环境变量里设它时，才取 1。
+  \item[\code{SYNTH\_USE\_SYN = 1}] 综合改用 OpenROAD 内置的 \code{syn} 工具，而不是默认的 Yosys 流程。这是 asap7 gcd 配置特有的；sky130hd 和 nangate45 的 gcd 都没设，仍用 Yosys。
+  \item[\code{SETUP\_REPAIR\_PHASES = PARALLEL\_EVAL}] 传给 \code{repair\_timing} 的 \code{-phases} 选项，选用实验性的“并行评估”方式修 setup 违例。
+  \item[\code{REBUFFER\_SIZE\_DRIVER = 1}] 在时序驱动的全局布局中，重新插缓冲器时连驱动单元的尺寸一起调整。
+\end{description}
+
+\begin{keypoint}
+没写在 \code{config.mk} 里的变量去哪找？ORFS 的取值顺序大致是：\textbf{命令行 $>$ 设计的 config.mk $>$ 平台的 config.mk $>$ 默认值}。默认值和说明都在 \code{flow/scripts/variables.yaml} 里，官方文档的“Flow Variables”页面也是从它生成的。见图~\ref{s8-01:fig-vars}。
+\end{keypoint}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  lay/.style={draw,rounded corners=2pt,minimum width=8.6cm,minimum height=0.8cm,font=\small,align=center},>={Stealth}]
+  \node[lay,fill=red!12] (a) at (0,3.0) {命令行：\code{make CORE\_UTILIZATION=40 ...}};
+  \node[lay,fill=orange!12] (b) at (0,2.0) {设计配置：\code{designs/asap7/gcd/config.mk}};
+  \node[lay,fill=yellow!15] (c) at (0,1.0) {平台配置：\code{platforms/asap7/config.mk}};
+  \node[lay,fill=gray!12] (d) at (0,0.0) {默认值：\code{scripts/variables.yaml}};
+  \draw[->,very thick] (5.0,3.0) -- node[right,font=\footnotesize,align=left]{优先级\\从高到低} (5.0,0.0);
+\end{tikzpicture}
+\caption{变量取值的优先级（大致顺序；用 \code{?=} 定义的变量才能被上层覆盖，用 \code{=} 定义的要在命令行覆盖）}
+\label{s8-01:fig-vars}
+\end{figure}
+
+\subsection{对照：其他平台的 gcd}
+
+同一个 gcd，不同平台的配置不一样。比如 sky130hd 的 gcd 设 \code{CORE\_UTILIZATION = 38}，时钟周期 1.1\,ns；nangate45 的 gcd 设 \code{CORE\_UTILIZATION ?= 55}，并且 \code{ABC\_AREA = 1}（让 ABC 以面积为优先目标）。这说明：\textbf{这些数字不是物理定律，而是官方为每个平台调出来的、能稳定跑通的经验值}。你换一个设计，就得自己重新摸索。
+
+\section{验证安装：跑一次默认设计}
+
+装好后，最简单的验证就是在 \code{flow/} 下直接敲 \code{make}。Makefile 里写着默认设计：
+
+\begin{lstlisting}
+DESIGN_CONFIG ?= ./designs/nangate45/gcd/config.mk
+\end{lstlisting}
+
+所以不带参数的 \code{make} 会在 nangate45 上跑 gcd。跑完最后一步，\path{results/nangate45/gcd/base/} 下出现 \code{6\_final.gds}，就说明整条流程通了。要跑 asap7 的 gcd，则写：
+
+\begin{lstlisting}[language=bash]
+make DESIGN_CONFIG=./designs/asap7/gcd/config.mk
+\end{lstlisting}
+
+下一章会一步一步拆开这条命令到底做了什么。
+
+\section{常见安装问题}
+
+\begin{table}[htbp]
+\centering
+\caption{常见安装问题速查（原因和办法来自官方文档、FAQ 与 Makefile 中的报错信息；Docker 组权限是 Docker 的通用做法）}
+\label{s8-01:tab-faq}
+\small
+\begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{3.6cm}X>{\raggedright\arraybackslash}p{4.4cm}}
+\toprule
+现象 & 可能原因 & 办法 \\
+\midrule
+\code{tools/} 下是空目录，构建报找不到源码 & 克隆时漏了 \code{--recursive} & \code{git submodule update --init --recursive} \\
+\code{yosys: command not found} & 新终端没 \code{source ./env.sh}，或预编译方式没设 \code{YOSYS\_EXE} & 重新 \code{source ./env.sh}；检查 \code{OPENROAD\_EXE}/\code{YOSYS\_EXE} \\
+\code{setup.sh} 后 Python 包报错 & \code{.venv} 是旧版 Python（低于 3.12）建的 & 挪走 \code{.venv}，确认 \code{python3} $\ge$ 3.12 后重跑 \code{sudo ./setup.sh} \\
+Docker 报 permission denied & 当前用户不在 \code{docker} 组 & \code{sudo usermod -aG docker \$USER} 后重新登录 \\
+编译到一半被杀 & 内存不足，并行线程太多 & \code{./build\_openroad.sh --threads N}；Docker Desktop 调大内存 \\
+Docker 里 GUI 打不开 & 没把 X11 显示转给容器 & 用 \code{util/docker\_shell}，或按官方 GUI 命令加 \code{DISPLAY} 等参数 \\
+\code{DESIGN\_CONFIG file not found} & \code{DESIGN\_CONFIG} 路径写错（它相对 \code{flow/} 目录） & 在 \code{flow/} 下执行，路径以 \code{./designs/} 开头 \\
+上次中断后再跑报奇怪错误 & 工具被杀时文件写了一半 & \code{make clean\_all DESIGN\_CONFIG=...} 后重跑 \\
+容器里找不到自己的设计 & \code{docker\_shell} 只挂载当前目录 & 在包含设计文件的目录下执行 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+还有一个好习惯：遇到问题先看 \code{build\_openroad.log}（构建问题）或 \code{logs/} 下对应步骤的日志（运行问题），把\textbf{第一条} \code{ERROR} 找出来。后面的错误往往只是第一条错误的连锁反应。
+
+\section{真实案例}
+
+\begin{casestudy}[：Basilisk——用 Yosys + OpenROAD 做出的 Linux 级 SoC]
+苏黎世联邦理工学院（ETH Zürich）的 PULP 团队做了一颗叫 \textbf{Basilisk} 的芯片：一个能启动 Linux 的 64 位 RISC-V（RV64GC）SoC，在 IHP 的开源 130\,nm 工艺上流片，从 RTL 到版图\textbf{全部用开源 EDA 工具}（Yosys + OpenROAD）完成。
+
+他们在 IWLS 2024 的论文《Insights from Basilisk》里报告：通过改进综合脚本、工具间接口和物理设计流程，Basilisk 在典型条件下达到 77\,MHz（51 级逻辑），比基线开源流程快 2.3 倍，逻辑面积减小 1.6 倍，工具运行时间缩短 2.5 倍，峰值内存降低 2.9 倍。后续论文称其设计面积 34\,mm$^2$，实测芯片在 1.2\,V 下达到 62\,MHz，提高电压到 1.64\,V 可到 102\,MHz。
+
+对我们的启示：开源工具已经能做“数百万门级”的真实芯片；但\textbf{默认脚本不一定是最优的}，懂原理的人去调流程，结果能差好几倍。这正是前面那么多章原理课的意义。
+
+来源：P. Sauter 等，\emph{Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?}，arXiv:2405.04257；\emph{Basilisk: A 34\,mm$^2$ End-to-End Open-Source 64-bit Linux-Capable RISC-V SoC in 130nm BiCMOS}，arXiv:2505.10060。
+\end{casestudy}
+
+\begin{casestudy}[：Tiny Tapeout 与开源流片生态的变化]
+Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项目：许多人的小设计（每个只有很小一块面积）拼在同一颗芯片上，共用一次流片。参与者的设计由基于 OpenROAD 的开源流程自动做成版图。
+
+这个生态也经历过波折：长期为开源流片提供服务的公司 Efabless 在 2025 年初突然停止运营，Tiny Tapeout 随后公开表示会继续，并转向其他代工渠道，比如 IHP 的开源工艺、以及 wafer.space 等新的合作方。
+
+对我们的启示：\textbf{工具和 PDK 是开源的，但“流片”这件事依赖真实的代工厂和服务商}。这也是为什么本书建议学习时用 asap7（快、贴近先进工艺），真要流片时换成 sky130、gf180 或 ihp-sg13g2。
+
+来源：Tiny Tapeout 官网新闻《Efabless shuts down -- Tiny Tapeout will continue》（\url{tinytapeout.com/news/efabless-shutsdown/}）及其关于 wafer.space 合作的新闻；Tom's Hardware 2025 年关于 Efabless 关闭的报道。
+\end{casestudy}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{误区 1：“装好 OpenROAD 就能跑流程。”} OpenROAD 只是工具，还需要 Yosys、KLayout、平台文件和流程脚本。新人直接用 ORFS，最不容易缺东西。
+  \item \textbf{误区 2：“asap7 跑出来的面积和频率就是 7\,nm 芯片的真实水平。”} asap7 是预测性 PDK，不对应任何真实代工厂，结果只能做相对比较。
+  \item \textbf{误区 3：“config.mk 里的数字照抄就行。”} 那些是官方针对某个设计、某个平台调好的值。换设计后，利用率、密度、时钟周期都要重新调。
+  \item \textbf{误区 4：“报错就从最后一行看。”} 应该从\textbf{第一条}错误看起。
+  \item \textbf{误区 5：“容器里生成的文件退出就没了。”} 挂载目录里的文件就在宿主机上，不会丢；没挂载的位置才会随容器删除而消失。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{itemize}
+  \item OpenROAD 是一个集成了布局规划到布线、时序分析的工具，所有模块共享 OpenDB；ORFS 是把 Yosys、OpenROAD、KLayout 串起来的流程脚本。
+  \item 三种常用安装方式：Docker（新人首选）、预编译包（Ubuntu 24.04/26.04）、源码构建（\code{setup.sh} + \code{build\_openroad.sh --local}）。
+  \item 运行结果在 \code{logs/}、\code{results/}、\code{reports/}、\code{objects/} 四个目录下，路径格式是 \code{<平台>/<设计>/<变体>/}。
+  \item \code{config.mk} 里最重要的几个变量：\code{PLATFORM}、\code{DESIGN\_NAME}、\code{VERILOG\_FILES}、\code{SDC\_FILE}、\code{CORE\_UTILIZATION}、\code{PLACE\_DENSITY}。
+  \item 注意平台的时间单位：asap7 是 ps。
+\end{itemize}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item OpenROAD、ORFS、Yosys、KLayout 各自负责什么？如果只装了 OpenROAD，能不能直接从 RTL 跑到 GDS？
+  \item 你在 \code{flow/} 目录下用 \path{util/docker_shell} \code{make} \path{DESIGN_CONFIG=./designs/asap7/gcd/config.mk} 跑完了 gcd。最终的 GDS 文件和布局阶段的日志分别在哪个路径？
+  \item 假设一个设计综合后单元面积是 $2000\,\mu\text{m}^2$，\code{CORE\_UTILIZATION = 50}，\code{CORE\_ASPECT\_RATIO = 2}，\code{CORE\_MARGIN = 2}。估算 core 和 die 的宽、高。
+  \item 小王把 sky130hd 上的 gcd 约束（\code{set clk\_period 1.1}）原样复制到自己 asap7 的设计里，跑完发现时序“好得出奇”。可能是什么原因？
+  \item 一位同学源码构建时，在 \code{build\_openroad.sh --local} 阶段进程被系统杀掉了。你会建议他怎么查、怎么改？
+  \item 下面两种说法哪种对？（A）\code{PLACE\_DENSITY} 越高，芯片面积越小。（B）\code{CORE\_UTILIZATION} 越高，芯片面积越小。请解释。
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\begin{enumerate}
+  \item \textbf{答}：Yosys 做逻辑综合（RTL $\to$ 门级网表）；OpenROAD 做布局规划、布局、时钟树、布线和时序分析；KLayout 负责合并和查看 GDS，也能跑 DRC/LVS；ORFS 是把它们按顺序串起来的 Makefile 和脚本，外加平台配置和示例设计。
+
+  只装 OpenROAD \textbf{不能}直接从 RTL 跑到 GDS：OpenROAD 的输入是门级网表，前面还缺综合（Yosys，或者 OpenROAD 新近内置的实验性 \code{syn}）；最终合并 GDS 在 ORFS 里由 KLayout 完成；而且你还得自己写每一步的 Tcl 脚本。这正是 ORFS 存在的意义。
+
+  \item \textbf{答}：\code{docker\_shell} 把当前目录（\code{flow/}）挂到容器的 \code{/work}，并把输出根目录设在那里，所以输出就在宿主机的 \code{flow/} 下。按“\code{<目录>/<平台>/<设计>/<变体>/}”的规则，变体默认是 \code{base}：
+  \begin{itemize}
+    \item GDS：\path{flow/results/asap7/gcd/base/6_final.gds}
+    \item 布局日志：\path{flow/logs/asap7/gcd/base/} 下以 \code{3\_} 开头的文件，比如 \code{3\_3\_place\_gp.log}（全局布局）、\code{3\_5\_place\_dp.log}（详细布局）。
+  \end{itemize}
+  记住编号规则：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。具体文件名随版本可能有变化，用 \code{ls} 看一眼最可靠。
+
+  \item \textbf{答}：
+  \[
+  A_\text{core} = \frac{2000}{0.50} = 4000\,\mu\text{m}^2
+  \]
+  高宽比 $H/W = 2$，所以 $H = 2W$，$W \times 2W = 4000$，得 $W = \sqrt{2000} \approx 44.7\,\mu\text{m}$，$H \approx 89.4\,\mu\text{m}$。
+
+  四边各留 2\,\textmu m 边距：die 宽 $\approx 44.7 + 4 = 48.7\,\mu\text{m}$，die 高 $\approx 89.4 + 4 = 93.4\,\mu\text{m}$。
+
+  实际工具会把尺寸对齐到行高和网格，略有出入。这个算例的重点是：\textbf{利用率决定面积，高宽比决定形状，边距决定 die 比 core 大多少}。
+
+  \item \textbf{答}：asap7 的时间单位是 ps。\code{set clk\_period 1.1} 在 sky130hd 里是 1.1\,ns，搬到 asap7 里就变成了 1.1\,ps，比 asap7 gcd 默认的 310\,ps 还紧几百倍，按理时序应该一塌糊涂才对。
+
+  如果反而“好得出奇”，最可能的原因是\textbf{约束根本没生效}：比如端口名或时钟名对不上，\code{create\_clock} 没找到端口，结果设计里没有时钟，所有路径都“不受约束”（unconstrained），报告里自然没有违例。这在《读懂时序报告》一章讲过：没有违例不等于时序好，要先确认路径被约束了。检查方法：看日志里有没有“找不到端口”之类的警告，用 \code{report\_checks -unconstrained} 或检查未约束路径的命令确认。
+
+  结论：换平台时一定要\textbf{先确认时间单位}，再重写 SDC。
+
+  \item \textbf{答}：进程被系统杀掉，最常见的原因是\textbf{内存不足}（Linux 的 OOM killer）。排查步骤：
+  \begin{enumerate}
+    \item 看仓库根目录的 \code{build\_openroad.log}，找第一条错误或被中断的位置；
+    \item 用 \code{free -h} 看机器内存，用 \code{dmesg} 之类的系统日志确认是否是 OOM；
+    \item 用 \code{./build\_openroad.sh --local --threads N} 减少并行编译线程，比如 N 取 2 或 4，编译慢一些但内存峰值低很多；
+    \item 实在不行，改用 Docker 镜像或预编译包，不用自己编译。
+  \end{enumerate}
+
+  \item \textbf{答}：\textbf{（B）对，（A）不对}。
+
+  \code{CORE\_UTILIZATION} 决定 core 面积：$A_\text{core} = A_\text{cell} / \text{利用率}$。利用率越高，core 越小，芯片越小（但太高会布不通）。
+
+  \code{PLACE\_DENSITY} 是在\textbf{已经定好大小的 core 里}，单元摆得紧还是松。它不改变 core 大小，只改变单元在 core 里的分布：密度高，单元扎堆，线短但局部容易拥塞；密度低，单元摊开，布线空间大但线长一些。打个比方：利用率决定房子多大，布局密度决定家具摆得多紧凑。
+\end{enumerate}
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item ORFS 官方文档（安装、教程、变量说明）：\url{https://openroad-flow-scripts.readthedocs.io/}
+  \item ORFS 仓库：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}（本章引用的 \code{config.mk}、\code{constraint.sdc}、\code{Makefile} 均来自 master 分支）
+  \item OpenROAD 官方文档（各模块命令手册）：\url{https://openroad.readthedocs.io/}
+  \item ASAP7 PDK：L. T. Clark 等，\emph{ASAP7: A 7-nm finFET predictive process design kit}，Microelectronics Journal，第 53 卷，2016。
+  \item P. Sauter 等，\emph{Insights from Basilisk}，arXiv:2405.04257。
+\end{itemize}

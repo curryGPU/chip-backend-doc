@@ -1,0 +1,814 @@
+\chapter{读懂综合报告与案例分析}
+\begingroup\setlength{\emergencystretch}{8em}% 本章局部设置：允许较宽松的断行，避免长代码名溢出
+
+\begin{goal}
+会读 DC 的五种常用报告：\code{report\_qor}、\code{report\_area}、\code{report\_timing}、\code{report\_power}、\code{check\_design}；认识综合中最常见的几类警告（推断出锁存器、未连接端口、多驱动、未约束路径）并知道怎么处理；最后通过 curryGPU 的 tensor\_slice 综合任务——DC 跑了 17400.9 秒后超时、没有任何结果——学会\textbf{从日志里诊断“综合为什么这么慢”}。
+\end{goal}
+
+综合跑完，工具会留下一大堆文字。新人最常见的反应是：“这么多数字，我该看哪个？”这一章就是一份“体检报告阅读指南”。
+
+\section{打个比方：体检报告}
+
+去医院体检，拿回来一叠报告。有经验的人会这样看：
+
+\begin{enumerate}
+  \item 先看\textbf{总结页}：有没有标红的指标（对应 \code{report\_qor}）；
+  \item 再看\textbf{重点科目}：血压高，就去翻心血管那一页（对应 \code{report\_timing}、\code{report\_area}、\code{report\_power}）；
+  \item 别忽略\textbf{医生的备注}：“建议复查”（对应日志里的 Warning 和 \code{check\_design}）。
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth,
+  b/.style={draw, rounded corners, fill=#1, minimum width=2.9cm, minimum height=0.9cm, align=center}]
+  \node[b=gray!12] (q) at (0,0) {report\_qor\\\scriptsize 总结页};
+  \node[b=blue!8] (t) at (5.2,1.5) {report\_timing\\\scriptsize 哪条路径慢};
+  \node[b=green!10] (a) at (5.2,0) {report\_area\\\scriptsize 哪个模块大};
+  \node[b=orange!12] (p) at (5.2,-1.5) {report\_power\\\scriptsize 哪类功耗高};
+  \node[b=red!10] (c) at (10.4,0) {check\_design\\日志 Warning\\\scriptsize 有没有隐患};
+  \draw[->] (q.east) -- ++(0.4,0) |- node[pos=0.75, above, font=\scriptsize]{WNS<0} (t.west);
+  \draw[->] (q) -- node[above, font=\scriptsize, pos=0.6]{面积超预算} (a);
+  \draw[->] (q.east) -- ++(0.4,0) |- node[pos=0.75, below, font=\scriptsize]{功耗超预算} (p.west);
+  \draw[->, dashed] (t.east) -- (c);
+  \draw[->, dashed] (a.east) -- (c);
+  \draw[->, dashed] (p.east) -- (c);
+  \node[font=\scriptsize, align=center] at (10.4,-1.5) {任何结果都要先确认\\“设计和约束本身没毛病”};
+\end{tikzpicture}
+\end{center}
+
+\begin{keypoint}
+读报告的顺序：\textbf{先 check\_design 和日志警告（输入对不对）→ 再 report\_qor（总体怎样）→ 最后钻进 timing/area/power 的细节}。输入有问题时，后面的数字再漂亮也没有意义。
+\end{keypoint}
+
+本章所有报告样例都是\textbf{示意}：格式按 DC 常见版本的报告排版整理，数字是为教学编的，不对应任何真实工艺；不同版本的字段会略有出入。
+
+\section{report\_qor：一页纸看全局}
+
+QoR 是 Quality of Results（结果质量）的缩写。\code{report\_qor} 把时序、规模、面积、设计规则、运行时间汇总在一页里：
+
+\begin{lstlisting}
+  Timing Path Group 'clk'
+  -----------------------------------
+  Levels of Logic:              18.00
+  Critical Path Length:          1.08
+  Critical Path Slack:           0.03
+  Critical Path Clk Period:      1.25
+  Total Negative Slack:          0.00
+  No. of Violating Paths:        0.00
+  Worst Hold Violation:          0.00
+  Total Hold Violation:          0.00
+  No. of Hold Violations:        0.00
+  -----------------------------------
+
+  Cell Count
+  -----------------------------------
+  Hierarchical Cell Count:          6
+  Leaf Cell Count:              52340
+  Buf/Inv Cell Count:            8120
+  Combinational Cell Count:     44210
+  Sequential Cell Count:         8130
+  Macro Count:                      0
+  -----------------------------------
+
+  Area
+  -----------------------------------
+  Combinational Area:    31502.40
+  Noncombinational Area: 28455.00
+  Buf/Inv Area:           3920.10
+  Macro/Black Box Area:      0.00
+  Cell Area:             59957.40
+  Design Area:           59957.40
+
+  Design Rules
+  -----------------------------------
+  Total Number of Nets:         61210
+  Nets With Violations:             3
+  Max Trans Violations:             3
+  Max Cap Violations:               0
+  -----------------------------------
+
+  Overall Compile Time:          1520.33
+  Overall Compile Wall Clock Time: 612.84
+\end{lstlisting}
+
+逐块读：
+
+\begin{itemize}
+  \item \textbf{Timing Path Group}：每个路径组（通常一个时钟一个组，另外还有输入输出相关的组）一块。最要紧的三行：\textbf{Critical Path Slack}（最差 slack，也就是 WNS）、\textbf{Total Negative Slack}（TNS，所有违例 slack 之和）、\textbf{No. of Violating Paths}（违例端点数）。这里 slack $=1.25$ 周期 $-$ 1.08 路径长度 $-$ 其余开销 $= +0.03$ ns，勉强满足。
+  \item \textbf{Levels of Logic}：最差路径上经过多少级逻辑。级数太多（比如 1.25 ns 周期下几十级），说明 RTL 结构需要改（插流水线、拆逻辑），光靠综合工具很难救。
+  \item \textbf{Hold 三行}：综合阶段时钟是理想的，hold 一般不在这里修，看看即可，真正的 hold 修复在时钟树之后。
+  \item \textbf{Cell Count}：叶子单元总数、缓冲/反相器个数、时序单元个数。Buf/Inv 占比很高，往往说明有高扇出网络或者工具在拼命修时序。
+  \item \textbf{Area}：组合面积 + 非组合（时序单元）面积 = 单元总面积。单位跟单元库走（大多数库是 µm$^2$，以库文件的说明为准）。
+  \item \textbf{Design Rules}：max\_transition、max\_capacitance 违例数，不为 0 要跟进。
+  \item \textbf{Compile Time}：CPU 时间和墙钟时间。多核运行时 CPU 时间会大于墙钟时间。
+\end{itemize}
+
+\section{report\_timing：钻进最差路径}
+
+\code{report\_timing} 的格式和《读懂时序报告》一章学过的 STA 报告基本一样，多了几处综合特有的信息：
+
+\begin{lstlisting}
+Operating Conditions: tt_v0p9_25c   Library: stdcell_tt
+Wire Load Model Mode: top
+
+  Startpoint: u_alu/a_q_reg[3]
+              (rising edge-triggered flip-flop clocked by clk)
+  Endpoint: u_alu/sum_q_reg[31]
+            (rising edge-triggered flip-flop clocked by clk)
+  Path Group: clk
+  Path Type: max
+
+  Des/Clust/Port     Wire Load Model       Library
+  ------------------------------------------------
+  my_top             wl_50k                stdcell_tt
+
+  Point                                    Incr       Path
+  -----------------------------------------------------------
+  clock clk (rise edge)                    0.00       0.00
+  clock network delay (ideal)              0.00       0.00
+  u_alu/a_q_reg[3]/CK (DFFRX1)             0.00       0.00 r
+  u_alu/a_q_reg[3]/Q (DFFRX1)              0.11       0.11 r
+  u_alu/add_52/U12/Y (XOR2X1)              0.07       0.18 f
+  ...（中间省略 15 级）
+  u_alu/sum_q_reg[31]/D (DFFRX1)           0.02       1.08 r
+  data arrival time                                   1.08
+
+  clock clk (rise edge)                    1.25       1.25
+  clock network delay (ideal)              0.00       1.25
+  clock uncertainty                       -0.10       1.15
+  u_alu/sum_q_reg[31]/CK (DFFRX1)          0.00       1.15 r
+  library setup time                      -0.04       1.11
+  data required time                                  1.11
+  -----------------------------------------------------------
+  data required time                                  1.11
+  data arrival time                                  -1.08
+  -----------------------------------------------------------
+  slack (MET)                                         0.03
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Wire Load Model}：这条路径的连线是用哪个线负载模型估的（topographical 模式下没有这一栏）。
+  \item \textbf{clock network delay (ideal)}：综合时时钟是理想的，延迟为 0——这就是上一章说的“综合 slack 只是估计”。
+  \item \textbf{单元名里的线索}：\code{add\_52} 这样的名字说明它来自 RTL 第 52 行附近的一个加法运算符，可以据此回到 RTL 找对应的代码。
+\end{itemize}
+
+用一张图把这条路径的“账”画出来：
+
+\begin{center}
+\begin{tikzpicture}[font=\small, x=9cm]
+  \draw[-{Stealth}] (0,0) -- (1.35,0) node[right]{ns};
+  \foreach \t in {0,0.25,0.5,0.75,1.0,1.25} \draw (\t,0.08) -- (\t,-0.08) node[below]{\scriptsize \t};
+  \fill[blue!20] (0,0.4) rectangle (0.11,0.9);
+  \node[font=\scriptsize] at (0.055,1.1) {clk$\to$Q};
+  \fill[blue!40] (0.11,0.4) rectangle (1.08,0.9) node[midway, font=\scriptsize, white]{组合逻辑 17 级：0.97 ns};
+  \fill[orange!40] (1.08,0.4) rectangle (1.11,0.9);
+  \node[font=\scriptsize, anchor=west] at (1.27,0.9) {slack 0.03};
+  \draw[->, thin] (1.27,0.9) -- (1.095,0.75);
+  \fill[red!30] (1.11,0.4) rectangle (1.15,0.9);
+  \fill[gray!35] (1.15,0.4) rectangle (1.25,0.9);
+  \node[font=\scriptsize, align=center] at (1.13,-0.85) {setup 0.04\\+ uncertainty 0.10};
+  \draw[red, dashed, thick] (1.25,-0.2) -- (1.25,1.5) node[anchor=south west, font=\scriptsize]{周期 1.25};
+  \draw[green!50!black, dashed, thick] (1.11,-0.2) -- (1.11,1.5) node[above, anchor=south east, font=\scriptsize]{要求 1.11};
+\end{tikzpicture}
+\end{center}
+
+\section{report\_area：面积花在哪}
+
+\begin{lstlisting}
+Number of ports:                         1530
+Number of nets:                         61210
+Number of cells:                        52340
+Number of combinational cells:          44210
+Number of sequential cells:              8130
+Number of macros/black boxes:               0
+Number of buf/inv:                       8120
+Number of references:                     182
+
+Combinational area:              31502.40
+Buf/Inv area:                     3920.10
+Noncombinational area:           28455.00
+Macro/Black Box area:                0.00
+Net Interconnect area:      undefined  (Wire load has zero net area)
+
+Total cell area:                 59957.40
+Total area:                 undefined
+\end{lstlisting}
+
+几个要点：
+\begin{itemize}
+  \item \textbf{Noncombinational area} 是触发器和锁存器的面积。在这个示意例子里它占了将近一半——如果你的设计里有大块的“用触发器搭的存储”，这个比例会更高，这正是后面 tensor\_slice 案例的关键线索之一。
+  \item \textbf{Net Interconnect area undefined}：线负载模型没有给连线面积，所以总面积显示 undefined，看 \textbf{Total cell area} 就行。
+  \item 加 \code{-hierarchy} 选项可以按模块列出面积，找出“谁最胖”。
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[xbar stacked, width=11cm, height=4.4cm, bar width=0.55cm, xmin=0, xmax=65000,
+  ytick=data, yticklabels={设计 A（示意）, 设计 B（示意）}, yticklabel style={font=\small},
+  xlabel={单元面积（示意单位）}, xlabel style={font=\small}, tick label style={font=\scriptsize},
+  legend style={at={(0.5,1.05)}, anchor=south, legend columns=3, font=\scriptsize, draw=none},
+  enlarge y limits=0.5, scaled x ticks=false]
+  \addplot[fill=blue!35] coordinates {(27580,0) (12000,1)};
+  \addlegendentry{组合逻辑（不含缓冲）}
+  \addplot[fill=gray!40] coordinates {(3920,0) (1500,1)};
+  \addlegendentry{缓冲/反相器}
+  \addplot[fill=green!40] coordinates {(28455,0) (46000,1)};
+  \addlegendentry{时序单元}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+设计 B 的面积主要被时序单元占了——这样的设计要先问：这些触发器里，有多少其实是“存储器”，本该用 SRAM？
+
+\section{report\_power：功耗估计}
+
+\begin{lstlisting}
+  Global Operating Voltage = 0.9
+  Power-specific unit information :
+    Voltage Units = 1V
+    Capacitance Units = 1.000000ff
+    Time Units = 1ns
+    Dynamic Power Units = 1mW    (derived from V,C,T units)
+    Leakage Power Units = 1nW
+
+  Cell Internal Power  =  18.4210 mW   (63%)
+  Net Switching Power  =  10.8125 mW   (37%)
+                         ---------
+Total Dynamic Power    =  29.2335 mW  (100%)
+
+Cell Leakage Power     = 512.3400 uW
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{Cell Internal Power}：单元内部的功耗（内部节点充放电、短路电流）；
+  \item \textbf{Net Switching Power}：给连线和下一级输入电容充放电的功耗，就是《延迟从哪来，时序违例怎么修》一章说的 $C V^2 f$ 那一类；
+  \item \textbf{Leakage}：漏电，和翻转无关，只要通电就有。
+\end{itemize}
+
+\begin{pitfall}
+“综合报告说功耗 29 mW，那芯片就是 29 mW。”——不对。动态功耗取决于\textbf{信号翻转率}。没有给仿真得到的翻转数据（SAIF 文件）时，DC 用一个默认翻转率（变量 \code{power\_default\_toggle\_rate}）去猜，误差可能很大。综合阶段的功耗数字只适合\textbf{横向比较}（改前 vs 改后），不适合当绝对值。
+\end{pitfall}
+
+\section{check\_design：先体检，再综合}
+
+\code{check\_design} 输出一份按类别汇总的问题清单，然后是逐条警告。下面是示意（消息编号 \code{LINT-xx} 以你所用的版本为准）：
+
+\begin{lstlisting}
+ Information: Checking design 'my_top'
+ ...
+ Inputs/Outputs                                                      25
+     Unconnected ports (LINT-xx)                                     21
+     Feedthrough (LINT-xx)                                            4
+ Cells                                                               12
+     Cells do not drive (LINT-xx)                                    12
+ Nets                                                                 2
+     Multiply driven net (LINT-xx)                                    2
+
+Warning: In design 'u_dbg', port 'dbg_o[7]' is not connected to any nets.
+Warning: In design 'my_top', cell 'U123' does not drive any nets.
+\end{lstlisting}
+
+处理原则：\textbf{每一类都要搞清楚原因，然后决定“修”还是“接受”}。未连接的调试端口可以接受；多驱动一定要修。
+
+\section{常见警告及处理}
+
+\subsection{推断出锁存器（latch）}
+
+组合逻辑的 \code{always} 块里，如果某个分支没给输出赋值，电路就必须“记住”旧值，于是工具推断出一个\textbf{锁存器}：
+
+\begin{lstlisting}[language=Verilog]
+always @(*) begin
+  if (sel) y = a;      // sel=0 时 y 没赋值 -> 推断出锁存器
+end
+\end{lstlisting}
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[draw, fill=red!10, minimum width=1.4cm, minimum height=1.2cm, align=center] (l) at (0,0) {Latch\\\scriptsize D \quad Q};
+  \draw[->] (-2,0.25) node[left]{a} -- ($(l.west)+(0,0.25)$);
+  \draw[->] (-2,-0.3) node[left]{sel（当作使能）} -- ($(l.west)+(0,-0.3)$);
+  \draw[->] (l.east) -- ++(1,0) node[right]{y};
+  \node[font=\scriptsize, align=left, anchor=west] at (2.4,-0.9) {sel=1：透明，y 跟着 a\\sel=0：保持，y 不变};
+  \begin{scope}[xshift=8.5cm]
+  \node[draw, fill=green!10, trapezium, trapezium angle=70, shape border rotate=270, minimum height=1.2cm, minimum width=0.6cm] (m) at (0,0) {};
+  \draw[->] (-1.4,0.3) node[left]{a} -- ($(m.west)+(0,0.3)$);
+  \draw[->] (-1.4,-0.3) node[left]{0} -- ($(m.west)+(0,-0.3)$);
+  \draw[->] (0,-1.2) node[below]{sel} -- (m.south);
+  \draw[->] (m.east) -- ++(1,0) node[right]{y};
+  \node[font=\scriptsize, align=center] at (0.2,1.6) {补上 else y = 0;\\变成纯组合逻辑};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\textbf{怎么发现}：DC 在 elaborate 时打印的 “Inferred memory devices” 表里，Type 一栏会写 \code{Latch}；Yosys 的 \code{proc} 也会报告推断出的锁存器（\code{synth -latches} 选项可以控制是提示、警告还是报错）。
+
+\textbf{怎么处理}：
+\begin{itemize}
+  \item 无意的锁存器：给所有分支赋值，或在 \code{always} 块开头先给默认值；\code{case} 语句补 \code{default}。
+  \item 有意的锁存器：比如时钟门控单元里的锁存器。curryGPU tensor\_slice 的 DC 日志里，整个设计只推断出\textbf{一个} 1 位锁存器：\code{tensor\_clk\_gate} 模块第 21 行附近的 \code{GATE\_GEN.en\_l\_reg}，它正是门控单元里的那个锁存器，属于有意为之。更规范的做法是直接例化库里的 ICG 单元，而不是让工具从 RTL 推断。
+\end{itemize}
+
+\subsection{未连接的端口、不驱动任何东西的单元}
+
+模块的输出没人用，或者输入悬空。悬空的\textbf{输入}最危险：它在仿真里是 X，在芯片里是一个不确定的电平。处理：
+\begin{itemize}
+  \item 输入悬空：确认是不是漏连了；确实不用的接常数。
+  \item 输出没人用：通常可以接受，综合工具会把只驱动它的逻辑删掉（这也是上一章“无用逻辑删除”的来源）。
+\end{itemize}
+
+\subsection{多驱动（multiple drivers）}
+
+同一根线被两个地方驱动，比如两个 \code{assign} 写了同一个信号，或者两个 \code{always} 块给同一个寄存器赋值。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[draw, fill=blue!10, minimum width=1.4cm, minimum height=0.7cm] (a) at (0,0.7) {逻辑 A};
+  \node[draw, fill=blue!10, minimum width=1.4cm, minimum height=0.7cm] (b) at (0,-0.7) {逻辑 B};
+  \draw (a.east) -- (1.8,0.7) -- (1.8,0);
+  \draw (b.east) -- (1.8,-0.7) -- (1.8,0);
+  \draw[->, red, thick] (1.8,0) -- (3.4,0) node[right]{net x};
+  \node[red, font=\scriptsize, align=left, anchor=west] at (2.2,-1.0) {A 输出 1、B 输出 0 时：\\电源和地被直接短路，\\电平不确定、电流很大};
+\end{tikzpicture}
+\end{center}
+
+除了三态总线（现在芯片内部基本不用），多驱动\textbf{一定是 bug}，必须修 RTL。DC 和 Yosys 都会报警告或错误；Yosys 的 \code{check} 会报告 “multiple conflicting drivers”。
+
+\subsection{未约束的路径}
+
+一条路径如果起点或终点没有被任何时钟约束覆盖（比如输入端口没有 \code{set\_input\_delay}、某个寄存器的时钟没定义），综合工具就\textbf{不会去优化它}，STA 也不会检查它。它不会报错，只是“默默地”没人管。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[draw, fill=green!12, minimum width=0.7cm, minimum height=0.8cm] (f1) at (3,0) {FF};
+  \node[draw, fill=green!12, minimum width=0.7cm, minimum height=0.8cm] (f2) at (8,0) {FF};
+  \draw[->] (f1) -- node[above, font=\scriptsize]{有约束：工具优化、STA 检查} (f2);
+  \draw[->] (0,0) node[left]{in\_x} -- (f1);
+  \node[red, font=\scriptsize, align=center] at (1.3,0.8) {没有 set\_input\_delay：\\这一段没人管};
+  \draw[->] (f2) -- (10.6,0) node[right]{out\_y};
+  \node[red, font=\scriptsize, align=center] at (9.6,0.8) {没有 set\_output\_delay：\\这一段也没人管};
+  \draw[blue] (3,-0.4) -- (3,-1.0) node[below, font=\scriptsize]{clk};
+  \draw[blue] (8,-0.4) -- (8,-1.0) node[below, font=\scriptsize]{clk};
+\end{tikzpicture}
+\end{center}
+
+\textbf{怎么发现}：\code{check\_timing} 会列出 “not constrained for maximum delay” 之类的端点；\code{report\_timing} 里会出现 “Path is unconstrained”。\textbf{处理}：补上漏掉的时钟和 IO 约束；确实不需要检查的（如异步复位、跨时钟域的同步器入口）显式写 \code{set\_false\_path}，并写注释说明原因。
+
+\subsection{警告清单}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+警告 & 典型原因 & 处理 \\
+\midrule
+推断出锁存器 & 组合 always 块分支没赋全；case 缺 default & 补默认值；有意的锁存器改为例化库单元 \\
+端口未连接 & 漏连；调试端口不用 & 输入必须处理；输出确认后可接受 \\
+单元不驱动任何线 & 输出没被用到 & 通常可接受，综合会删掉 \\
+多驱动 & 两处给同一信号赋值 & 必须修 RTL \\
+未约束路径 & 漏写时钟/IO 约束 & 补约束或显式 false path \\
+位宽/符号转换 & 有符号和无符号混用、截断 & 逐条确认是否有意 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+最后一行在 tensor\_slice 的日志里就有：elaborate 时有 289 条 \code{signed to unsigned conversion occurs. (VER-318)}。它们多数是常见写法（例如用整数做下标）引起的，不一定是 bug，但最好抽查几处确认。
+
+\section{综合常见问题}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+现象 & 先查什么 \\
+\midrule
+网表里全是 GTECH 单元 & \code{target\_library} 是否设对、能否找到 \\
+某个模块综合完“消失” & 输出是否被用到；顶层是否例化 \\
+寄存器比 RTL 少很多 & 日志里的寄存器删除/合并信息（OPT-1206、OPT-1207、OPT-1215） \\
+WNS 很大、逻辑级数很多 & RTL 结构问题，考虑流水线；约束是否过紧或漏写多周期 \\
+max\_transition 违例多 & 高扇出网络（复位、使能）；是否设了 driving cell、ideal network \\
+运行时间极长、内存极大 & 设计规模、打平、触发器存储、大 MUX、约束、effort——见下面的案例 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{大案例：curryGPU tensor\_slice 的 DC 综合为什么没有结果}
+
+\subsection{任务配置（事实）}
+
+curryGPU 项目在 \code{.eda\_staging/tensor\_slice/} 下准备了一个综合任务，配置文件 \code{eda.toml} 的全部内容是：
+
+\begin{lstlisting}
+top = "tensor_slice"
+clock = { port = "clk_i", period_ns = 1.25 }
+io_delay_ns = 0.2
+corners = ["tt_v0p9_25c"]
+flows = ["dc"]
+\end{lstlisting}
+
+也就是：顶层 \code{tensor\_slice}，时钟端口 \code{clk\_i}，周期 1.25 ns（800 MHz），输入输出延迟 0.2 ns，一个工艺角 \code{tt\_v0p9\_25c}，只跑 DC。同目录下 \code{rtl/} 里有 44 个 \code{.v} 文件和一批 \code{.vh} 头文件。
+
+运行结果 \code{tensor\_slice\_out/summary.json} 的关键内容：
+
+\begin{lstlisting}
+"library": "SMIC 28 nm HDC30P140 RVT standard cells, 1P8M",
+"dc": { "exit_code": null, "timed_out": true, "seconds": 17400.9,
+        "ok": false, "errors": [], "area_um2": null, "cells": null,
+        "sequential_cells": null, "latches": null, "wns_ns": null,
+        "power_mw": null }
+\end{lstlisting}
+
+DC 运行了 17400.9 秒（约 4 小时 50 分）后\textbf{超时}，被终止；没有错误（\code{errors} 为空），也没有任何面积、单元数、时序、功耗结果。同目录的 \code{flow.log} 是空文件，唯一的线索是 20429 行的 \code{dc/dc.log}。
+
+\subsection{日志里实际有什么（事实）}
+
+上一章已经从日志还原了脚本：只设了一个标准单元库、读 RTL、elaborate、link、三条约束（时钟、输入延迟、输出延迟），然后是不带选项的 \code{compile\_ultra}。下面按时间顺序看日志记录了什么。
+
+\paragraph{(1) elaborate：推断出的寄存器}
+elaborate 阶段，DC 为每个 \code{always} 块打印了 “Inferred memory devices” 表。把日志里所有这样的表加起来，共 407 行、148080 位触发器，只有 1 位锁存器（就是前面说的时钟门控锁存器）。注意：这是\textbf{每个不同的设计（模块的一种参数组合）各算一次}的数字，同一个模块被例化多次时并没有乘上例化次数，所以整个芯片里的真实触发器数只会更多。最宽的几个寄存器如下：
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[xbar, width=8.6cm, height=7.2cm, bar width=0.32cm, xmin=0, xmax=31000,
+  ytick=data, y dir=reverse,
+  yticklabels={
+    {cst\_g\_set\_g\_a\_row\_row\_q（tensor\_staging）},
+    {bundle\_q（tensor\_warp\_mma）},
+    {d1\_slot\_a\_q（tensor\_dot\_core）},
+    {meta\_table\_q（tensor\_slice）},
+    {cst\_g\_set\_g\_b\_col\_col\_q（tensor\_staging）},
+    {d1/d2/d3\_mant\_a\_q（tensor\_dot\_core，各一个）},
+    {result\_rows\_q 等 4 个 4096 位寄存器}},
+  yticklabel style={font=\scriptsize}, tick label style={font=\scriptsize},
+  xlabel={位数（来自 DC 日志 Inferred memory devices 表）}, xlabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize}, scaled x ticks=false]
+  \addplot[fill=green!45] coordinates {(24576,0) (15420,1) (15360,2) (8192,3) (8192,4) (5632,5) (4096,6)};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+最大的一个，\code{tensor\_staging} 里的 \code{cst\_g\_set\_g\_a\_row\_row\_q}，有 24576 位（3 KB）。翻开 \code{tensor\_staging.v} 第 207 行附近可以看到：它是用 generate 循环写出来的一大片寄存器，每 16 位一组，每组都有自己的写使能和一个“从上下文数据、两个旋转端口、捕获数据中选一个”的选择逻辑。它在功能上是一块\textbf{存储器}，但写法是一堆独立的触发器。
+
+\paragraph{(2) link：111 个设计} link 显示用到了 111 个设计（同一模块不同参数算不同设计）和一个单元库。
+
+\paragraph{(3) compile\_ultra 开始：规模的第一组线索}
+\begin{itemize}
+  \item DC 自动补上 DesignWare 库（UISN-40 警告），并提示 “There are 394445 potential problems in your design”（LINT-99），建议运行 check\_design——脚本没有运行。
+  \item 47 条“唯一化”信息（OPT-1056，形如 Uniquified N instances of design ...）。例如 \code{tensor\_dot\_ge\_0000000a} 被唯一化了 3840 份，\code{tensor\_dot\_add\_ks\_W10} 2048 份，\code{tensor\_dot\_mul} 1024 份，\code{tensor\_dot\_lane\_0} 64 份。这说明 RTL 里有大量重复的运算单元（2 个 core $\times$ 4 个 group $\times$ 8 条 lane，每条 lane 里又有很多比较器、加法器、乘法器）。
+  \item 1375 条 “The register ... will be removed”（OPT-1207），日志没写原因。
+  \item \code{Ungrouping 11801 of 12066 hierarchies before Pass 1 (OPT-775)}：在第一次映射之前，12066 个层次中的 11801 个被打平了。这是 compile\_ultra 默认的自动打平。
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[xbar, width=11cm, height=6.2cm, bar width=0.3cm, xmin=0, xmax=4600,
+  ytick=data, y dir=reverse,
+  yticklabels={tensor\_dot\_ge\_0000000a, tensor\_dot\_add\_ks\_W10, tensor\_dot\_ge\_W11, tensor\_dot\_dec\_elem\_0, tensor\_dot\_mul, tensor\_dot\_max4\_W10, tensor\_dot\_dec\_elem\_1, tensor\_dot\_fp4\_tree, tensor\_dot\_lane\_0},
+  yticklabel style={font=\scriptsize}, tick label style={font=\scriptsize},
+  xlabel={唯一化的份数（OPT-1056）}, xlabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize}, scaled x ticks=false]
+  \addplot[fill=blue!40] coordinates {(3840,0) (2048,1) (1728,2) (1152,3) (1024,4) (640,5) (576,6) (384,7) (64,8)};
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\paragraph{(4) 映射完成后的规模}
+在 “Mapping Optimizations (Ultra High effort)” 阶段，DC 继续把剩下的层次打平，并打印每个层次里的单元数（OPT-777）。114 条这样的消息加起来是 \textbf{1864039 个单元}，其中 64 个 \code{tensor\_dot\_lane} 每个约 2.8 万个单元。也就是说，打平后的单一网表\textbf{至少有 186 万个单元}。日志里还有 32 个并行任务的内存记录，主任务约 11.8 GB（\code{Memory usage for J1 task 13547 Mbytes -- main task 11802 Mbytes}）。
+
+\paragraph{(5) 优化过程的时间线}
+DC 在优化过程中会打印带 ELAPSED TIME（已用时间）、AREA（面积）、WORST NEG SLACK、TOTAL SETUP COST、DESIGN RULE COST、LEAKAGE POWER 的进度表。把日志里的进度表画出来：
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[width=14cm, height=6.6cm, xmin=0, xmax=5.1, ymin=1.85, ymax=2.45,
+  xlabel={日志中的 ELAPSED TIME（小时）}, ylabel={AREA（百万，库面积单位）},
+  xlabel style={font=\small}, ylabel style={font=\small}, tick label style={font=\scriptsize},
+  grid=major, grid style={gray!20}]
+  \fill[blue!6] (axis cs:1.274,1.85) rectangle (axis cs:2.612,2.45);
+  \fill[orange!8] (axis cs:2.681,1.85) rectangle (axis cs:3.329,2.45);
+  \fill[green!7] (axis cs:3.376,1.85) rectangle (axis cs:3.616,2.45);
+  \fill[purple!7] (axis cs:3.791,1.85) rectangle (axis cs:4.383,2.45);
+  \fill[red!8] (axis cs:4.383,1.85) rectangle (axis cs:4.438,2.45);
+  \fill[gray!15] (axis cs:4.438,1.85) rectangle (axis cs:4.834,2.45);
+  \addplot[thick, blue!70!black, mark=*, mark size=1.5pt] coordinates {
+    (1.274,1.968) (2.508,2.323) (2.612,2.319) (2.676,2.321) (2.681,2.324)
+    (3.329,2.175) (3.381,2.251) (3.616,2.249) (3.791,2.248) (3.950,2.209)
+    (4.106,2.160) (4.358,2.014) (4.383,2.016) (4.438,2.020)};
+  \draw[red, thick, dashed] (axis cs:4.834,1.85) -- (axis cs:4.834,2.45);
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:1.94,2.415) {1};
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:3.0,2.415) {2};
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:3.5,2.415) {3};
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:4.09,2.415) {4};
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:4.41,2.415) {5};
+  \node[font=\scriptsize, circle, draw, inner sep=1pt, fill=white] at (axis cs:4.64,2.415) {6};
+  \node[font=\scriptsize, red, anchor=east, align=right, fill=white, inner sep=1pt] at (axis cs:4.8,1.9) {超时 17400.9 s};
+  \node[font=\scriptsize, align=center] at (axis cs:0.62,2.1) {读入、elaborate、\\第一次映射\\（无进度表）};
+\end{axis}
+\end{tikzpicture}
+
+\smallskip
+{\small (1) 映射优化（Ultra High effort）\quad (2) 全局优化 Phase 1--34\quad (3) 时序优化（Delay Optimization）\\
+(4) WLM 后端优化\quad (5) 设计规则修复\quad (6) 漏电功耗优化（未完成）\quad 红色虚线：超时}
+\end{center}
+
+关键数据点（全部摘自日志）：
+
+\begin{center}
+\small
+\begin{tabular}{lrrrl}
+\toprule
+ELAPSED & AREA & WNS & DRC COST & 所在阶段 \\
+\midrule
+1:16:26 & 1968050.2 & 1322779392.00 & 5.96e12 & Pass 1 映射之后的第一张进度表 \\
+2:30:27 & 2322858.6 & 6.69 & 48535.9 & Mapping Optimizations (Ultra High effort) \\
+2:40:53 & 2323957.4 & 0.00 & 1070.8 & Constant Register Removal \\
+3:19:44 & 2174847.3 & 0.65 & 6217.5 & Global Optimizations（Phase 1--34 之后） \\
+3:22:52 & 2250819.5 & 0.00 & 2806.2 & Delay Optimization \\
+3:47:26 & 2247992.0 & 1.69 & 2684846.7 & WLM Backend Optimization 开始 \\
+4:21:28 & 2014424.4 & 4067.35 & 3.63e8 & WLM Backend Optimization 末尾 \\
+4:26:15 & 2020076.4 & 0.00 & 1064.5 & Design Rule Fixing 结束 \\
+4:26:16 & 2020076.4 & 0.00 & 1064.5 & Leakage Power Optimization 开始 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+{\small 注：DC 的 \code{compile\_ultra} 进度表里，\code{WNS}（\code{WORST NEG SLACK}）以\textbf{非负的违例幅度}打印——\code{0.00} 表示没有违例，\code{6.69} 和 \code{4067.35} 分别表示存在 6.69 和 4067.35 单位的负 slack 违例（与 \code{report\_timing} 里带正负号的 slack 写法相反）。}
+
+日志的最后两行是 \code{Global Optimization (Phase 38)} 和 \code{Global Optimization (Phase 39)}，之后就没有任何输出了。
+
+\begin{keypoint}
+从日志能确定的事实：
+\begin{enumerate}
+  \item DC \textbf{没有报错}，也\textbf{没有卡死在某一步}：进度表一直在更新，各阶段依次推进，到最后一行时已经走到“漏电功耗优化”阶段。
+  \item 设计在打平后是一个\textbf{至少 186 万单元}的单一网表，elaborate 推断的触发器（按不同设计计）超过 14.8 万位。
+  \item 第一张进度表出现在 ELAPSED 1:16:26，也就是说光是读入、elaborate、唯一化、打平和第一次映射就用了 1 小时以上。
+  \item 进度表最后一个时间是 4:26:16；任务在 17400.9 秒（4:50:01）时被外部超时终止。如果 ELAPSED 是从 DC 启动开始计时的（\textbf{待验证}），那么最后大约 24 分钟日志里没有任何新的进度行。
+\end{enumerate}
+\end{keypoint}
+
+\subsection{怎样诊断“综合跑得太久”}
+
+下面是一套通用的诊断顺序，每一步都说明在 tensor\_slice 上看到了什么。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth, node distance=0.3cm,
+  q/.style={draw, rounded corners, fill=#1, text width=4.6cm, align=center, minimum height=0.8cm},
+  q/.default=blue!8,
+  a/.style={font=\scriptsize, text width=6.4cm, align=left, anchor=west}]
+  \node[q] (q1) {(1) 日志停在哪个阶段？还在前进吗？};
+  \node[q, below=of q1] (q2) {(2) 设计有多大？};
+  \node[q, below=of q2] (q3) {(3) 层次打平了多少？};
+  \node[q, below=of q3] (q4) {(4) 有没有“触发器搭的存储”？};
+  \node[q, below=of q4] (q5) {(5) 有没有巨大的 MUX / 移位？};
+  \node[q, below=of q5] (q6) {(6) 约束合理吗？DRC 环境给了吗？};
+  \node[q, below=of q6] (q7) {(7) effort 和优化项开了多少？};
+  \foreach \a/\b in {q1/q2,q2/q3,q3/q4,q4/q5,q5/q6,q6/q7} \draw[->] (\a) -- (\b);
+  \node[a] at ($(q1.east)+(0.3,0)$) {进度表一直在更新，已到漏电优化：不是死循环};
+  \node[a] at ($(q2.east)+(0.3,0)$) {$\geq$186 万单元，面积约 2.0 百万库单位};
+  \node[a] at ($(q3.east)+(0.3,0)$) {12066 个层次打平 11801 个，成了一张大网表};
+  \node[a] at ($(q4.east)+(0.3,0)$) {有：24576 位、15420 位、15360 位……};
+  \node[a] at ($(q5.east)+(0.3,0)$) {RTL 中有大位宽的变量下标选择和上下文读出（见下文）};
+  \node[a] at ($(q6.east)+(0.3,0)$) {只有时钟和 IO 延迟；无 driving cell、load、DRC 约束};
+  \node[a] at ($(q7.east)+(0.3,0)$) {compile\_ultra 默认：Ultra High effort 映射优化、漏电优化等};
+\end{tikzpicture}
+\end{center}
+
+\subsubsection{(1) 先看日志停在哪、还在不在动}
+
+最先要区分的是“\textbf{慢}”还是“\textbf{卡}”。
+\begin{itemize}
+  \item 进度表（ELAPSED/AREA/WNS…）一直有新行、各阶段依次出现：是慢；
+  \item 很长时间没有任何新行：可能卡在某个算法里，也可能只是这个阶段本身不打印进度（tensor\_slice 的 Global Optimization Phase 1--34 就在约 39 分钟内只打印了阶段名）。
+\end{itemize}
+好习惯：在脚本里每个大步骤前后打印时间（Tcl 的 \code{clock format [clock seconds]}），并在 compile 前后打印内存、CPU 时间。这样下次超时，至少知道每一步用了多久。
+
+\subsubsection{(2) 估设计规模}
+
+不必等综合完：elaborate 之后看推断出的寄存器表、\code{report\_reference} 统计各模块例化次数，就能估出数量级。tensor\_slice 的日志直接给出了规模的下限：打平时报告的单元数加起来 186 万。百万单元级别的单一网表在一台机器上做 Ultra effort 优化，跑几个小时是常见现象（下面 Basilisk 的案例里，一个开源流程综合一颗多百万门的 SoC 也要 2--5 小时）。
+
+\subsubsection{(3) 层次打平}
+
+compile\_ultra 默认自动打平小层次。对 tensor\_slice 来说，12066 个层次中 11801 个被打平，几乎整个设计成了一张平面网表。好处是跨边界优化，代价是：所有优化都在一张巨大的网表上做，内存和运行时间随规模迅速增长，而且一旦超时，什么中间结果都拿不到。
+
+\textbf{可以试}：\code{compile\_ultra -no\_autoungroup}，或者对 lane、sparse gather core 这类大量重复的模块设置不打平；更进一步是\textbf{自底向上}：先单独综合一条 lane，再在顶层把它当作已完成的块。
+
+\subsubsection{(4) 大存储被综合成触发器}
+
+用触发器搭存储，代价是巨大的：每一位都是一个触发器单元，再加上写使能和写数据选择逻辑、读出选择逻辑；SRAM 宏单元的一位只是 6 个晶体管的一个存储单元，而且读写电路是共享的。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \node[font=\bfseries] at (2.3,2.4) {触发器搭的存储（每一位）};
+  \foreach \i in {0,1,2,3} {
+    \node[draw, fill=yellow!15, minimum width=0.6cm, minimum height=0.5cm, font=\tiny] (m\i) at (0.9,{1.5-0.65*\i}) {MUX};
+    \node[draw, fill=green!15, minimum width=0.6cm, minimum height=0.5cm, font=\tiny] (f\i) at (2.2,{1.5-0.65*\i}) {FF};
+    \draw[->] (m\i) -- (f\i);
+    \draw[->] (f\i) -- (3.3,{1.5-0.65*\i});
+  }
+  \node[draw, fill=orange!15, minimum width=0.8cm, minimum height=2.5cm, align=center, font=\tiny] (rm) at (3.9,0.5) {读\\MUX};
+  \draw[->] (rm) -- ++(0.8,0) node[right, font=\scriptsize]{读数据};
+  \node[font=\scriptsize, align=center] at (2.3,-1.4) {每一位：触发器 + 写选择 + 读选择\\全部由标准单元搭成，全部要综合};
+
+  \begin{scope}[xshift=8.6cm]
+  \node[font=\bfseries] at (1.6,2.4) {SRAM 宏单元};
+  \draw[fill=blue!10] (0,-0.4) rectangle (3.2,1.9);
+  \foreach \x in {0.2,0.5,...,2.9} \foreach \y in {-0.2,0.1,...,1.7} \fill[blue!40] (\x,\y) rectangle ++(0.18,0.18);
+  \node[font=\scriptsize, align=center] at (1.6,-1.4) {一位一个存储单元，读写电路共享\\综合时只是一个“黑盒”，不用优化};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+tensor\_slice 里，\code{tensor\_staging} 的两块寄存器阵列（24576 位和 8192 位）、\code{tensor\_slice} 的 \code{meta\_table\_q}（8192 位）、\code{tensor\_warp\_mma} 的 \code{bundle\_q}（15420 位）等，都属于这一类“大块寄存器”。其中哪些在架构上\textbf{确实需要}每拍并行读出所有位（这种情况只能用触发器），哪些只是“按地址读一行”（适合换成 SRAM），需要结合设计意图判断——这是\textbf{待验证的推测}，日志本身回答不了。
+
+curryGPU 项目自己的 Yosys 流程已经有对应的机制：\code{map\_modules.py} 会把超过 \code{macro\_bits}（默认 4096 位）的推断存储器换成 SRAM 宏单元模型。但要注意，这只对工具能识别为“存储器”（Yosys 里的 memory）的写法有效；像 \code{tensor\_staging} 这样用 generate 循环逐段写出来的寄存器，工具看到的就是一堆普通触发器（推测，需在项目流程中确认）。
+
+\begin{casestudy}[：OpenROAD 流程为什么要设 SYNTH\_MEMORY\_MAX\_BITS]
+OpenROAD-flow-scripts 有一个变量 \code{SYNTH\_MEMORY\_MAX\_BITS}，默认值 4096。官方文档的解释是：理想情况下，远大于 1024 位的 RAM 应该使用真实的 RAM 宏单元（或逼真的 fakeram 模型）；设这个上限的目的，是让\textbf{本该放进宏单元的读写存储器不会悄悄地变成触发器}——超过上限，综合就会报错停下。只读的 ROM 不算在内，因为它本来就会被当作普通逻辑综合。
+
+ORFS 自带的大处理器设计（例如 \code{nangate45/ariane133}、\code{nangate45/black\_parrot}）都把缓存等存储做成了 \code{fakeram45\_*} 宏单元，而不是触发器。
+
+这个设计选择正好对应本案例的问题：如果综合流程里没有类似的“护栏”，几万位的存储可以一声不响地变成几万个触发器和庞大的选择逻辑，面积、功耗和运行时间一起暴涨。
+
+\small 来源：OpenROAD-flow-scripts 文档 FlowVariables 页面（\code{SYNTH\_MEMORY\_MAX\_BITS} 条目）；ORFS 仓库中各设计的 \code{config.mk}。
+\end{casestudy}
+
+\subsubsection{(5) 巨大的 MUX 和变量下标}
+
+RTL 里一行看起来很短的代码，可能生成一个巨大的选择器。tensor\_staging.v 第 274 行：
+
+\begin{lstlisting}[language=Verilog]
+assign rd_b_mux = b_mem[((rd_b_set_i * B_COLS) + rd_b_col_i) * B_BITS +: B_BITS];
+\end{lstlisting}
+
+这是“用变量下标从一个大向量里取出一段”（indexed part-select）。\code{b\_mem} 有 $2\times$\code{B\_COLS}$\times$\code{B\_BITS} 位，取出的每一位都要从所有可能的位置里选一个，等价于一个“宽 \code{B\_BITS}、深 $2\times$\code{B\_COLS}”的多路选择器；如果工具把它当成“通用移位器”处理，逻辑还会更大。
+
+\begin{center}
+\begin{tikzpicture}[font=\small, >=Stealth]
+  \foreach \i in {0,...,7} \node[draw, fill=green!12, minimum width=1.3cm, minimum height=0.45cm, font=\scriptsize] (r\i) at (0,{1.75-0.5*\i}) {第 \i 行};
+  \node[draw, fill=yellow!20, minimum width=1.2cm, minimum height=4.0cm, align=center] (mx) at (3.2,0) {8:1\\MUX\\\scriptsize $\times$ 每一位};
+  \foreach \i in {0,...,7} \draw[->] (r\i.east) -- (mx.west |- r\i.east);
+  \draw[->] (3.2,-2.6) node[below]{变量下标} -- (mx.south);
+  \draw[->] (mx.east) -- ++(1.0,0) node[right]{读出一行};
+  \node[font=\scriptsize, align=left, anchor=west] at (6.0,0.9) {行数越多、每行越宽，\\选择器就越大：\\大致 $\propto$ 行数 $\times$ 位宽};
+  \node[font=\scriptsize, align=left, anchor=west] at (6.0,-0.9) {再乘上“有几个读口”\\（rd\_b\_mux 和 rd\_b1\_mux 两个）};
+\end{tikzpicture}
+\end{center}
+
+类似的还有“上下文保存/恢复”逻辑。DC 日志里有一个设计叫 \code{ctx\_reg\_scan\_s0000b400\_1}，对应的 Building 信息是参数 \code{BITS=32'h0000b400}，即 46080 位。翻 \code{ctx\_reg\_scan.v} 可以看到，它把这么多位的状态按 256 位一拍读出，按地址选择——也就是一个 256 位宽、$46080/256=180$ 选 1 的选择器；它还给每一位提供写回路径。
+
+\begin{casestudy}[：Basilisk——把变量下标改成块选择器，面积少 22\%]
+Basilisk 团队在用 Yosys 综合他们的 Linux 级 RISC-V SoC 时发现：Yosys 把\textbf{变量下标的部分选择}（indexed part-select）当作移位操作展开，产生了大量没用的逻辑。他们写了一个优化 pass，把这类写法映射成块状的多路选择器，仅这一项就让逻辑面积减少 22\%、频率提高 12\%。
+
+加上其他优化（改进的 ABC 脚本、专门的运算单元库），整个 SoC 的综合时间从 5.4 小时降到 2.2 小时，峰值内存从 217 GB 降到 75 GB，逻辑面积从 1.8 MGE 降到 1.1 MGE，频率从 33 MHz 提高到 77 MHz。
+
+启示：\textbf{综合运行时间不只取决于机器有多快，更取决于“喂给工具的是什么结构”}。同一份功能，换一种写法或换一种处理方式，运行时间、内存、面积可以差好几倍。
+
+\small 来源：P. Sauter, T. Benz 等，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，IWLS 2024，arXiv:2405.04257。
+\end{casestudy}
+
+\subsubsection{(6) 约束：过紧，还是不完整？}
+
+约束过紧会让工具在关键路径上反复尝试，运行时间变长。tensor\_slice 的 1.25 ns 是否过紧，日志给出的信息互相矛盾，不能下结论：在 Delay Optimization 阶段（3:22:52）WNS 已经到 0.00，说明在当时的估计下时序是可以满足的；但 WLM 后端优化末尾 WNS 违例又跳到 4067.35（进度表以正数表示违例幅度；单位按库，通常是 ns，待确认）。
+
+更值得注意的是\textbf{约束不完整}。第一张进度表里 WNS 是 1322779392.00，DESIGN RULE COST 是 5.96e12——这样的数值显然不是“逻辑太深”能解释的。一个合理的\textbf{推测}（待验证）是：脚本没有设置 driving cell、load、max\_transition，也没有对复位这类扇出巨大的网络做 \code{set\_ideal\_network}，某些扇出成千上万的线在未加缓冲时算出了极大的翻转时间和延迟，于是工具花了大量时间修设计规则（DRC COST 在 WLM 后端阶段一直停在 268 万左右）。验证方法：在 compile 之前跑 \code{report\_net\_fanout -threshold 1000}，看高扇出网络有哪些；compile 中途或缩小规模后跑 \code{report\_constraint -all\_violators} 看是哪类违例。
+
+\subsubsection{(7) effort 和优化开关}
+
+日志显示了几个默认打开的“重活”：映射优化是 \textbf{Ultra High effort}；开始时有 “Performing power optimization (PWR-850)”；最后一个阶段是 \textbf{Leakage Power Optimization (max\_leakage\_power 0)}。超时时，工具正处在这一步。对于“先拿到一个能看的结果”这个目标，可以先关掉这些优化，或者先用较低的 effort 跑通，再逐步加码。
+
+\subsection{综合判断与下一步}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lXl}
+\toprule
+因素 & 日志中的证据 & 结论性质 \\
+\midrule
+设计规模巨大 & 打平时报告的单元数合计 186 万；面积约 2.0 百万库单位 & 事实 \\
+几乎全部打平 & OPT-775：12066 个层次打平 11801 个 & 事实 \\
+大块寄存器存储 & Inferred memory 表：24576、15420、15360、8192 位等 & 事实（是否该换 SRAM 待验证） \\
+大选择器 & RTL 中的变量下标选择、46080 位的 ctx\_reg\_scan & RTL 事实；对运行时间的影响是推测 \\
+DRC 环境缺失 & 脚本无 driving cell/load/DRC 约束；初始 WNS、DRC COST 数值极大 & 约束是事实；因果是推测 \\
+重度优化开关 & Ultra High effort；超时时处于漏电优化阶段 & 事实 \\
+没有卡死 & 进度表持续更新直到 4:26:16 & 事实（之后约 24 分钟无输出） \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\textbf{下一步建议}（按代价从小到大）：
+\begin{enumerate}
+  \item 只跑到 link，加上 \code{check\_design}、\code{report\_net\_fanout}、按模块统计寄存器位数，先把“输入”的问题看清楚（几分钟）；
+  \item 补全约束：uncertainty、driving cell、load、max\_transition；对复位等网络设 ideal network；
+  \item 先综合一个子模块（例如一条 \code{tensor\_dot\_lane}、一个 \code{tensor\_staging}），量出单个模块的时间和面积，再推算整体；
+  \item 改用分层或自底向上综合（\code{-no\_autoungroup}、对重复模块不打平），并在每一步写出中间结果（\code{.ddc}），超时也不至于一无所获；
+  \item 与 RTL 作者讨论：哪些大寄存器阵列可以换成 SRAM，哪些变量下标选择可以重写；
+  \item 最后才是加机器、加时长。
+\end{enumerate}
+
+\begin{backend}
+curryGPU 自己的 ASIC 流程（\code{rtl/impl/asic/}）走的就是“拆开来做”的路线：\code{run.py} 里把 \code{tensor\_slice} 列入 \code{ELAB\_SPLIT}（elaborate 阶段要拆分处理的大模块名单）；\code{map\_modules.py} 每个模块单独调用一次单线程 Yosys；时序分析用 \code{boundary\_model.py} 生成子模块的边界时序模型再逐级向上做。项目文档 \code{check\_hierarchy\_fanout.md}、\code{check\_levels.md}、\code{check\_clock\_gate.md} 记录了这种分层做法要专门防范的失效方式，例如“子模块内部一个输入接了很多物理引脚、父模块却只算成一个负载”“时钟门控被当作时序边界导致下游时钟丢失”。这说明分层综合不是免费的午餐：它换来了可控的运行时间，但需要额外的检查来保证正确。
+\end{backend}
+
+\begin{summary}
+\begin{enumerate}
+  \item 读报告顺序：check\_design 和警告 → report\_qor → timing/area/power 细节。
+  \item report\_qor 看 WNS、TNS、违例数、逻辑级数、单元数、面积、DRC、编译时间。
+  \item report\_area 看组合与时序面积占比；时序面积占比很高时，要问是不是用触发器搭了存储。
+  \item report\_power 在没有翻转率数据时只适合做相对比较。
+  \item 常见警告：锁存器（补全赋值）、未连接端口（输入必须处理）、多驱动（必须修）、未约束路径（补约束或显式 false path）。
+  \item tensor\_slice：DC 在 17400.9 秒超时，日志显示它没有报错也没有卡死，而是一个至少 186 万单元、几乎完全打平的设计，在 Ultra effort 下一步步优化，到漏电优化阶段时被终止。
+  \item 诊断慢综合：看阶段 → 估规模 → 查打平 → 查触发器存储 → 查大 MUX → 查约束 → 查 effort；先用小代价的手段拿到信息，再决定改流程还是改 RTL。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 某 report\_qor 显示：Critical Path Slack $=-0.12$，Total Negative Slack $=-35.6$，No. of Violating Paths $=812$，Levels of Logic $=42$，时钟周期 1.25 ns。你会先怀疑什么？下一步看哪个报告？
+  \item 下面的代码会推断出什么？怎么改？
+\begin{lstlisting}[language=Verilog]
+always @(*) begin
+  case (op)
+    2'b00: y = a + b;
+    2'b01: y = a - b;
+    2'b10: y = a & b;
+  endcase
+end
+\end{lstlisting}
+  \item report\_area 显示 Noncombinational area 占总面积的 70\%。列出两种可能的原因，以及如何进一步确认。
+  \item 根据本章 tensor\_slice 案例，用自己的话说明“综合超时”和“综合出错”的区别，以及为什么日志里没有 Error 也不代表没有问题。
+  \item 一个读口的写法是 \code{assign d = mem[idx*64 +: 64];}，其中 \code{mem} 是 128 行 $\times$ 64 位。估算这个读口需要多少个“二选一”单元（假设用 2:1 MUX 搭树），并和一块 128$\times$64 的 SRAM 比较。
+  \item 如果你只有 2 小时的综合时间预算，要对 tensor\_slice 得到“大致的面积和时序”，你会怎么安排？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：先看逻辑级数}
+
+最醒目的是 \textbf{Levels of Logic = 42}。1.25 ns 里放 42 级逻辑，平均每级不到 30 ps，在大多数工艺里都很难做到。这通常说明 \textbf{RTL 结构太深}，需要插流水线或重写，而不是靠综合工具。WNS 只差 0.12 ns，但违例路径有 812 条、TNS 为 $-35.6$，说明问题不是一条路径，而是一大类路径。
+
+下一步：\code{report\_timing -max\_paths 20}（或按端点分组）看这 812 条路径的起点和终点集中在哪些模块、经过哪些运算符；再看是不是有漏写的多周期路径。
+
+\subsection*{第 2 题：case 缺 default}
+
+\code{op = 2'b11} 时 \code{y} 没有被赋值，所以 \code{y} 必须保持原值，工具会推断出\textbf{锁存器}。修改方法：
+\begin{lstlisting}[language=Verilog]
+always @(*) begin
+  y = '0;                 // 先给默认值
+  case (op)
+    2'b00: y = a + b;
+    2'b01: y = a - b;
+    2'b10: y = a & b;
+    default: y = '0;      // 或者补 default
+  endcase
+end
+\end{lstlisting}
+两种方法用一种即可。确认方法：重新 elaborate，看 Inferred memory devices 表里不再有 \code{Latch}。
+
+\subsection*{第 3 题：时序面积占 70\%}
+
+可能原因：
+\begin{enumerate}
+  \item \textbf{用触发器搭了大块存储}（寄存器堆、缓冲区、查找表）；
+  \item \textbf{流水线级数很多、位宽很宽}，大量数据寄存器；
+  \item 组合逻辑被大量优化掉了（比如常量传播），显得时序面积比例高。
+\end{enumerate}
+确认方法：看 elaborate 的 Inferred memory devices 表，找出位宽最大的寄存器；用 \code{report\_area -hierarchy} 看哪个模块的时序面积最大；回到 RTL 判断这些寄存器是不是“按地址访问的存储”。
+
+\subsection*{第 4 题：超时 vs 出错}
+
+\textbf{出错}是工具发现了它处理不了的问题（语法错误、无法解析的引用、库缺失），会打印 Error 并停止。\textbf{超时}是工具一直在正常工作，但外部设定的时间到了，任务被强行终止。tensor\_slice 属于后者：\code{errors} 为空，日志里进度表一直在更新。
+
+没有 Error 不代表没问题：日志里有 394445 个潜在问题的提示（LINT-99）、289 条有符号/无符号转换警告、1375 条“寄存器将被删除”的信息——这些都是 Warning 或 Information，不会让工具停下来，但可能意味着设计或约束有毛病。而且，超时本身就是最大的问题：没有网表，后面的流程都无法进行。
+
+\subsection*{第 5 题：变量下标读口的代价}
+
+128 行选 1 行，用 2:1 MUX 搭树需要 $128-1=127$ 个 2:1 MUX（每一位）。64 位就是 $127\times 64 = 8128$ 个 2:1 MUX，还没算 128$\times$64 $=$ 8192 个存储触发器和写入逻辑。
+
+一块 128$\times$64 的 SRAM 宏单元：存储单元是 8192 个 6 管单元，读出靠共享的位线和灵敏放大器，地址译码也是共享的。面积通常比“8192 个触发器 + 8128 个 MUX + 写逻辑”小得多（具体比例要看工艺和 SRAM 编译器）。更重要的是：SRAM 在综合里是黑盒，不消耗任何综合时间。代价是 SRAM 每拍只能读出有限的几行，并且有自己的时序要求；如果设计要求所有位每拍同时可见，就不能用 SRAM。
+
+\subsection*{第 6 题：2 小时的预算}
+
+一个可行的安排：
+\begin{enumerate}
+  \item 前 10 分钟：只跑到 link，加 check\_design、高扇出报告，确认没有致命问题；
+  \item 补上 driving cell、load、uncertainty、max\_transition，对复位设 ideal network；
+  \item 分别综合几个代表性子模块（一条 \code{tensor\_dot\_lane}、\code{tensor\_staging}、\code{tensor\_warp\_mma}），用 \code{compile\_ultra -no\_autoungroup}，必要时先关掉漏电优化，得到每个子模块的面积和时序；
+  \item 按例化次数相乘，估算总面积（例如 lane 面积 $\times$ 64）；
+  \item 记录每个子模块的运行时间，判断完整综合大概需要多久、是否需要自底向上的方案。
+\end{enumerate}
+这样 2 小时内能拿到一个“误差可接受、可以指导决策”的估计，而不是又一个超时。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+{\raggedright
+\begin{itemize}
+  \item P. Sauter, T. Benz, P. Scheffler, F. K. Gürkaynak, L. Benini，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，IWLS 2024：\texttt{https:/\allowbreak{}/\allowbreak{}arxiv.\allowbreak{}org/\allowbreak{}abs/\allowbreak{}2405.\allowbreak{}04257}
+  \item OpenROAD-flow-scripts 流程变量（\code{SYNTH\_MEMORY\_MAX\_BITS}、\code{SYNTH\_HIERARCHICAL} 等）：\texttt{https:/\allowbreak{}/\allowbreak{}openroad-\allowbreak{}flow-\allowbreak{}scripts.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}user/\allowbreak{}FlowVariables.\allowbreak{}html}
+  \item Yosys 官方文档：\texttt{https:/\allowbreak{}/\allowbreak{}yosyshq.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}projects/\allowbreak{}yosys/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}}
+  \item Synopsys Design Compiler 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}synopsys.\allowbreak{}com/\allowbreak{}implementation-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}rtl-\allowbreak{}synthesis-\allowbreak{}test/\allowbreak{}design-\allowbreak{}compiler.\allowbreak{}html}
+  \item curryGPU 项目文档：\code{rtl/impl/asic/check\_hierarchy\_fanout.md}、\code{check\_levels.md}、\code{check\_clock\_gate.md}（只读）
+\end{itemize}
+}
+\endgroup

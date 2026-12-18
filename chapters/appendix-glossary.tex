@@ -1,0 +1,187 @@
+\chapter{术语表}
+\begingroup\sloppy
+本表按主题收录全书常用术语，共 148 条。“中文”一列给出本书采用的译名；有些工具名、格式名业内习惯直接用英文，中文一栏照写原名。
+
+{\small
+\begin{longtable}{>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{3.2cm}>{\raggedright\arraybackslash}p{7.8cm}}
+\toprule
+英文 & 中文 & 一句话解释 \\
+\midrule
+\endfirsthead
+\toprule
+英文 & 中文 & 一句话解释 \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+\multicolumn{3}{l}{\textbf{数字电路基础}} \\
+\addlinespace[2pt]
+Clock & 时钟 & 周期性方波，决定触发器何时采样。 \\
+Clock Gating & 时钟门控 & 在不需要时关断某部分时钟以省功耗的技术。 \\
+Clock Period / Frequency & 时钟周期 / 频率 & 一拍的时长与每秒拍数，互为倒数，如 1.25\,ns 对应 800\,MHz。 \\
+CMOS & 互补金属氧化物半导体 & 用 PMOS 和 NMOS 成对搭建逻辑门的工艺技术，几乎所有数字芯片都基于它。 \\
+Combinational Logic & 组合逻辑 & 输出只取决于当前输入、没有记忆的电路。 \\
+Drive Strength & 驱动强度 & 单元输出电流能力，常用 X1、X2、X4 表示。 \\
+Fanout & 扇出 & 一个输出驱动的输入端个数；扇出越大负载越重。 \\
+Flip-Flop (DFF) & 触发器 & 在时钟边沿采样并保存 1 位数据的时序单元。 \\
+Latch & 锁存器 & 电平敏感的存储单元，时钟有效期间输出跟随输入。 \\
+Load Capacitance & 负载电容 & 输出端要充放电的总电容，来自后级输入和连线。 \\
+Logic Gate & 逻辑门 & 实现与、或、非等布尔函数的电路，如 NAND2、INV。 \\
+Netlist & 网表 & 由单元实例和连线组成的电路描述。 \\
+RTL & 寄存器传输级 & 用寄存器和其间的组合逻辑描述电路的抽象层次，通常用 Verilog 写。 \\
+Sequential Logic & 时序逻辑 & 带存储单元、输出还取决于历史状态的电路。 \\
+SRAM & 静态随机存储器 & 用锁存结构保存数据的存储器，芯片里常以宏单元形式出现。 \\
+Standard Cell & 标准单元 & 预先设计好版图、高度统一的逻辑门或触发器，供工具拼装芯片。 \\
+Transistor & 晶体管 & 受栅极电压控制的开关，是逻辑门的基本元件。 \\
+Verilog / SystemVerilog & Verilog 硬件描述语言 & 描述数字电路的语言，SystemVerilog 是其扩展。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{静态时序分析（STA）}} \\
+\addlinespace[2pt]
+Arrival Time & 到达时间 & 信号实际到达终点的时刻。 \\
+Clock Jitter & 时钟抖动 & 时钟边沿相对理想位置的随机偏移。 \\
+Clock Latency & 时钟延迟 & 时钟从源头到触发器时钟端的延迟。 \\
+Clock Skew & 时钟偏斜 & 同一时钟到达不同触发器的时间差。 \\
+Clock Uncertainty & 时钟不确定度 & STA 中为抖动、偏斜等预留的额外余量。 \\
+Clock-to-Q Delay & 时钟到输出延迟 & 时钟沿到来后触发器输出变化所需的时间。 \\
+Critical Path & 关键路径 & 延迟最长、最限制频率的路径。 \\
+False Path & 伪路径 & 逻辑上存在但不需要做时序检查的路径。 \\
+Hold Time & 保持时间 & 数据必须在时钟沿之后保持不变的最短时间。 \\
+Ideal / Propagated Clock & 理想时钟 / 传播时钟 & CTS 前假设无延迟的时钟 / CTS 后按真实时钟树计算的时钟。 \\
+Input / Output Delay & 输入 / 输出延迟 & 约束端口外部电路占用的时间。 \\
+Logic Level & 逻辑级数 & 一条路径上串联的组合单元个数。 \\
+Multicycle Path & 多周期路径 & 允许用多个时钟周期完成传输的路径。 \\
+OCV & 片上偏差 & 同一芯片不同位置的器件参数差异。 \\
+PVT Corner & 工艺角 & 工艺、电压、温度的某种组合，如 tt\_v0p9\_25c。 \\
+Required Time & 要求时间 & 信号最晚（或最早）必须到达终点的时刻。 \\
+SDC & Synopsys 设计约束 & 描述时钟、IO 延迟、例外路径等时序约束的 Tcl 格式。 \\
+Setup Time & 建立时间 & 数据必须在时钟沿之前稳定的最短时间。 \\
+Slack & 裕量 & setup 为要求时间减到达时间，hold 为到达时间减要求时间，负值表示违例。 \\
+Slew / Transition & 转换时间 & 信号从低到高（或高到低）跳变所需的时间。 \\
+STA & 静态时序分析 & 不用仿真、穷举所有路径计算时序是否满足的方法。 \\
+Timing Path & 时序路径 & 从起点（输入端口或触发器）到终点（输出端口或触发器）的一条信号路径。 \\
+TNS & 总负裕量 & 所有违例端点负 slack 之和，衡量违例的总体严重程度。 \\
+Unconstrained Path & 未约束路径 & 没有被任何时钟约束覆盖、因而不被检查的路径。 \\
+Virtual Clock & 虚拟时钟 & 不接任何端口、只用来描述外部时序参考的时钟。 \\
+WNS & 最差负裕量 & 所有路径中最差的负 slack（无违例时为 0）。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{逻辑综合}} \\
+\addlinespace[2pt]
+ABC & ABC 逻辑优化工具 & 伯克利开发的逻辑优化与映射工具，Yosys 用它做工艺映射。 \\
+Area & 面积 & 单元或设计所占的硅面积，常用 $\mu$m$^2$ 或 mm$^2$。 \\
+Dont Use & 禁用单元 & 设置为不让工具使用的单元。 \\
+Elaboration & 展开 & 读入 RTL、确定层次、展开参数和 generate 的步骤。 \\
+Equivalence Checking & 等价性检查 & 用形式化方法证明两个电路功能相同。 \\
+Flatten & 展平 & 去掉模块层次，把整个设计作为一个整体。 \\
+Gate Equivalent (GE) & 等效门 & 以 NAND2 面积为单位的面积度量。 \\
+Hierarchical Synthesis & 层次化综合 & 按模块分别综合再组合的方式，适合大设计。 \\
+Liberty (.lib) & Liberty 时序库 & 描述单元时序、功耗、面积的文本格式库文件。 \\
+Logic Synthesis & 逻辑综合 & 把 RTL 转换成门级网表的过程。 \\
+NLDM & 非线性延迟模型 & 用输入转换时间和负载电容查表得到延迟的模型。 \\
+Pipelining & 流水线 & 在长路径中插入寄存器分段以提高频率。 \\
+Retiming & 重定时 & 在不改变功能的前提下移动寄存器位置以平衡路径。 \\
+Technology Mapping & 工艺映射 & 把通用逻辑映射成具体单元库中的单元。 \\
+Tie Cell & 常量单元 & 输出固定 0 或 1 的单元，用来接常量。 \\
+Wire Load Model & 线负载模型 & 综合时按扇出估计连线电容的统计模型。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{物理实现}} \\
+\addlinespace[2pt]
+Antenna Effect & 天线效应 & 制造中长金属线积累电荷损伤栅氧的现象。 \\
+Aspect Ratio & 高宽比 & 核心区高度与宽度之比。 \\
+Buffer & 缓冲器 & 不改变逻辑、用来增强驱动或隔离负载的单元。 \\
+Clock Tree & 时钟树 & 由时钟缓冲器组成、从时钟源扇出到触发器的网络。 \\
+Congestion & 拥塞 & 某区域需要的布线资源超过可用资源。 \\
+Crosstalk & 串扰 & 相邻信号线之间的耦合干扰。 \\
+CTS & 时钟树综合 & 构建把时钟分配到所有触发器的缓冲器树。 \\
+Detailed Placement & 详细布局 & 把单元合法化到行和站点上、消除重叠的阶段。 \\
+Detailed Routing & 详细布线 & 在全局布线指引下画出满足设计规则的具体走线。 \\
+Die / Core & 晶粒 / 核心区 & 整个芯片区域 / 其中摆放标准单元的区域。 \\
+Endcap & 端帽单元 & 放在单元行两端的特殊单元。 \\
+Filler Cell & 填充单元 & 填补单元行空隙、保证阱和电源轨连续的单元。 \\
+Floorplan & 布局规划 & 确定芯片尺寸、宏单元位置、电源规划等的第一步。 \\
+GCell & 全局布线格 & 全局布线时把芯片划分成的小方格。 \\
+Global Placement & 全局布局 & 求出单元大致位置、允许重叠的阶段。 \\
+Global Routing & 全局布线 & 以 GCell 为单位规划每根线经过的区域和层。 \\
+Halo / Blockage & 光环 / 阻挡区 & 宏单元周围或指定区域禁止摆放或布线的区域。 \\
+Hierarchical Design & 层次化物理设计 & 把大芯片分块实现、再在上层组装的方法。 \\
+IO Pin & IO 引脚 & 模块或芯片对外连接的引脚。 \\
+IR Drop & 电压降 & 电流流过电源网络电阻产生的电压损失。 \\
+Legalization & 合法化 & 让单元位置满足行、站点、不重叠等规则。 \\
+Macro & 宏单元 & SRAM、IP 等预先做好的大块电路。 \\
+Metal Fill & 金属填充 & 为满足金属密度规则加入的无功能金属。 \\
+Metal Layer & 金属层 & 用于布线的导电层，如 M1、M2。 \\
+Overflow & 溢出 & 全局布线中需求超过容量的数量，衡量拥塞。 \\
+Parasitics & 寄生参数 & 连线和器件带来的寄生电阻和电容。 \\
+PDN & 电源网络 & 把电源和地输送到所有单元的金属网格。 \\
+Placement & 布局 & 确定每个标准单元位置的步骤。 \\
+Placement Density & 布局密度 & 局部区域内单元面积所占比例。 \\
+Power Ring / Stripe / Rail & 电源环 / 电源条 / 电源轨 & 电源网络的组成部分，分别在外圈、跨区域和沿单元行。 \\
+Resizing (Upsizing) & 尺寸调整 & 把单元换成更大或更小的版本以改善时序或功耗。 \\
+Routing & 布线 & 用金属线和通孔实现所有连接。 \\
+Site & 站点 & 单元行中的最小摆放格位。 \\
+Standard Cell Row & 标准单元行 & 核心区里按单元高度排好的摆放行。 \\
+Tap Cell & 阱接触单元 & 把阱和衬底接到电源、防止闩锁的单元。 \\
+Track & 布线轨道 & 每层金属上允许走线的中心线。 \\
+Utilization & 利用率 & 单元总面积占核心区面积的比例。 \\
+Via & 通孔 & 连接上下两层金属的导电孔。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{签核}} \\
+\addlinespace[2pt]
+DRC & 设计规则检查 & 检查版图是否满足代工厂的几何规则。 \\
+DVFS & 动态调压调频 & 根据负载动态调整工作电压和时钟频率以节省功耗。 \\
+Dynamic Power & 动态功耗 & 电路翻转时充放电消耗的功耗，与频率成正比。 \\
+ECO & 工程变更 & 在已完成的设计上做小范围修改。 \\
+Electromigration (EM) & 电迁移 & 大电流长期冲刷金属导致断线的可靠性问题。 \\
+ERC & 电气规则检查 & 检查浮空输入、悬空阱、电源短路等电气连接问题。 \\
+LEC & 逻辑等价性检查 & 形式验证 RTL 与网表（或修改前后网表）逻辑功能是否一致。 \\
+Leakage Power & 漏电功耗 & 晶体管关断时仍漏出的电流造成的功耗。 \\
+LVS & 版图与原理图一致性检查 & 检查版图提取出的电路是否与网表一致。 \\
+MCMM & 多模式多工艺角 & 同时在多种工作模式和工艺角下分析和优化。 \\
+Parasitic Extraction & 寄生提取 & 从版图中计算连线寄生电阻电容。 \\
+Power Gating & 电源关断 & 空闲时切断模块供电以消除漏电功耗。 \\
+PPA & 性能、功耗、面积 & 衡量芯片设计质量的三个核心指标。 \\
+Signoff & 签核 & 交付制造前的最终检查与确认。 \\
+Signoff STA & 签核时序分析 & 用签核级寄生和工艺角做的最终时序分析。 \\
+Spare Cell & 备用单元 & 预先散放的未连接逻辑门，供后期金属层 ECO 使用。 \\
+Tapeout & 流片 & 把最终版图交给代工厂制造。 \\
+Timing Closure & 时序收敛 & 让所有路径都满足时序要求的过程。 \\
+UPF & 统一功耗格式 & 描述多电压域、电源关断等低功耗意图的标准格式。 \\
+VCD / SAIF & 波形 / 翻转率文件 & 记录信号翻转波形（VCD）或统计翻转率（SAIF）用于功耗分析。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{文件格式}} \\
+\addlinespace[2pt]
+CDL / SPICE Netlist & 晶体管级网表 & 用于 LVS 和电路仿真的晶体管级描述。 \\
+DEF & 设计交换格式 & 描述单元位置、连线等布局布线结果的文本格式。 \\
+GDSII (.gds) & GDSII 版图格式 & 交给代工厂的二进制版图格式。 \\
+LEF & 库交换格式 & 描述单元外形、引脚和工艺层信息的物理库格式。 \\
+OASIS & OASIS 版图格式 & 比 GDSII 更紧凑的版图格式。 \\
+ODB & OpenDB 数据库 & OpenROAD 保存设计状态的二进制数据库文件。 \\
+PDK & 工艺设计套件 & 代工厂提供的器件模型、规则、库等全套文件。 \\
+RTLIL & RTLIL 中间表示 & Yosys 内部使用的电路表示格式。 \\
+SDF & 标准延迟格式 & 记录单元和连线延迟，常用于带时序的门级仿真。 \\
+SPEF & 标准寄生交换格式 & 记录提取出的寄生参数，供 STA 使用。 \\
+Tech LEF & 工艺 LEF & 只含金属层、通孔、设计规则的 LEF 文件。 \\
+Verilog Netlist (.v) & Verilog 网表 & 用 Verilog 语法写的门级连接描述。 \\
+\midrule
+\multicolumn{3}{l}{\textbf{工具}} \\
+\addlinespace[2pt]
+ASAP7 & ASAP7 预测性 PDK & ASU 与 ARM 合作的 7\,nm 学术 PDK，不可流片。 \\
+Calibre & Calibre & Siemens EDA 的物理验证工具。 \\
+Design Compiler (DC) & Design Compiler & Synopsys 的逻辑综合工具。 \\
+Docker & Docker & 把软件和依赖打包成容器运行的工具。 \\
+EDA & 电子设计自动化 & 辅助设计芯片的软件工具的统称。 \\
+Genus & Genus & Cadence 的逻辑综合工具。 \\
+IC Compiler II & IC Compiler II & Synopsys 的布局布线工具。 \\
+Innovus & Innovus & Cadence 的布局布线工具。 \\
+KLayout & KLayout & 开源版图查看与编辑工具，也可跑 DRC/LVS。 \\
+Makefile & Makefile & make 工具读取的构建规则文件，ORFS 用它组织流程。 \\
+Nangate45 / FreePDK45 & 45\,nm 开放单元库 & 基于 FreePDK45 的开放标准单元库，用于教学研究。 \\
+OpenROAD & OpenROAD & 开源布局规划到布线的集成工具。 \\
+OpenSTA & OpenSTA & 开源静态时序分析引擎，集成在 OpenROAD 中。 \\
+ORFS & OpenROAD 流程脚本 & 把 Yosys、OpenROAD、KLayout 串成完整流程的开源脚本。 \\
+PrimeTime & PrimeTime & Synopsys 的签核时序分析工具。 \\
+SkyWater 130 (sky130) & sky130 开源 PDK & SkyWater 130\,nm 工艺的开源 PDK，可流片。 \\
+Tcl & Tcl 脚本语言 & 大多数 EDA 工具使用的命令脚本语言。 \\
+Yosys & Yosys & 开源逻辑综合工具。 \\
+\end{longtable}
+}
+\endgroup

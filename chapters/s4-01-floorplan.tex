@@ -1,0 +1,698 @@
+\chapter{布局规划 Floorplan}
+
+\begin{goal}
+\begin{itemize}
+  \item 分清 die（裸片）和 core（核心区），会用利用率、长宽比算出芯片该画多大
+  \item 知道标准单元行（row）是什么，为什么相邻两行要上下翻转
+  \item 知道 IO pad 和 pin 怎么摆
+  \item 掌握宏单元（SRAM 等）的摆放原则：靠边、引脚朝里、留通道、加 halo 和布局阻挡
+  \item 能看着一张 floorplan 说出它好在哪、坏在哪，以及它会怎样影响后面的时序和拥塞
+\end{itemize}
+\end{goal}
+
+前面几部分讲的都是“逻辑”：综合把 RTL 变成了门级网表，网表里写着用了哪些单元、谁连着谁。但网表里\textbf{没有任何位置信息}，没有说哪个单元放在芯片的哪个角落。从这一章开始，我们进入\textbf{物理实现}（physical implementation）：给每个东西找一个真实的位置，再用真实的金属线把它们连起来。
+
+物理实现的第一步，叫\textbf{布局规划}（floorplan）。
+
+\section{打个比方：装修前先画户型图}
+
+假设你买了一套毛坯房，要放进去：一张床、一个大衣柜、一个冰箱、一张餐桌，还有几百件小东西（锅碗瓢盆、书、衣服）。
+
+聪明的做法不是把东西一股脑搬进去再说，而是\textbf{先画一张户型图}：
+\begin{itemize}
+  \item 房子多大？（面积够不够，留多少走道）
+  \item 门开在哪？（大门 = 芯片和外界连接的 IO）
+  \item 大件放哪？（床、衣柜、冰箱 = 宏单元，比如 SRAM，体积大、挪不动）
+  \item 走道留多宽？（走道 = 布线通道，太窄了人过不去）
+  \item 哪些区域不许放东西？（比如暖气片前面 = 布局阻挡）
+\end{itemize}
+
+大件先定好位置，剩下的小东西（标准单元）再交给工具自动去摆。\textbf{大件一旦放错，后面怎么收拾都别扭}：冰箱放在卧室最里面，每天做饭都要多走很多路。芯片也一样，floorplan 定下的格局，后面的布局、时钟树、布线都只能在这个格局里修修补补。
+
+\begin{keypoint}
+Floorplan 决定的是“格局”：芯片多大、形状如何、IO 在哪、大块头放哪、哪里留路。
+它做得好不好，往往决定了后面时序能不能收敛、布线能不能布通。业内常说“floorplan 定生死”，并不夸张。
+\end{keypoint}
+
+\section{die、core 与 IO 环}
+
+先认识几个最基本的区域。图~\ref{s4-01:fig-die-core} 是一颗芯片的俯视示意图。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+  % die
+  \draw[very thick,fill=gray!8] (0,0) rectangle (10,7);
+  % pad ring
+  \foreach \x in {1.2,2.1,...,8.4} {
+    \draw[fill=orange!30] (\x,6.25) rectangle ++(0.6,0.6);
+    \draw[fill=orange!30] (\x,0.15) rectangle ++(0.6,0.6);
+  }
+  \foreach \y in {1.2,2.1,...,5.2} {
+    \draw[fill=orange!30] (0.15,\y) rectangle ++(0.6,0.6);
+    \draw[fill=orange!30] (9.25,\y) rectangle ++(0.6,0.6);
+  }
+  % corner cells
+  \foreach \p in {(0.15,0.15),(9.25,0.15),(0.15,6.25),(9.25,6.25)}
+    \draw[fill=gray!40] \p rectangle ++(0.6,0.6);
+  % core
+  \draw[thick,blue!60!black,fill=blue!5] (1.6,1.6) rectangle (8.4,5.4);
+  \foreach \y in {1.6,1.9,...,5.2} \draw[blue!25] (1.6,\y) -- (8.4,\y);
+  \node[fill=blue!5,font=\small,align=center] at (5,3.5) {core（核心区）\\ 标准单元和宏单元都放在这里};
+  % margin annotation
+  \draw[<->,red!70!black] (4.0,0.75) -- (4.0,1.6);
+  \node[red!70!black,font=\scriptsize,anchor=west] at (4.1,1.17) {core 到 IO 环的间距};
+  % labels
+  \draw[->] (11,7.3) node[right,font=\small]{die（裸片）的边界} -- (9.6,7.0);
+  \draw[->] (11,6.55) node[right,font=\small]{IO pad} -- (9.9,6.55);
+  \draw[->] (11,0.45) node[right,font=\small]{角单元（corner）} -- (9.9,0.45);
+  \draw[->] (11,3.5) node[right,font=\small,align=left]{IO 环（pad ring）} -- (9.9,3.5);
+  \draw[->] (11,1.9) node[right,font=\small,align=left]{单元行（row）} -- (8.45,1.9);
+\end{tikzpicture}
+\caption{芯片俯视示意图：最外面是 die，沿四周一圈是 IO pad，中间是 core}
+\label{s4-01:fig-die-core}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{die（裸片）}：从晶圆上切下来的那一小块硅片的全部面积。我们最终交给工厂的版图就是一个 die。
+  \item \textbf{IO pad}：芯片和外界（封装、电路板）打交道的“大门”。每个 pad 里有一块比较大的金属（用来打线或者放凸点）以及保护电路（防静电）和驱动电路。四角还有专门的\textbf{角单元}（corner cell），把四条边的 pad 环接起来。
+  \item \textbf{core（核心区）}：真正放逻辑电路的地方。标准单元、SRAM 这些都放在 core 里。core 和 IO 环之间通常留一圈空隙，后面要在这里放\textbf{电源环}（见《电源网络与 IR drop》一章）。
+\end{itemize}
+
+注意：如果我们做的不是整颗芯片，而是芯片里的一个\textbf{模块}（block，比如一个 GPU 的计算单元），那么这个模块没有 IO pad，只有\textbf{引脚}（pin）。模块的 “die” 其实就是模块的外框，这时 die 和 core 往往只差一圈很窄的边。后面第~\ref{s4-01:sec-io} 节会再对比。
+
+\section{单元行 row：标准单元的“停车位”}
+
+标准单元不是随便放的。还记得第一部分讲过，标准单元库里所有单元\textbf{一样高}（高度叫“单元高度”或“轨道数”，比如常说的 9T、7.5T 单元），只是宽度不同。这样设计的目的，就是让它们能像停车一样，一格一格地停进整齐的\textbf{行}（row）里。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  % rows
+  \foreach \r/\o in {0/N,1/FS,2/N,3/FS} {
+    \pgfmathsetmacro{\y}{\r*1.2}
+    \draw[gray!60] (0,\y) rectangle (11,\y+1.2);
+    \node[font=\scriptsize,gray] at (11.6,\y+0.6) {\o};
+  }
+  % rails: row0 bottom VSS, top VDD; row1 flipped: bottom VDD top VSS...
+  \foreach \y/\n/\c in {0/VSS/blue!60,1.2/VDD/red!60,2.4/VSS/blue!60,3.6/VDD/red!60,4.8/VSS/blue!60} {
+    \fill[\c] (0,\y-0.07) rectangle (11,\y+0.07);
+    \node[left,font=\scriptsize,text=\c] at (0,\y) {\n};
+  }
+  % sites
+  \foreach \x in {0,0.5,...,10.5} \draw[gray!30] (\x,0) -- (\x,4.8);
+  % cells
+  \foreach \x/\w/\r/\n in {0.5/1/0/INV, 1.5/2/0/NAND2, 4/3/0/DFF, 7.5/1.5/0/BUF,
+                           1/2.5/1/NOR3, 3.5/1/1/INV, 6/3/1/DFF,
+                           0/3/2/DFF, 3.5/2/2/AOI21, 6/1.5/2/NAND2, 8/1/2/INV,
+                           2/1.5/3/BUF, 5/2/3/XOR2, 8.5/2/3/NOR2} {
+    \pgfmathsetmacro{\y}{\r*1.2}
+    \draw[fill=green!20] (\x,\y+0.1) rectangle (\x+\w,\y+1.1);
+    \node[font=\scriptsize] at (\x+\w/2,\y+0.6) {\n};
+  }
+  \draw[<->] (-1.4,0) -- (-1.4,1.2) node[midway,left,font=\scriptsize,align=right]{行高\\ = 单元高};
+  \draw[<->] (0,-0.35) -- (0.5,-0.35) node[midway,below,font=\scriptsize]{site};
+  \node[font=\scriptsize,align=left,anchor=west] at (11.9,2.4) {行的方向：\\ N = 正放\\ FS = 上下翻转};
+\end{tikzpicture}
+\caption{单元行示意：每一行的高度等于标准单元的高度，宽度方向被切成一个个 site；相邻两行上下翻转，共用中间的电源轨}
+\label{s4-01:fig-rows}
+\end{figure}
+
+看图~\ref{s4-01:fig-rows}，有几个要点：
+
+\begin{enumerate}
+  \item \textbf{行高 = 标准单元高度}。每个单元的上边沿是电源 VDD，下边沿是地 VSS（这两条横线叫\textbf{电源轨}，power rail）。单元一放进行里，它的电源轨就和行里的电源轨对齐、自动连上。
+  \item \textbf{site（格点）}：行在宽度方向上被切成一个个最小的格子，叫 site。单元的宽度都是 site 宽度的整数倍，放的时候左边沿必须落在格子上。这就像停车位上画的线。
+  \item \textbf{相邻两行上下翻转}。第 0 行正放（下 VSS 上 VDD），第 1 行翻过来（下 VDD 上 VSS）。这样第 0 行顶上的 VDD 和第 1 行底下的 VDD 是\textbf{同一条线}，两行共用，省一半电源轨的面积。图中右侧的 N、FS 就是行的方向（FS = flip south，上下翻转）。
+\end{enumerate}
+
+\begin{backend}
+在 OpenROAD 里，\code{initialize\_floorplan} 命令用 \code{-site} 参数指定单元行用的 site，它会自动在 core 里一行一行地“画停车位”。之后放 SRAM 时，SRAM 压住的那些行会被切断。
+\end{backend}
+
+\section{芯片该画多大：利用率与长宽比}
+
+\subsection{利用率（utilization）}
+
+\textbf{利用率}（utilization）就是“东西占了房子的百分之多少”：
+\[
+\text{利用率} = \frac{\text{单元面积之和}}{\text{core 面积}}
+\]
+
+为什么不能做到 100\%？因为：
+\begin{itemize}
+  \item 单元之间要\textbf{走线}。单元摆得太挤，线就没地方走（这叫\textbf{拥塞}，congestion）。
+  \item 后面的步骤还要\textbf{加东西}：布局时插缓冲器、换大单元，时钟树要加几百上千个时钟缓冲器，修 hold 还要加延迟单元。现在不留地方，到时候没处放。
+  \item 还要放一些“后勤”单元：tap cell、去耦电容等（见下一章）。
+\end{itemize}
+
+一般起步时利用率常设在 50\%--70\% 左右（经验范围，具体看工艺、设计和布线层数）。例如 OpenROAD 官方流程脚本里 sky130 工艺跑 ibex 处理器核的配置里，\code{CORE\_UTILIZATION} 就设成了 50。
+
+\begin{pitfall}
+利用率有两种常见算法，读报告时一定先看清楚是哪种：
+\begin{enumerate}
+  \item \textbf{全部算}：（标准单元面积 + 宏单元面积）÷ core 面积
+  \item \textbf{只算标准单元}：标准单元面积 ÷（core 面积 $-$ 宏单元面积 $-$ 阻挡区面积）
+\end{enumerate}
+宏单元多的设计，两种算法能差很多。第 2 种更能反映“标准单元到底挤不挤”。
+\end{pitfall}
+
+\subsection{长宽比（aspect ratio）}
+
+面积定了，形状还可以变。\textbf{长宽比}（aspect ratio）描述 core 是方的还是扁的。OpenROAD 里定义为 \textbf{高 ÷ 宽}，默认 1.0（正方形）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.8]
+  \draw[thick,fill=blue!8] (0,0) rectangle (3.78,3.78);
+  \node[align=center,font=\small] at (1.89,1.89) {长宽比 1.0\\ 756 $\times$ 756 µm};
+  \begin{scope}[xshift=5.2cm]
+    \draw[thick,fill=blue!8] (0,0.5) rectangle (5.35,3.17);
+    \node[align=center,font=\small] at (2.67,1.84) {长宽比 0.5\\ 1069 $\times$ 535 µm};
+  \end{scope}
+  \node[font=\small] at (5.5,-0.6) {两个 core 面积都是 0.571 mm\textsuperscript{2}，只是形状不同（示意，按比例画）};
+\end{tikzpicture}
+\caption{同样面积，不同长宽比}
+\label{s4-01:fig-ar}
+\end{figure}
+
+一般优先用接近正方形的形状，原因是：同样面积下，正方形里任意两点之间的平均距离最短，连线短、延迟小。只有在特殊情况下才用扁长的形状：比如这个模块要塞进上一级芯片里一个细长的空位，或者它的数据是一端进、另一端出的流水线。
+
+\subsection{算例：从单元面积算出芯片尺寸}
+
+\textbf{例 1（没有宏单元）}：综合后标准单元总面积 $400\,000$ µm$^2$（0.4 mm$^2$），目标利用率 70\%，长宽比 1.0，core 四周各留 10 µm 给电源环。单元行高按 2.72 µm 算（这是 sky130 高密度库 \code{unithd} 的行高）。
+
+\begin{enumerate}
+  \item core 面积 $= 400\,000 \div 0.7 = 571\,429$ µm$^2$
+  \item 长宽比 1.0，所以 core 边长 $= \sqrt{571\,429} \approx 755.9$ µm
+  \item die 边长 $= 755.9 + 10 + 10 = 775.9$ µm
+  \item 单元行数 $= 755.9 \div 2.72 \approx 277.9$，只能取整，所以是 277 行（工具会把 core 高度微调到行高的整数倍）
+\end{enumerate}
+
+如果长宽比改成 0.5：宽 $= \sqrt{571\,429 \div 0.5} \approx 1069$ µm，高 $= 1069 \times 0.5 \approx 535$ µm，这就是图~\ref{s4-01:fig-ar} 右边那个扁的。
+
+这正是 OpenROAD 文档里给出的公式：
+\begin{gather*}
+\text{core\_area} = \frac{\text{design\_area}}{\text{utilization}/100}\\
+\text{core\_width} = \sqrt{\frac{\text{core\_area}}{\text{aspect\_ratio}}},\qquad
+\text{core\_height} = \text{core\_width}\times\text{aspect\_ratio}
+\end{gather*}
+
+\textbf{例 2（有宏单元）}：同样的标准单元，再加两块 SRAM，每块 $200 \times 300$ µm，即一共 $120\,000$ µm$^2$。我们希望\textbf{标准单元那部分}的利用率仍是 70\%（第 2 种算法）。
+
+\begin{enumerate}
+  \item 标准单元需要的地盘 $= 400\,000 \div 0.7 = 571\,429$ µm$^2$
+  \item 再加上 SRAM 本身：core 面积 $= 571\,429 + 120\,000 = 691\,429$ µm$^2$
+  \item 边长 $\approx 831.5$ µm
+  \item 如果按第 1 种算法算利用率：$(400\,000+120\,000) \div 691\,429 \approx 75.2\%$
+\end{enumerate}
+
+同一个芯片，报告里可以写“70\%”，也可以写“75\%”，这就是上面常见误区里说的。实际上 SRAM 四周还要留 halo 和通道（后面讲），所以真实需要的面积还要再多一点。
+
+\begin{tryit}
+在 OpenROAD 里，例 1 可以写成（site 名以 sky130hd 为例）：
+\begin{lstlisting}[language=Tcl]
+# 方法一：给利用率和长宽比，让工具算尺寸
+initialize_floorplan -utilization 70 -aspect_ratio 1.0 \
+    -core_space 10 -site unithd
+# 方法二：直接给 die 和 core 的坐标（单位 µm）
+initialize_floorplan -die_area {0 0 775.9 775.9} \
+    -core_area {10 10 765.9 765.9} -site unithd
+# initialize_floorplan 会清掉布线轨道，要重新生成
+make_tracks
+\end{lstlisting}
+两种方法二选一，官方文档特别提醒不要同时给，否则结果不可预料。
+\end{tryit}
+
+\subsection{IO 限制与 core 限制}
+
+整颗芯片还有一种情况：芯片里逻辑不多，但要的 IO 很多。比如需要 200 个 pad，每个 pad 沿边方向占 60 µm（示意数字），四条边加起来至少要 $200 \times 60 = 12\,000$ µm 的周长，也就是每条边至少 3 mm，die 至少 $3 \times 3 = 9$ mm$^2$。如果逻辑本身只需要 2 mm$^2$，那 die 大小是被 IO 数量“撑大”的，这叫\textbf{IO 限制}（pad-limited）；反过来，die 大小由逻辑面积决定，叫\textbf{core 限制}（core-limited）。
+
+IO 限制的芯片里 core 会有大量空地，这时可以用错开两排的 pad（staggered pad）、或者改用面阵凸点（flip-chip，pad 分布在整个芯片表面而不只是四周）来缩小芯片。
+
+\section{IO pad 与 pin 的摆放}
+\label{s4-01:sec-io}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  % left: full chip with pads
+  \draw[very thick,fill=gray!8] (0,0) rectangle (5,5);
+  \foreach \i in {0,...,5} {
+    \draw[fill=orange!30] (0.55+\i*0.7,4.45) rectangle ++(0.5,0.45);
+    \draw[fill=orange!30] (0.55+\i*0.7,0.1) rectangle ++(0.5,0.45);
+    \draw[fill=orange!30] (0.1,0.55+\i*0.7) rectangle ++(0.45,0.5);
+    \draw[fill=orange!30] (4.45,0.55+\i*0.7) rectangle ++(0.45,0.5);
+  }
+  \draw[thick,fill=blue!5] (0.9,0.9) rectangle (4.1,4.1);
+  \node[font=\small,align=center] at (2.5,2.5) {core};
+  \node[font=\small,align=center] at (2.5,-0.55) {(a) 整颗芯片：四周一圈 IO pad};
+  % right: block with pins
+  \begin{scope}[xshift=7cm]
+    \draw[very thick,fill=blue!5] (0,0) rectangle (5,5);
+    \foreach \x in {0.6,0.8,...,2.2} \draw[red!70!black,line width=1.2pt] (\x,5) -- (\x,4.8);
+    \foreach \y in {1.0,1.2,...,3.4} \draw[red!70!black,line width=1.2pt] (0,\y) -- (0.2,\y);
+    \foreach \y in {1.6,1.8,...,3.8} \draw[red!70!black,line width=1.2pt] (5,\y) -- (4.8,\y);
+    \node[font=\scriptsize,align=center] at (1.4,4.4) {与上方模块\\相连的总线};
+    \node[font=\scriptsize,align=left,anchor=west] at (0.35,2.2) {输入数据};
+    \node[font=\scriptsize,align=right,anchor=east] at (4.65,2.7) {输出数据};
+    \node[font=\small] at (2.5,0.6) {模块内部};
+    \node[font=\small,align=center] at (2.5,-0.55) {(b) 模块：边上只有 pin（红色短线）};
+  \end{scope}
+\end{tikzpicture}
+\caption{整颗芯片用 IO pad，芯片里的模块用 pin}
+\label{s4-01:fig-pad-pin}
+\end{figure}
+
+\textbf{整颗芯片的 IO pad}（图~\ref{s4-01:fig-pad-pin}(a)）一般在 floorplan 阶段由人来定顺序，主要看：
+\begin{itemize}
+  \item \textbf{封装和电路板}：pad 的顺序要和封装引脚、PCB 走线对得上，不能乱。
+  \item \textbf{电源/地 pad 要均匀穿插}：每隔若干个信号 pad 放一对电源地 pad，让电流从四面八方进来（下一章细讲）。
+  \item \textbf{高速接口靠近对应的电路}：比如 DDR/HBM 接口的 pad 要靠近内存控制器。
+  \item \textbf{敏感信号远离噪声}：模拟、时钟输入 pad 不要挨着一大排同时翻转的数据 pad。
+\end{itemize}
+
+\textbf{模块的 pin}（图~\ref{s4-01:fig-pad-pin}(b)）则主要看“和谁连”：
+\begin{itemize}
+  \item 和上方模块相连的 pin 放在上边，和左边模块相连的放在左边。放反了，线就要绕整个模块一圈。
+  \item 同一组总线的 pin 放在一起、按顺序排，不要散开。
+  \item pin 要放在允许的金属层上，彼此留够间距；拐角附近通常不放（拐角处走线最挤）。
+\end{itemize}
+
+OpenROAD 里 pin 摆放用 \code{place\_pins} 命令，例如
+\begin{center}\code{place\_pins -hor\_layers met3 -ver\_layers met2}\end{center}
+表示水平边上的 pin 放在 met3、竖直边上的放在 met2（就是 sky130hd 平台的默认设置）。它会根据连线自动找位置，也可以用 \code{-group\_pins} 把一组 pin 绑在一起、用 \code{-exclude} 规定某段边上不放、用 \code{-corner\_avoidance} 让 pin 避开拐角。
+
+\section{宏单元（SRAM 等）的摆放原则}
+
+\subsection{什么是宏单元}
+
+\textbf{宏单元}（macro，也叫硬宏 hard macro）指那些\textbf{预先做好版图、内部不再改动}的大块电路，最常见的就是 SRAM（由存储器编译器生成），还有 ROM、PLL、模拟 IP、别人做好的子模块等。
+
+和标准单元比，它们是“大件家具”：一块几十 KB 的 SRAM，面积可能相当于几万个标准单元；而且它们的形状、引脚位置都是固定的，工具只能整块挪动、旋转，不能拆开。所以\textbf{宏单元一般在 floorplan 阶段先放好、固定住}，然后才放标准单元。
+
+\subsection{原则一：靠边、靠角放}
+
+把宏单元推到 core 的边上或角上，原因是：
+\begin{itemize}
+  \item \textbf{给标准单元留出一大块完整的空地}。宏单元摆在中间，会把空地切成好几块，标准单元被分隔开，彼此连线只能绕路。
+  \item 宏单元上方的金属层往往被它自己占用了一部分（叫\textbf{布线阻挡}，routing blockage），线只能从上面更高层或旁边绕过去。放在边上，绕路的影响最小。
+\end{itemize}
+
+\subsection{原则二：引脚朝向核心}
+
+SRAM 的引脚（地址、数据、控制）通常集中在一条边上。摆放时要让\textbf{引脚那一边朝着标准单元区}，而不是朝着芯片边缘或另一块 SRAM。否则所有的连线都得绕到 SRAM 背后再拐回来。
+
+\subsection{原则三：留够通道（channel）}
+
+两块宏单元之间、宏单元和 core 边之间的空隙叫\textbf{通道}（channel）。如果两块 SRAM 之间要走线（比如引脚朝着对方，或者这条缝是一条必经之路），那这条缝就必须够宽，能让足够多的线通过，否则就会在这里形成严重拥塞。
+
+那留多宽？粗略估一下：假设要从缝里过 200 根线，可用的两层金属每层的走线间距是 0.2 µm（示意），每层各分一半，那么缝至少要 $100 \times 0.2 = 20$ µm 宽，再加上电源条带占的地方和余量。实际上很多团队的做法是：\textbf{要么把两块宏单元紧紧挨在一起（中间不留缝，不让线走）；要么留足够宽的通道}。最糟糕的是留一条“不宽不窄”的缝：标准单元会被放进去，线又走不出来，结果形成一条“死胡同”。OpenROAD 的宏单元自动摆放命令 \code{rtl\_macro\_placer} 就有一个参数 \code{-min\_channel\_size} 专门控制宏单元之间的最小通道宽度。
+
+\subsection{原则四：加 halo（光环）}
+
+\textbf{halo}（光环，也叫 keepout margin）是宏单元四周的一圈“禁区”，不许放标准单元。为什么要这一圈？
+\begin{itemize}
+  \item 宏单元的引脚旁边线特别密，要留出一点地方让线从引脚“出来”。
+  \item 宏单元边上往往要接电源网格，需要放通孔。
+  \item 某些工艺对宏单元边上的器件有特殊的间距规则。
+\end{itemize}
+halo 一般是几微米（示意）。OpenROAD 在生成电源网络时也有类似设置，例如 sky130hd 平台的电源脚本给宏单元周围设了 \code{-halo \{2.0 2.0 2.0 2.0\}}（单位 µm）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  % core
+  \draw[thick,fill=blue!3] (0,0) rectangle (12,7.5);
+  \node[font=\small,anchor=south east] at (12,7.55) {core};
+  % macro A at left-bottom corner
+  \draw[fill=gray!15,dashed] (0,0) rectangle (3.6,3.1);
+  \draw[fill=purple!25] (0,0) rectangle (3.2,2.7);
+  \node[font=\small] at (1.6,1.35) {SRAM A};
+  \foreach \y in {0.3,0.6,...,2.4} \draw[red!70!black,line width=1.3pt] (3.2,\y) -- (3.0,\y);
+  % macro B at left-top corner
+  \draw[fill=gray!15,dashed] (0,4.4) rectangle (3.6,7.5);
+  \draw[fill=purple!25] (0,4.8) rectangle (3.2,7.5);
+  \node[font=\small] at (1.6,6.15) {SRAM B};
+  \foreach \y in {5.1,5.4,...,7.2} \draw[red!70!black,line width=1.3pt] (3.2,\y) -- (3.0,\y);
+  % channel between A and B
+  \draw[<->,thick,orange!80!black] (1.6,3.1) -- (1.6,4.4);
+  \node[font=\scriptsize,orange!80!black,align=left,anchor=west] at (1.7,3.75) {通道 channel};
+  % macro C at right-top, pins facing down
+  \draw[fill=gray!15,dashed] (8,4.4) rectangle (12,7.5);
+  \draw[fill=purple!25] (8.4,4.8) rectangle (12,7.5);
+  \node[font=\small] at (10.2,6.15) {SRAM C};
+  \foreach \x in {8.7,9.0,...,11.7} \draw[red!70!black,line width=1.3pt] (\x,4.8) -- (\x,5.0);
+  % halo label
+  \draw[->] (5.2,1.0) node[right,font=\scriptsize,align=left]{halo：一圈禁区，\\不放标准单元} -- (3.45,1.5);
+  \draw[->] (5.8,5.7) node[font=\scriptsize,align=center,fill=blue!3]{红色短线 = 引脚，\\全部朝向中间的空地} -- (8.6,4.95);
+  % std cell area
+  \node[font=\small,align=center,fill=green!10,rounded corners] at (7.0,2.6) {一大块完整的\\标准单元区};
+  % partial blockage
+  \draw[pattern=north east lines,pattern color=blue!60] (9.0,0) rectangle (12,1.6);
+  \node[font=\scriptsize,align=center,fill=white,inner sep=1pt] at (10.5,0.8) {布局阻挡\\（blockage）};
+\end{tikzpicture}
+\caption{宏单元摆放示意：靠边靠角、引脚朝里、halo、通道，以及一块布局阻挡区}
+\label{s4-01:fig-macro-rules}
+\end{figure}
+
+\subsection{原则五：用布局阻挡（blockage）管住标准单元}
+
+\textbf{布局阻挡}（placement blockage）是告诉工具“这块区域不许（或少）放标准单元”。常见三种：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  \foreach \i/\t/\d in {0/硬阻挡 hard/一个都不许放, 1/软阻挡 soft/布局时不放，\\优化时可插缓冲器, 2/部分阻挡 partial/最多只许放 30\%\\（比例可设）} {
+    \begin{scope}[xshift=\i*4.6cm]
+      \draw[thick] (0,0) rectangle (3.6,2.6);
+      \node[font=\small] at (1.8,3.0) {\t};
+      \node[font=\scriptsize,align=center] at (1.8,-0.55) {\d};
+    \end{scope}
+  }
+  % hard: full crosshatch
+  \fill[pattern=crosshatch,pattern color=red!60] (0,0) rectangle (3.6,2.6);
+  % soft: hatch + a couple buffers
+  \begin{scope}[xshift=4.6cm]
+    \fill[pattern=north east lines,pattern color=orange!70] (0,0) rectangle (3.6,2.6);
+    \draw[fill=green!30] (0.6,1.0) rectangle (1.1,1.5);
+    \draw[fill=green!30] (2.4,0.5) rectangle (2.9,1.0);
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (1.8,2.1) {缓冲器};
+  \end{scope}
+  % partial: sparse cells
+  \begin{scope}[xshift=9.2cm]
+    \foreach \x/\y in {0.3/0.3,1.5/0.3,2.6/0.8,0.8/1.3,2.0/1.6,0.3/2.0,2.9/2.0}
+      \draw[fill=green!30] (\x,\y) rectangle ++(0.45,0.35);
+  \end{scope}
+\end{tikzpicture}
+\caption{三种布局阻挡}
+\label{s4-01:fig-blockage}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{硬阻挡}（hard）：完全不许放。常用在宏单元之间那种“不宽不窄”的缝里，防止标准单元掉进去出不来。
+  \item \textbf{软阻挡}（soft）：初始布局时不放，但后面的优化可以往里插缓冲器。常用在通道里，因为长线穿过通道时可能需要插缓冲器。
+  \item \textbf{部分阻挡}（partial）：允许放，但密度不超过某个比例。常用在宏单元的拐角、引脚密集处，或者已知拥塞的热点区。
+\end{itemize}
+
+还有一种是\textbf{布线阻挡}（routing blockage），它禁止的是某些金属层上走线，而不是放单元。比如某块模拟电路上方不许走数字信号线，就加布线阻挡。
+
+\section{按数据流和层次规划}
+
+摆放宏单元，最重要的依据不是好看，而是\textbf{数据怎么流}。
+
+\subsection{跟着数据走}
+
+把设计想成一条流水线：数据从 A 进，经过 B 处理，存到 C 里，再从 D 出去。那么 A、B、C、D 在芯片上的位置就应该\textbf{按这个顺序排开}，让每一段连线都尽量短。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[blk/.style={draw,thick,rounded corners,minimum width=2.1cm,minimum height=1.1cm,font=\small,align=center}]
+  \node[blk,fill=orange!20] (a) at (0,0) {输入接口};
+  \node[blk,fill=green!20] (b) at (3.2,0) {解码};
+  \node[blk,fill=green!20] (c) at (6.4,0) {计算阵列};
+  \node[blk,fill=purple!20] (d) at (9.6,0) {输出缓存\\ SRAM};
+  \foreach \u/\v in {a/b,b/c,c/d} \draw[->,very thick] (\u) -- (\v);
+  \node[font=\small] at (4.8,-1.2) {(a) 按数据流排开：每一段线都短};
+  \begin{scope}[yshift=-4.0cm]
+    \node[blk,fill=orange!20] (a2) at (0,0.6) {输入接口};
+    \node[blk,fill=purple!20] (d2) at (3.2,0.6) {输出缓存\\ SRAM};
+    \node[blk,fill=green!20] (c2) at (6.4,0.6) {计算阵列};
+    \node[blk,fill=green!20] (b2) at (9.6,0.6) {解码};
+    \draw[->,very thick,red!70!black] (a2.south) to[out=-30,in=-150] (b2.south);
+    \draw[->,very thick,red!70!black] (b2.north) to[out=150,in=30] (c2.north);
+    \draw[->,very thick,red!70!black] (c2.north) to[out=150,in=30] (d2.north);
+    \node[font=\small] at (4.8,-2.1) {(b) 乱放：长线来回穿越，又慢又堵};
+  \end{scope}
+\end{tikzpicture}
+\caption{按数据流规划的好坏对比（示意）}
+\label{s4-01:fig-dataflow}
+\end{figure}
+
+几条具体的经验：
+\begin{itemize}
+  \item \textbf{和 SRAM 打交道最多的逻辑，紧挨着那块 SRAM 放}。比如缓存的标签比较逻辑，就放在标签 SRAM 旁边。
+  \item \textbf{位宽很宽的总线，两端的模块要挨近}。一条 512 位的总线，如果两端隔了 2 mm，那就是 512 根 2 mm 长的线，既占布线资源，又难满足时序。
+  \item \textbf{同一个模块的东西尽量放在一起}。按 RTL 的层次（hierarchy）规划区域，比如“这一块是取指单元，那一块是浮点单元”。工具可以用\textbf{区域约束}（region / fence / guide，见《标准单元布局 Placement》一章）把某个层次的单元圈在指定范围里。
+\end{itemize}
+
+\subsection{重复的结构，重复地摆}
+
+GPU、AI 芯片这类设计里，同样的计算单元会复制几十上百份。这种设计通常先把\textbf{一个单元当作一个模块单独做好}（这叫层次化设计，hierarchical design），再在顶层像贴瓷砖一样整齐地复制排列。好处是：一个模块只要做一遍时序收敛，复制出来的每一份都一样；顶层的连线也规整、对称。
+
+\begin{casestudy}[：NVIDIA H100（GH100）的 SM 阵列]
+NVIDIA 公开的 Hopper 架构资料给出了 GH100 这颗 GPU 的规模：采用为 NVIDIA 定制的台积电 4N 工艺，die 面积约 814 mm$^2$，约 800 亿个晶体管。完整的 GH100 包含 \textbf{8 个 GPC}（图形处理簇），每个 GPC 有 9 个 TPC，每个 TPC 有 2 个 SM，一共 \textbf{144 个 SM}；还有 \textbf{60 MB 的 L2 缓存}，以及 6 个 HBM3/HBM2e 堆栈，对应 \textbf{12 个 512 位的内存控制器}。（出售的 H100 产品会屏蔽掉一部分 SM，以提高良率。）
+
+从 floorplan 的角度看，这种规模的芯片几乎只能这样做：
+
+\begin{center}
+\begin{tikzpicture}[scale=0.72]
+  \draw[very thick,fill=gray!5] (0,0) rectangle (14,8);
+  % HBM PHY on left/right edges
+  \foreach \y in {0.4,2.95,5.5} {
+    \draw[fill=orange!30] (0.15,\y) rectangle (1.25,\y+2.1);
+    \node[font=\scriptsize,align=center] at (0.7,\y+1.05) {HBM\\ PHY};
+    \draw[fill=orange!30] (12.75,\y) rectangle (13.85,\y+2.1);
+    \node[font=\scriptsize,align=center] at (13.3,\y+1.05) {HBM\\ PHY};
+  }
+  % memory controllers
+  \draw[fill=yellow!25] (1.35,0.4) rectangle (1.95,7.6);
+  \node[font=\scriptsize,rotate=90] at (1.65,4) {内存控制器};
+  \draw[fill=yellow!25] (12.05,0.4) rectangle (12.65,7.6);
+  \node[font=\scriptsize,rotate=90] at (12.35,4) {内存控制器};
+  % GPCs top and bottom rows
+  \foreach \i in {0,...,3} {
+    \pgfmathsetmacro{\x}{2.15+\i*2.45}
+    \draw[fill=green!18] (\x,4.75) rectangle ++(2.3,2.85);
+    \node[font=\scriptsize] at (\x+1.15,7.3) {GPC};
+    \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+      \draw[fill=green!45] (\x+0.15+\c*0.72,4.9+\r*0.72) rectangle ++(0.6,0.6);
+    \draw[fill=green!18] (\x,0.4) rectangle ++(2.3,2.85);
+    \node[font=\scriptsize] at (\x+1.15,0.7) {GPC};
+    \foreach \r in {0,1,2} \foreach \c in {0,1,2}
+      \draw[fill=green!45] (\x+0.15+\c*0.72,1.0+\r*0.72) rectangle ++(0.6,0.6);
+  }
+  % L2 in middle
+  \draw[fill=purple!20] (2.15,3.4) rectangle (6.95,4.6);
+  \node[font=\scriptsize] at (4.55,4.0) {L2 缓存（一半）};
+  \draw[fill=purple!20] (7.05,3.4) rectangle (11.85,4.6);
+  \node[font=\scriptsize] at (9.45,4.0) {L2 缓存（另一半）};
+\end{tikzpicture}
+
+\small 示意图：按公开框图的思路自己画，方块大小和位置都不代表真实版图。每个深绿小方块代表一个 TPC（2 个 SM）。
+\end{center}
+
+\begin{itemize}
+  \item \textbf{复制}：SM 做成一个模块，几个 SM 组成 TPC，TPC 组成 GPC，一层层像瓷砖一样复制。144 个 SM 只需要把“一个 SM”做到时序收敛。
+  \item \textbf{共享的东西放中间}：所有 GPC 都要访问 L2，所以 L2 放在中间，离每个 GPC 都不太远。NVIDIA 的资料提到 L2 采用分区交叉开关（partitioned crossbar）结构：每个分区优先为直接相连的那些 GPC 里的 SM 缓存数据。图里把 L2 画成两半只是示意。
+  \item \textbf{接口贴着边}：HBM 显存堆栈在封装上就挨着 GPU 的两侧，所以 HBM 的物理接口（PHY）和内存控制器必然沿着 die 的边放，跟着外面的显存走。
+\end{itemize}
+来源：NVIDIA H100 Tensor Core GPU Architecture 白皮书；NVIDIA 技术博客 “NVIDIA Hopper Architecture In-Depth”。
+\end{casestudy}
+
+\section{好的与坏的 floorplan}
+
+把前面的原则放在一起，看一组对比（图~\ref{s4-01:fig-good-bad}）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.8]
+  % BAD
+  \draw[very thick,fill=blue!3] (0,0) rectangle (7,6);
+  \node[font=\small\bfseries,red!70!black] at (3.5,6.4) {坏的 floorplan};
+  \draw[fill=purple!25] (2.2,2.2) rectangle (4.0,3.8); \node[font=\scriptsize] at (3.1,3.0) {M1};
+  \foreach \y in {2.4,2.7,...,3.6} \draw[red!70!black,line width=1.2pt] (2.2,\y) -- (2.4,\y);
+  \draw[fill=purple!25] (4.35,2.2) rectangle (6.0,3.8); \node[font=\scriptsize] at (5.2,3.0) {M2};
+  \foreach \y in {2.4,2.7,...,3.6} \draw[red!70!black,line width=1.2pt] (4.35,\y) -- (4.55,\y);
+  \draw[fill=purple!25] (0.9,4.4) rectangle (2.6,5.6); \node[font=\scriptsize] at (1.75,5.0) {M3};
+  \foreach \x in {1.1,1.4,...,2.4} \draw[red!70!black,line width=1.2pt] (\x,5.6) -- (\x,5.4);
+  \draw[fill=purple!25] (4.8,0.3) rectangle (6.6,1.4); \node[font=\scriptsize] at (5.7,0.85) {M4};
+  \foreach \x in {5.0,5.3,...,6.4} \draw[red!70!black,line width=1.2pt] (\x,0.3) -- (\x,0.5);
+  % hotspot in narrow channel
+  \fill[red,opacity=0.35] (4.0,2.2) rectangle (4.35,3.8);
+  \node[circle,draw=red!70!black,thick,font=\scriptsize\bfseries,inner sep=1pt] at (4.17,4.25) {1};
+  \node[circle,draw=red!70!black,thick,font=\scriptsize\bfseries,inner sep=1pt] at (3.1,1.85) {2};
+  \node[circle,draw=red!70!black,thick,font=\scriptsize\bfseries,inner sep=1pt] at (1.75,4.05) {3};
+  \node[circle,draw=red!70!black,thick,font=\scriptsize\bfseries,inner sep=1pt] at (5.7,1.75) {3};
+  % GOOD
+  \begin{scope}[xshift=8.3cm]
+    \draw[very thick,fill=blue!3] (0,0) rectangle (7,6);
+    \node[font=\small\bfseries,green!40!black] at (3.5,6.4) {好的 floorplan};
+    \draw[fill=purple!25] (0,0) rectangle (1.8,1.6); \node[font=\scriptsize] at (0.9,0.8) {M1};
+    \foreach \y in {0.2,0.5,...,1.4} \draw[red!70!black,line width=1.2pt] (1.8,\y) -- (1.6,\y);
+    \draw[fill=purple!25] (0,1.6) rectangle (1.8,3.2); \node[font=\scriptsize] at (0.9,2.4) {M2};
+    \foreach \y in {1.8,2.1,...,3.0} \draw[red!70!black,line width=1.2pt] (1.8,\y) -- (1.6,\y);
+    \draw[fill=purple!25] (0,4.8) rectangle (1.7,6); \node[font=\scriptsize] at (0.85,5.4) {M3};
+    \foreach \y in {4.95,5.25,5.55,5.85} \draw[red!70!black,line width=1.2pt] (1.7,\y) -- (1.5,\y);
+    \draw[fill=purple!25] (5.2,4.9) rectangle (7,6); \node[font=\scriptsize] at (6.1,5.45) {M4};
+    \foreach \x in {5.4,5.7,...,6.8} \draw[red!70!black,line width=1.2pt] (\x,4.9) -- (\x,5.1);
+    \node[font=\small,align=center,fill=green!10,rounded corners] at (4.1,2.4) {完整的\\标准单元区};
+    \draw[<->,orange!80!black,thick] (0.9,3.2) -- (0.9,4.8);
+    \node[font=\scriptsize,orange!80!black,anchor=west] at (1.0,4.0) {足够宽的通道};
+  \end{scope}
+\end{tikzpicture}
+\caption{坏的与好的 floorplan 对比（示意）。左图：\textcircled{1} M1 和 M2 之间的窄缝成了拥塞热点；\textcircled{2} 宏单元在中间，把标准单元区切碎；\textcircled{3} M3、M4 的引脚朝着芯片边缘。右图：宏单元靠边靠角、M1/M2 紧贴不留缝、引脚都朝向中间}
+\label{s4-01:fig-good-bad}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+检查项 & 坏的做法 & 好的做法 \\
+\midrule
+宏单元位置 & 散在中间，把空地切碎 & 靠边靠角，留一大块整齐的空地 \\
+引脚方向 & 朝芯片边缘或朝另一块宏单元 & 朝向标准单元区 \\
+宏单元之间 & 留一条不宽不窄的缝 & 要么紧贴，要么留足通道并加阻挡 \\
+数据流 & 相互通信的模块隔得很远 & 按数据流顺序排，宽总线两端挨近 \\
+利用率 & 一开始就 85\% 以上 & 留出余量给后面的优化和时钟树 \\
+形状 & 无理由地做成细长条 & 尽量接近方形 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{floorplan 如何影响后面的时序和拥塞}
+
+floorplan 本身不算时序，但它\textbf{决定了后面所有步骤能做到多好}：
+
+\begin{enumerate}
+  \item \textbf{决定了线有多长}。两个互相通信的模块隔了 1 mm，那它们之间的线至少 1 mm 长。《延迟从哪来，时序违例怎么修》一章讲过延迟 $\approx R \times C$，线越长，$R$ 和 $C$ 都越大，延迟大约随长度的平方增长（所以长线中间要插缓冲器，见《标准单元布局 Placement》一章）。布局工具再聪明，也不能把这 1 mm 变短。
+  \item \textbf{决定了哪里会堵}。窄通道、宏单元拐角、引脚密集处，都是天然的拥塞热点。拥塞严重时，布线工具只能绕路，线变长，时序变差；再严重就布不通，出现大量设计规则违例（DRC）。
+  \item \textbf{决定了时钟树好不好做}。宏单元把空地切碎后，时钟线也得绕着走，不同触发器的时钟到达时间就难以对齐（见《时钟树综合 CTS》一章）。
+  \item \textbf{决定了电源好不好供}。宏单元的位置影响电源条带怎么铺，某些区域可能电源网格稀疏，压降大（见下一章）。
+\end{enumerate}
+
+所以实际工作中，floorplan 往往要\textbf{反复迭代}：先粗放一版，快速跑一遍布局和粗布线（global route），看拥塞图和时序报告，回头调整宏单元位置和利用率，再跑。花在 floorplan 上的时间，往往会在后面省回来好几倍。
+
+\begin{casestudy}[：Basilisk，用开源工具做的 34 mm$^2$ Linux SoC]
+Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的一颗 64 位 RISC-V SoC，能跑 Linux。它的特点是\textbf{从综合到版图全部用开源工具完成}（Yosys + OpenROAD），工艺是 IHP 开放的 130 nm BiCMOS 工艺。论文里和 floorplan 相关的事实有：
+
+\begin{itemize}
+  \item 整个设计约 2.7 MGE（百万等效门），流片后 die 面积 \textbf{34 mm$^2$}，有 68 个 IO pad。
+  \item 版图里 core 的面积主要被 CVA6 处理器核（约 45.6\%）和末级缓存 LLC（约 12.5\%）占据。
+  \item 设计里用了 \textbf{24 块 SRAM 宏单元，共 172 KiB}。团队把 SRAM 数量从 36 块减到 24 块：总容量不变，只是改用更大的 SRAM、调整缓存组织方式，目的是\textbf{减少宏单元数量来缓解布线拥塞}（块数越多，宏单元之间的缝和拐角就越多）。
+  \item 通过调整 OpenROAD 的布局、布线参数，并在电源网格连接处附近有针对性地加一些小的布线阻挡，团队把拥塞降了下来，core 利用率从 50\% 提高到 55\%，die 面积从 39 mm$^2$ 缩小到 34 mm$^2$（$-12\%$）。
+  \item 论文特别提到，boot ROM 这类“又密、连线又乱”的模块是拥塞重灾区，其局部布线资源需求一度高达可用量的 210\%，优化后降到 100\%。
+\end{itemize}
+
+这个案例说明：floorplan 不只是“画个框”，宏单元的\textbf{数量和形状}、利用率、阻挡怎么加，都直接换算成芯片面积和成本。
+
+来源：P.~Sauter 等，“Basilisk: A 34 mm$^2$ End-to-End Open-Source 64-bit Linux-Capable RISC-V SoC in 130nm BiCMOS”，arXiv:2505.10060；P.~Sauter 等，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，arXiv:2405.04257。
+\end{casestudy}
+
+\begin{casestudy}[：Google 用强化学习摆 TPU 的宏单元]
+2021 年 Google 在《Nature》上发表论文 “A graph placement methodology for fast chip design”（Mirhoseini 等）。他们把\textbf{宏单元摆放}（macro placement）当作一个游戏：一个强化学习智能体每一步把一个宏单元放到网格上的某个位置，放完以后，剩下的标准单元用一种快速的力导向方法摆好，然后根据线长、拥塞、密度打分，作为“奖励”。
+
+论文称这个方法能在几个小时内给出在主要指标上不差于人工专家的宏单元摆放，并且被用在了新一代 TPU 的实际流片中。这项工作后来也引起了学术界的争论，有研究者对其可复现性和与传统方法的对比方式提出了质疑。
+
+对初学者来说，这个案例的意义不在于“AI 能不能取代人”，而在于它说明了：\textbf{宏单元摆放是一个足够重要、又足够难的问题}，人工专家要花几周反复试，大公司愿意投入研究团队去自动化它。
+
+来源：A.~Mirhoseini 等，Nature 594, 207--212 (2021)；Google Research 博客 “Chip Design with Deep Reinforcement Learning”。
+\end{casestudy}
+
+\begin{casestudy}[：curryGPU 项目的现状]
+我们的 curryGPU 项目里，\code{tensor\_slice} 模块的 DC 综合目前在 17400.9 秒后超时，没有得到面积结果（见 \code{.eda\_staging/tensor\_slice\_out/summary.json}），所以\textbf{还没有走到 floorplan 这一步}。等综合跑通后，floorplan 的第一步就是用本章的例 1、例 2 的方法：拿综合报告里的标准单元面积和 SRAM 面积，按 50\%--70\% 的利用率估出 core 尺寸。项目的 \code{rtl/impl/asic/} 目录下有 SRAM 时序/面积模型脚本（\code{sram\_model.py}），可以作为估算 SRAM 面积的起点。（以上关于后续步骤的部分属于计划和推测，不是已发生的事实。）
+\end{casestudy}
+
+\section{floorplan 的工作流程}
+
+把本章内容串起来，一个典型的 floorplan 阶段大概是这样（图~\ref{s4-01:fig-flow}）：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[st/.style={draw,thick,rounded corners,fill=blue!6,minimum width=3.2cm,minimum height=0.85cm,font=\small,align=center},node distance=0.45cm]
+  \node[st] (s1) {读入网表、库、约束};
+  \node[st,below=of s1] (s2) {定 die/core 尺寸\\（利用率、长宽比）};
+  \node[st,below=of s2] (s3) {摆 IO pad / pin};
+  \node[st,right=1.4cm of s1] (s4) {摆宏单元\\加 halo、阻挡};
+  \node[st,below=of s4] (s5) {放 tap cell、endcap\\（下一章）};
+  \node[st,below=of s5] (s6) {建电源网络\\（下一章）};
+  \node[st,right=1.4cm of s4,fill=green!10] (s7) {试跑布局\\和粗布线};
+  \node[st,below=of s7,fill=green!10] (s8) {看拥塞图、时序};
+  \node[st,below=of s8,fill=orange!15] (s9) {满意？\\进入布局};
+  \draw[->,thick] (s1) -- (s2); \draw[->,thick] (s2) -- (s3);
+  \draw[->,thick] (s3.east) -- ++(0.7,0) |- (s4.west);
+  \draw[->,thick] (s4) -- (s5); \draw[->,thick] (s5) -- (s6);
+  \draw[->,thick] (s6.east) -- ++(0.7,0) |- (s7.west);
+  \draw[->,thick] (s7) -- (s8); \draw[->,thick] (s8) -- (s9);
+  \draw[->,thick,red!70!black,dashed] (s8.north east) to[out=60,in=0] node[right,font=\scriptsize,align=left]{不满意：\\回去调} ([yshift=0.2cm]s7.east);
+  \draw[->,thick,red!70!black,dashed] (s7.north) |- ([yshift=0.4cm]s4.north) -- (s4.north);
+\end{tikzpicture}
+\caption{floorplan 阶段的典型流程，右边一列是反复迭代的部分}
+\label{s4-01:fig-flow}
+\end{figure}
+
+在 OpenROAD 官方流程脚本（OpenROAD-flow-scripts，简称 ORFS）里，对应的步骤依次是：\code{initialize\_floorplan} 建 die/core 和单元行，\code{place\_pins} 摆引脚，\code{rtl\_macro\_placer} 自动摆宏单元（也可以用 \code{place\_macro} 手工指定某个宏单元的位置），\code{tapcell} 放 tap cell，\code{pdngen} 生成电源网络。
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“利用率越高越省钱，所以一上来就 85\%。”} 错。初始利用率太高，后面插缓冲器、建时钟树、修 hold 都没地方，最后布不通反而要返工把芯片放大。先留余量，确认能收敛后再一点点压。
+  \item \textbf{“宏单元交给工具自动摆就行。”} 自动摆放是好的起点，但工具不一定理解你的数据流和封装约束。关键的宏单元往往还要人检查、手工调整。
+  \item \textbf{“宏单元之间留一点缝比贴在一起安全。”} 不一定。不宽不窄的缝最危险：标准单元会掉进去，线却走不出来。要么贴紧，要么留足并加阻挡。
+  \item \textbf{“floorplan 阶段没有时序问题，不用看时序。”} floorplan 阶段就应该粗略估计关键模块之间的距离和线延迟，等布完线才发现两个模块离太远就晚了。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item die 是整块硅片，core 是放逻辑的区域，整颗芯片四周是 IO pad，模块边上是 pin。
+  \item 标准单元放在等高的单元行里，宽度方向按 site 对齐；相邻行上下翻转、共用电源轨。
+  \item core 面积 = 单元面积 ÷ 利用率；长宽比 = 高 ÷ 宽，一般接近 1。利用率起步常用 50\%--70\%，留余量给后续优化。
+  \item 宏单元摆放五原则：靠边靠角、引脚朝里、通道要么够宽要么不留、四周加 halo、用阻挡管住标准单元。
+  \item 按数据流和层次规划；重复结构（如 GPU 的 SM）做成模块后整齐复制。
+  \item floorplan 决定了线长、拥塞热点、时钟树和电源网络的难度，需要“试跑—看图—调整”反复迭代。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个模块综合后标准单元面积为 $250\,000$ µm$^2$，目标利用率 60\%，长宽比 1.0，core 四周各留 5 µm。求 core 边长和 die 边长。如果单元行高为 2.72 µm，大约有多少行？
+  \item 某设计标准单元面积 0.3 mm$^2$，还有 4 块 SRAM，每块 $150 \times 250$ µm。若希望标准单元部分的利用率为 65\%（只算标准单元的算法），core 面积至少多大？按“全部算”的算法，利用率是多少？
+  \item 一颗芯片需要 160 个 IO pad，每个 pad 沿边占 70 µm（示意）。它的逻辑只需要 1.5 mm$^2$ 的 core。这颗芯片是 IO 限制还是 core 限制？die 大约至少多大？
+  \item 看图~\ref{s4-01:fig-good-bad} 左边的坏 floorplan，指出至少三个问题，并分别说明它会导致后面什么后果。
+  \item 两块 SRAM 之间有一条 8 µm 宽的缝，两块 SRAM 的引脚都在背对这条缝的一侧。你会怎么处理这条缝？为什么？
+  \item 为什么相邻的单元行要上下翻转？如果所有行都正放，会怎样？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+core 面积 $= 250\,000 \div 0.6 \approx 416\,667$ µm$^2$。长宽比 1.0，边长 $= \sqrt{416\,667} \approx 645.5$ µm。die 边长 $= 645.5 + 5 + 5 = 655.5$ µm。行数 $= 645.5 \div 2.72 \approx 237.3$，取整为 237 行（工具会把 core 高度对齐到 $237 \times 2.72 = 644.64$ µm 之类的整数倍）。
+讲解：顺序永远是“面积 → 利用率 → core → 加边 → die”。行数只能是整数，这也是为什么工具报出来的 core 尺寸常常和你手算的差一点点。
+
+\textbf{第 2 题。}
+SRAM 总面积 $= 4 \times 150 \times 250 = 150\,000$ µm$^2$。标准单元需要的地盘 $= 300\,000 \div 0.65 \approx 461\,538$ µm$^2$。core 面积至少 $= 461\,538 + 150\,000 = 611\,538$ µm$^2$。按“全部算”：$(300\,000 + 150\,000) \div 611\,538 \approx 73.6\%$。
+讲解：同一个设计，“65\%”和“73.6\%”说的是同一回事，只是分母不同。另外实际还要加上每块 SRAM 的 halo 和通道面积，所以“至少”这个词很重要。比如每块 SRAM 四周加 5 µm 的 halo，每块就多占 $(160 \times 260 - 150 \times 250) = 4100$ µm$^2$，四块多 $16\,400$ µm$^2$。
+
+\textbf{第 3 题。}
+160 个 pad 需要的周长 $= 160 \times 70 = 11\,200$ µm，平均每边 2800 µm，所以 die 至少约 $2.8 \times 2.8 \approx 7.8$ mm$^2$（还没算四个角单元的长度）。而 core 只需要 1.5 mm$^2$，边长约 1.22 mm。die 尺寸由 pad 数量决定，所以是\textbf{IO 限制}。
+讲解：IO 限制的芯片 core 里有大片空地，浪费面积。办法有：用两排错开的 pad（staggered pad）缩短每个 pad 沿边占用的长度；减少 IO 数（比如把并行接口换成串行接口）；改用倒装（flip-chip）面阵凸点。也可以“顺水推舟”：既然空地免费，就把利用率降低，换更好的时序和更容易的布线。
+
+\textbf{第 4 题。}
+（1）M1 和 M2 之间留了一条窄缝，两边引脚又都朝向这条缝附近，会形成严重的布线拥塞，后果是绕线、时序变差、甚至布不通。（2）M1、M2 放在 core 中间，把标准单元区切成了上下左右几块，原本相邻的逻辑被隔开，连线要绕过宏单元，线变长；时钟树也要绕。（3）M3 的引脚朝上（朝向芯片边缘）、M4 的引脚朝下，所有连线都得先绕到宏单元背后，再回到标准单元区，线长增加，引脚附近局部拥塞。
+讲解：判断 floorplan 好坏，就看三个问题：线会不会变长？哪里会堵？空地是不是完整？
+
+\textbf{第 5 题。}
+因为两边的引脚都背对这条缝，这条缝里本来就不需要接引脚的线，最好的办法是\textbf{把两块 SRAM 挪到一起、去掉这条缝}；如果因为其他原因不能挪（比如电源网格对齐要求），就在缝里加\textbf{硬布局阻挡}，不让标准单元放进去。
+讲解：8 µm 的缝放得下标准单元，但单元放进去以后，它们的线只能从缝的两端出来，很容易堵死，而且这些单元离它们真正要连接的逻辑可能很远。这正是“不宽不窄的缝最危险”的典型情况。
+
+\textbf{第 6 题。}
+相邻行上下翻转后，相邻两行在交界处的电源轨是同一种（都是 VDD 或都是 VSS），可以\textbf{共用一条电源轨}。如果所有行都正放，第 0 行顶上是 VDD，第 1 行底下是 VSS，两条不同的电源轨挨在一起，既不能共用，还得留出间距，浪费面积；而且每行都要独立的两条轨，电源轨总数翻倍。
+讲解：这是标准单元“等高”设计带来的好处之一。下一章会看到，这些电源轨会被 M1 层的条带连起来，成为电源网络的最底层。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{sloppypar}
+\begin{itemize}
+  \item OpenROAD 文档：Initialize Floorplan（\code{ifp}）、Pin Placement（\code{ppl}）、Macro Placement（\code{mpl}），\url{https://openroad.readthedocs.io}；源码仓库 \url{https://github.com/The-OpenROAD-Project/OpenROAD}
+  \item OpenROAD-flow-scripts：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}，其中 \code{flow/scripts/floorplan.tcl} 和各平台的 \code{config.mk}
+  \item NVIDIA，“NVIDIA Hopper Architecture In-Depth”，\url{https://developer.nvidia.com/blog/nvidia-hopper-architecture-in-depth/}
+  \item P.~Sauter 等，Basilisk 系列论文：arXiv:2505.10060、arXiv:2405.04257；源码 \url{https://github.com/pulp-platform/cheshire-ihp130-o}
+  \item A.~Mirhoseini 等，“A graph placement methodology for fast chip design”，Nature 594 (2021)
+  \item 香山处理器文档中的参考 floorplan 说明：\url{https://docs.xiangshan.cc}（Integration / Floorplan 一节）
+\end{itemize}
+\end{sloppypar}

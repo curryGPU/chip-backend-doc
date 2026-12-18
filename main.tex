@@ -1,0 +1,87 @@
+\input{preamble}
+
+\title{芯片后端设计入门讲义}
+\author{}
+\date{}
+
+\begin{document}
+\frontmatter
+\maketitle
+\tableofcontents
+
+\chapter*{学习路线}
+\addcontentsline{toc}{chapter}{学习路线}
+从零基础到能跑通一个完整的后端流程（RTL $\to$ GDSII）。按每周 8--10 小时估算，约 4 个月。
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+阶段 & 内容 & 时长 \\
+\midrule
+0. 前置基础 & 数字电路、Verilog、Linux、Tcl & 1--2 周 \\
+1. 全景认识 & 流程、PDK、标准单元、各类文件 & 1 周 \\
+2. 静态时序分析 STA $\star$ & setup/hold、slack、SDC、corner/OCV & 3 周 \\
+3. 逻辑综合 & RTL $\to$ 门级网表，读报告 & 2 周 \\
+4. 布局规划与电源 & floorplan、macro、电源网络、IR drop & 2 周 \\
+5. 布局与时钟树 & placement、拥塞、CTS & 2 周 \\
+6. 布线 & global/detail route、DRC、串扰 & 1--2 周 \\
+7. 签核 & signoff STA、DRC/LVS、IR/EM、ECO & 2 周 \\
+8. 综合实战 & OpenROAD + ASAP7 跑通小模块；分析 tensor\_slice & 2--3 周 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+$\star$ STA 是后端最核心的部分，后面每个阶段做的事几乎都是为了让时序收敛。
+
+\mainmatter
+\part{前置基础}
+\include{chapters/s0-01-gates}
+\include{chapters/s0-02-delay}
+\include{chapters/s0-03-flipflop}
+\include{chapters/s0-04-building-blocks}
+\include{chapters/s0-05-verilog}
+\include{chapters/s0-06-linux-tcl}
+
+\part{全景认识}
+\include{chapters/s1-01-how-chips-made}
+\include{chapters/s1-02-flow-overview}
+\include{chapters/s1-03-pdk-files}
+
+\part{静态时序分析 STA}
+\include{chapters/s2-01-sta-basics}
+\include{chapters/s2-02-clocks}
+\include{chapters/s2-03-timing-report}
+\include{chapters/s2-04-sdc}
+\include{chapters/s2-05-corners-ocv-fix}
+
+\part{逻辑综合}
+\include{chapters/s3-01-synthesis-principles}
+\include{chapters/s3-02-synthesis-flow}
+\include{chapters/s3-03-synthesis-reports}
+
+\part{布局规划与电源}
+\include{chapters/s4-01-floorplan}
+\include{chapters/s4-02-power-grid}
+
+\part{布局与时钟树}
+\include{chapters/s5-01-placement}
+\include{chapters/s5-02-cts}
+
+\part{布线}
+\include{chapters/s6-01-routing}
+\include{chapters/s6-02-si}
+
+\part{签核}
+\include{chapters/s7-01-signoff-sta-eco}
+\include{chapters/s7-02-physical-verification}
+\include{chapters/s7-03-power-reliability}
+
+\part{综合实战}
+\include{chapters/s8-01-openroad-setup}
+\include{chapters/s8-02-first-flow}
+\include{chapters/s8-03-currygpu-case}
+
+\appendix
+\include{chapters/appendix-glossary}
+
+\end{document}

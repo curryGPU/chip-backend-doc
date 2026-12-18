@@ -1,0 +1,58 @@
+% 公共导言区：main.tex 和各章的单独测试文件共用
+\documentclass[11pt,a4paper,fontset=none,openany]{ctexbook}
+\setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Sans CJK SC Bold]
+\setCJKsansfont{Noto Sans CJK SC}
+\setCJKmonofont{Noto Sans Mono CJK SC}
+
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{tabularx}
+\usepackage{longtable}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage[american,siunitx]{circuitikz}
+\usepackage{tikz-timing}
+\usetikzlibrary{positioning,calc,decorations.pathreplacing,arrows.meta,shapes,patterns,fit,backgrounds,matrix}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{listings}
+\usepackage[most]{tcolorbox}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{nosep}
+\renewcommand{\arraystretch}{1.25}
+\graphicspath{{figures/}}
+
+% 代码：\begin{lstlisting}[language=Verilog] ... \end{lstlisting}
+\lstset{
+  basicstyle=\ttfamily\small,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{green!45!black},
+  stringstyle=\color{red!60!black},
+  numbers=left, numberstyle=\tiny\color{gray}, numbersep=6pt,
+  frame=single, rulecolor=\color{gray!50}, backgroundcolor=\color{gray!4},
+  breaklines=true, columns=fullflexible, keepspaces=true,
+  showstringspaces=false, tabsize=2,
+}
+\lstdefinelanguage{SDC}[]{Tcl}{
+  morekeywords={create_clock,create_generated_clock,set_input_delay,set_output_delay,
+    set_false_path,set_multicycle_path,set_clock_uncertainty,set_clock_latency,
+    set_clock_groups,set_max_delay,set_min_delay,get_ports,get_pins,get_clocks,
+    get_cells,set_load,set_driving_cell,set_max_transition,set_max_fanout,all_inputs,all_outputs},
+}
+
+% 方框
+\newtcolorbox{goal}{colback=blue!4,colframe=blue!50!black,fonttitle=\sffamily\bfseries,title=本课目标}
+\newtcolorbox{backend}{colback=green!4,colframe=green!40!black,fonttitle=\sffamily\bfseries,title=和后端的联系}
+\newtcolorbox{keypoint}{colback=orange!6,colframe=orange!70!black,fonttitle=\sffamily\bfseries,title=关键点}
+\newtcolorbox{summary}{colback=gray!6,colframe=gray!60!black,fonttitle=\sffamily\bfseries,title=本章小结}
+\newtcolorbox{casestudy}[1][]{colback=purple!4,colframe=purple!50!black,fonttitle=\sffamily\bfseries,title={案例#1},breakable}
+\newtcolorbox{tryit}{colback=cyan!4,colframe=cyan!40!black,fonttitle=\sffamily\bfseries,title=动手试试,breakable}
+\newtcolorbox{pitfall}{colback=red!4,colframe=red!50!black,fonttitle=\sffamily\bfseries,title=常见误区}
+
+\newcommand{\code}[1]{\texttt{#1}}
+\newcommand{\ok}{\textcolor{green!50!black}{\checkmark}}
+\newcommand{\bad}{\textcolor{red!70!black}{$\times$}}

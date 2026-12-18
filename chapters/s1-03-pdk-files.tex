@@ -1,0 +1,968 @@
+\chapter{PDK、标准单元库与后端文件}
+
+\begin{goal}
+\begin{itemize}
+  \item 知道 PDK 里有什么，标准单元库和 PDK 是什么关系
+  \item 看懂标准单元的版图结构：等高单元、VDD/VSS 电源轨、单元行（row）、track 高度
+  \item 理解 RVT、LVT、HVT 等多阈值电压单元在速度和漏电上的取舍
+  \item 认识后端最常用的 8 种文件：.lib、tech LEF、cell LEF、门级网表、.sdc、.def、.spef、.gds，读得懂它们的片段
+  \item 会用 NLDM 查找表手算一个单元的延迟
+\end{itemize}
+\end{goal}
+
+上一章的流程图里，每一步都有一个绿色虚线框：“单元库”“物理库”“规则”。这些“参考资料”是从哪来的？每一步产生的文件里面又写着什么？这一章把它们一个个打开来看。
+
+本章的文件片段尽量取自\textbf{公开的真实文件}：ASAP7（亚利桑那州立大学与 ARM 的 7nm 预测工艺，BSD 许可）和 SkyWater sky130（130nm 开源工艺，Apache 2.0 许可），以及在本机用 OpenROAD-flow-scripts（ORFS）在 ASAP7 上跑一个小模块得到的输出。工作区用的 SMIC 28nm 库受保密协议约束，书里不引用它的任何数据。
+
+\section{打个比方：乐高积木和说明书}
+
+把芯片设计想成用乐高搭一座城堡：
+
+\begin{itemize}
+  \item \textbf{工厂}规定了积木的材料、颗粒间距、能叠几层——这是\textbf{工艺}。
+  \item 工厂发给你一本“工艺手册”，写清楚这些规定，还附带一些检查工具——这是 \textbf{PDK}。
+  \item 有人事先用这种材料做好了一盒\textbf{标准积木}：2$\times$2 的方块、斜坡、门窗……每种积木都写好了尺寸和用途——这是\textbf{标准单元库}。
+  \item 你的工作是：选积木、摆积木、连起来。工具帮你自动做，但它必须先“读懂”每块积木的说明——这就是 .lib、LEF 这些文件。
+\end{itemize}
+
+\section{PDK 里有什么}
+
+\textbf{PDK}（Process Design Kit，工艺设计包）是晶圆厂发给设计公司的一整套“这个工艺怎么用”的资料。图~\ref{s1-03:fig-pdk} 列出了它的主要内容。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw, rounded corners, fill=#1, minimum width=4.3cm, minimum height=1.05cm, align=center, font=\small},
+  box/.default=blue!8]
+  \node[draw, thick, rounded corners, fill=gray!10, minimum width=3.0cm, minimum height=1.2cm, font=\bfseries] (p) at (0,0) {PDK};
+  \node[box] (a) at (-5.0,1.6) {器件模型（SPICE）\\\scriptsize 晶体管电气特性，各工艺角};
+  \node[box] (b) at (0,2.4) {设计规则手册（DRM）\\\scriptsize 最小线宽、间距等};
+  \node[box] (c) at (5.0,1.6) {DRC / LVS / 提取规则\\\scriptsize 给 Calibre 等工具用};
+  \node[box] (d) at (-5.0,-1.6) {工艺层定义\\\scriptsize 层号、层叠厚度};
+  \node[box=green!10] (e) at (0,-2.4) {标准单元库\\\scriptsize .lib、LEF、GDS、Verilog};
+  \node[box=green!10] (f) at (5.0,-1.6) {其他 IP\\\scriptsize IO 单元、SRAM 编译器};
+  \foreach \n in {a,b,c,d,e,f} \draw[thick] (p) -- (\n);
+  \node[font=\scriptsize, gray, align=center] at (0,-3.4) {绿色：严格说常由厂家或 IP 公司单独提供，但后端工程师总是把它们和 PDK 放在一起用};
+\end{tikzpicture}
+\caption{PDK 的主要内容}
+\label{s1-03:fig-pdk}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{器件模型}：用 SPICE 描述晶体管在各种条件下的电流电压关系。做电路仿真、做标准单元特征化（characterization）用。
+  \item \textbf{设计规则手册}：几百上千条规则，如“M1 最小宽度多少、两条 M1 最小间距多少”。
+  \item \textbf{验证规则文件}：把设计规则写成工具能执行的脚本，签核时做 DRC、LVS、寄生提取用。
+  \item \textbf{标准单元库}：后端最常打交道的部分，下一节细讲。
+\end{itemize}
+
+后端工程师很少直接看 SPICE 模型，但\textbf{天天在用}从它们派生出来的东西：.lib 文件里的延迟数字，就是用 SPICE 模型把每个单元仿真了成千上万次得到的。
+
+\begin{casestudy}[：开放 PDK —— 人人都能下载的工艺]
+过去 PDK 都受保密协议（NDA）保护，学生没法拿来学习。近几年出现了几套\textbf{开放的 PDK}：
+\begin{itemize}
+  \item \textbf{SkyWater sky130}：2020 年由 SkyWater 和 Google 合作开放的 130nm 工艺，Apache 2.0 许可。带有多套标准单元库，其中高密度库 \code{sky130\_fd\_sc\_hd} 的单元建在 0.46$\mu$m $\times$ 2.72$\mu$m 的 site 上（来源：SkyWater PDK 文档）。上一章提到的免费流片班车就用它。
+  \item \textbf{IHP SG13G2}：德国 IHP 研究所从 2023 年开始在 GitHub 上开放的 130nm BiCMOS 工艺 PDK，Apache 2.0 许可（来源：github.com/IHP-GmbH/IHP-Open-PDK）。上一章的 Basilisk 芯片就是用它流片的。
+  \item \textbf{GF180MCU}：GlobalFoundries 开放的 180nm 工艺。
+  \item \textbf{ASAP7} 和 \textbf{FreePDK45}：这两个是“预测型”PDK，尺寸和规则是按真实工艺水平估的，但\textbf{不能真的拿去流片}。FreePDK45 由北卡州立大学（NCSU）开发，配套的标准单元库是 Nangate Open Cell Library。
+\end{itemize}
+这些 PDK 的文件格式和商用 PDK 一样，所以学会读它们，就能读懂工作区 SMIC 28nm 库的同类文件。
+\end{casestudy}
+
+\section{标准单元：等高的积木}
+
+\subsection{什么是标准单元}
+
+\textbf{标准单元}（standard cell）是预先设计好、画好版图、测好性能的小电路：反相器、与非门、触发器、缓冲器……每种功能还有几种驱动强度（第 2 章的 X1、X2、X4）。一个库里通常有几百到上千种单元。
+
+标准单元最重要的特点是：\textbf{所有单元一样高，宽度不同}。为什么？看图~\ref{s1-03:fig-rows}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \def\H{1.2}
+  % rows
+  \foreach \r/\flip in {0/0,1/1,2/0} {
+    \pgfmathsetmacro{\y}{\r*\H}
+    \draw[gray!50, dashed] (0,\y) rectangle (11,\y+\H);
+  }
+  % rails: y=0 VSS, y=H VDD, y=2H VSS, y=3H VDD
+  \foreach \y/\n/\c in {0/VSS/blue, 1.2/VDD/red, 2.4/VSS/blue, 3.6/VDD/red} {
+    \fill[\c!50] (0,\y-0.07) rectangle (11,\y+0.07);
+    \node[font=\scriptsize, \c!70!black, anchor=east] at (-0.1,\y) {\n};
+  }
+  % cells row0 (N): VSS bottom, VDD top
+  \foreach \x/\w/\n in {0.3/0.8/INV, 1.1/1.2/NAND2, 2.3/1.6/AOI21, 3.9/2.6/DFF, 6.5/0.8/INV, 7.3/1.2/NOR2, 8.5/1.6/XOR2} {
+    \draw[fill=yellow!25, draw=black] (\x,0.07) rectangle (\x+\w,1.13);
+    \node[font=\scriptsize] at (\x+\w/2,0.6) {\n};
+  }
+  % row1 (FS flipped)
+  \foreach \x/\w/\n in {0.6/1.2/NAND2, 1.8/2.6/DFF, 4.4/1.2/BUF, 5.6/0.8/INV, 6.4/1.6/OAI21, 8.0/1.2/NAND2} {
+    \draw[fill=green!20, draw=black] (\x,1.27) rectangle (\x+\w,2.33);
+    \node[font=\scriptsize] at (\x+\w/2,1.8) {\n};
+  }
+  % row2 (N)
+  \foreach \x/\w/\n in {0.3/1.6/AO21, 1.9/0.8/INV, 2.7/1.2/AND2, 3.9/1.2/NAND2, 5.1/2.6/DFF, 7.7/0.8/INV, 8.5/1.2/OR2} {
+    \draw[fill=yellow!25, draw=black] (\x,2.47) rectangle (\x+\w,3.53);
+    \node[font=\scriptsize] at (\x+\w/2,3.0) {\n};
+  }
+  \node[font=\scriptsize, anchor=west] at (11.2,0.6) {第 0 行（正放 N）};
+  \node[font=\scriptsize, anchor=west] at (11.2,1.8) {第 1 行（翻转 FS）};
+  \node[font=\scriptsize, anchor=west] at (11.2,3.0) {第 2 行（正放 N）};
+  \draw[<->] (10.4,0) -- (10.4,1.2) node[midway, right, font=\tiny, rotate=90, anchor=north] {单元高度};
+\end{tikzpicture}
+\caption{标准单元排成一行行：单元等高、宽度不同；相邻两行上下翻转，共用中间的电源轨}
+\label{s1-03:fig-rows}
+\end{figure}
+
+\begin{itemize}
+  \item 每个单元的\textbf{顶边有一条 VDD（电源）轨，底边有一条 VSS（地）轨}，用 M1 画成横贯整个单元的金属条。
+  \item 单元等高，所以可以像书架上的书一样\textbf{一个挨一个}排成一行，左右相邻的单元电源轨自动接上，不用另外连电源线。这一行叫\textbf{单元行}（row）。
+  \item 第二行把单元\textbf{上下翻转}过来放（DEF 里写作 \code{FS}，flipped south），这样第一行顶上的 VDD 轨和第二行底下的 VDD 轨重合，两行共用一条。再往上又是正放（\code{N}），共用 VSS。这样省面积。
+\end{itemize}
+
+单元行的最小水平步长叫 \textbf{site}，单元的宽度都是 site 宽度的整数倍。布局工具只能把单元放在 site 的格点上。
+
+\subsection{track 高度：单元有多“高”}
+
+单元高度一般不用微米说，而是说“几 track”。\textbf{track}（布线轨道）就是金属线可以走的一条条“车道”，相邻 track 的距离就是这一层金属的间距（pitch）。
+
+\begin{keypoint}
+\[
+\text{单元高度（track 数）} = \frac{\text{单元高度}}{\text{参考金属层的间距}}
+\]
+\end{keypoint}
+
+以 ASAP7 的 7.5-track 库为例（图~\ref{s1-03:fig-track}）。单元高度 0.27$\mu$m，M2 间距 36nm（tech LEF 里 \code{PITCH 0.036}），
+\[
+\frac{270\,\text{nm}}{36\,\text{nm}} = 7.5 \ \text{track}
+\]
+这就是库名 \code{asap7sc7p5t} 里“7p5t”（7.5 track）的意思。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % scale: 270nm -> 5.4cm, so 36nm -> 0.72cm
+  \fill[yellow!15] (0,0) rectangle (3.24,5.4);
+  \draw[thick] (0,0) rectangle (3.24,5.4);
+  \foreach \k in {0,...,7} {
+    \pgfmathsetmacro{\y}{\k*0.72}
+    \draw[blue!50, dashed] (-0.4,\y) -- (3.6,\y);
+    \node[font=\tiny, blue!60!black, anchor=east] at (-0.45,\y) {track \k};
+  }
+  \fill[red!45] (0,5.22) rectangle (3.24,5.58);
+  \fill[blue!45] (0,-0.18) rectangle (3.24,0.18);
+  \node[font=\scriptsize, anchor=west] at (3.7,5.4) {VDD 轨（M1）};
+  \node[font=\scriptsize, anchor=west] at (3.7,0) {VSS 轨（M1）};
+  \draw[<->] (4.2,0.72) -- (4.2,1.44) node[midway, right, font=\scriptsize] {M2 间距 36nm};
+  \draw[<->] (6.6,0) -- (6.6,5.4) node[midway, right, font=\scriptsize, align=left] {单元高度\\270nm\\$=7.5\times 36$nm};
+  \draw[<->] (0,-0.6) -- (3.24,-0.6) node[midway, below, font=\scriptsize] {INVx1 宽 162nm = 3 个 site（每个 54nm）};
+\end{tikzpicture}
+\caption{ASAP7 的 7.5-track 单元（按比例）：高 270nm，正好放下 7.5 个 36nm 间距的轨道}
+\label{s1-03:fig-track}
+\end{figure}
+
+单元越矮（track 越少），同样的电路面积越小，但单元内部能走线的空间越少，晶体管也只能做得更窄（驱动能力弱）。所以很多工艺会提供几种高度的库：高的叫“高性能库”，矮的叫“高密度库”。ASAP7 就同时提供 7.5-track 和 6-track 两种库。
+
+\subsection{动手算：面积对得上吗}
+
+ASAP7 的 \code{INVx1\_ASAP7\_75t\_R} 单元，在 cell LEF 里写的尺寸是 \code{SIZE 0.162 BY 0.27}，在 .lib 里写的面积是 \code{area : 0.04374}。验证一下：
+\[
+0.162 \times 0.27 = 0.04374\ \mu\text{m}^2 \quad \text{完全一致。}
+\]
+宽 0.162$\mu$m $= 3 \times 0.054\,\mu$m，正好 3 个 site（ASAP7 的 site 宽 54nm，也就是上一章说的栅极间距 CPP）。
+
+这说明一件重要的事：\textbf{.lib 和 LEF 描述的是同一个单元的不同侧面}。.lib 说“它多快、多耗电、占多大面积”，LEF 说“它长什么形状、引脚在哪”。两者必须一致，否则工具会出错。
+
+\section{多阈值电压：RVT、LVT、HVT}
+
+\subsection{阈值电压是什么}
+
+第 1 章说过，晶体管像一个由栅极电压控制的开关。\textbf{阈值电压}（threshold voltage，$V_t$）就是“开关开始打开”需要的栅极电压。同一个工艺里，通过调节掺杂等手段，可以做出几种不同 $V_t$ 的晶体管：
+
+\begin{center}
+\begin{tabular}{llll}
+\toprule
+名称 & 英文 & $V_t$ & 特点 \\
+\midrule
+HVT & High $V_t$ & 高 & 慢，漏电很小 \\
+RVT（或 SVT） & Regular / Standard $V_t$ & 中 & 速度和漏电折中，默认选择 \\
+LVT & Low $V_t$ & 低 & 快，漏电大 \\
+SLVT / ULVT & Super / Ultra Low $V_t$ & 很低 & 最快，漏电最大 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection{为什么 $V_t$ 低就快、就漏}
+
+打个比方：$V_t$ 像水闸的“门槛高度”。
+
+\begin{itemize}
+  \item 门槛低（LVT）：同样的水压（电源电压）下，水闸开得更大，水流得更快 $\Rightarrow$ 导通电流大，等效电阻 $R$ 小，延迟 $R\times C$ 小，\textbf{快}。
+  \item 但门槛低了，关着的时候也挡不严，总有水从门缝底下渗过去 $\Rightarrow$ \textbf{漏电大}。而且漏电对 $V_t$ 非常敏感，$V_t$ 稍低一点，漏电就成倍增加。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.62\textwidth, height=6cm,
+  xlabel={栅极电压 $V_{gs}$（V）}, ylabel={漏极电流（对数坐标，任意单位）},
+  ymode=log, xmin=0, xmax=0.9, ymin=1e-6, ymax=300,
+  legend style={font=\scriptsize, at={(0.97,0.03)}, anchor=south east},
+  tick label style={font=\scriptsize}, label style={font=\small}, grid=major]
+  \addplot[red, thick, domain=0:0.9, samples=80] {(ln(1+exp((x-0.25)/0.07)))^2};
+  \addplot[black, thick, dashed, domain=0:0.9, samples=80] {(ln(1+exp((x-0.35)/0.07)))^2};
+  \addplot[blue, thick, dotted, domain=0:0.9, samples=80] {(ln(1+exp((x-0.45)/0.07)))^2};
+  \legend{LVT, RVT, HVT}
+\end{axis}
+\end{tikzpicture}
+\caption{三种 $V_t$ 晶体管的电流曲线（示意，非真实数据）。$V_{gs}=0$ 处的电流就是关断时的漏电，纵轴是对数坐标：曲线左移一点，漏电就差好几倍；右端是导通电流，LVT 最大}
+\label{s1-03:fig-vt}
+\end{figure}
+
+\subsection{后端怎么用多 $V_t$}
+
+同一个功能（比如 NAND2X1）通常有 HVT、RVT、LVT 几个版本，\textbf{尺寸和引脚完全一样}，只有速度和漏电不同。所以可以随便互换，不用重新布线。常见策略是：
+
+\begin{enumerate}
+  \item 先用 RVT（或 HVT）把整个设计做出来；
+  \item 时序紧的路径上，把单元换成 LVT（“换 $V_t$”是第 2 章“换大单元”之外的另一个修时序手段，而且不增加面积）；
+  \item 时序宽松的地方保持 HVT/RVT，省漏电。
+\end{enumerate}
+
+一般会限制 LVT 单元的比例（比如不超过百分之几到十几），否则漏电功耗太大。
+
+\begin{backend}
+\textbf{工作区里的“RVT”}：\code{tensor\_slice} 的库写的是“SMIC 28 nm HDC30P140 RVT standard cells”。其中 \textbf{RVT 就是常规阈值电压}，说明这次综合只用了 RVT 一种单元。如果以后时序很紧，一个自然的尝试就是加入同一套库的 LVT 版本做多 $V_t$ 优化（前提是项目拿到了 LVT 库）。库名其余部分（HDC30P140）是厂家内部的命名，具体含义要看库的说明文档，这里不做猜测。
+
+\textbf{ASAP7 的命名}：ASAP7 提供 SLVT、LVT、RVT 和 SRAM 四种 $V_t$，单元名末尾的字母表示 $V_t$：\code{INVx1\_ASAP7\_75t\_R} 是 RVT，\code{\_L} 是 LVT，\code{\_SL} 是 SLVT。工作区 \code{rtl/impl/asic/asap7\_liberty.py} 处理的就是 ASAP7 的 RVT 库文件：脚本里的 \code{FAMILIES} 列出了 INVBUF、SIMPLE、AO、OA、SEQ 五类（ASAP7 按单元类别分成多个 .lib 文件），并把一些单元（如名字匹配 \code{SDF*}、\code{ICG*} 的扫描触发器和时钟门控单元）列为不使用（\code{DONT\_USE}）。
+\end{backend}
+
+\section{后端文件全家福}
+
+图~\ref{s1-03:fig-files} 把本章要讲的文件放在流程上，看清楚谁产生它、谁用它。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw, rounded corners, fill=blue!7, minimum width=2.2cm, minimum height=0.8cm, font=\small},
+  lib/.style={draw, fill=green!10, minimum width=1.7cm, minimum height=0.7cm, font=\scriptsize\ttfamily, align=center},
+  ofile/.style={draw, fill=orange!12, minimum width=1.5cm, minimum height=0.6cm, font=\scriptsize\ttfamily},
+  ar/.style={-{Stealth}, thick}]
+  \node[st] (syn) at (0,0) {综合};
+  \node[st] (pr) at (3.7,0) {布局布线};
+  \node[st] (ext) at (7.4,0) {寄生提取};
+  \node[st] (sta) at (11.1,0) {签核 STA};
+  \node[ofile] (rtl) at (-2.0,0) {.v (RTL)};
+  \draw[ar] (rtl) -- (syn);
+  \draw[ar] (syn) -- node[ofile, midway, above=3pt] {.v 网表} (pr);
+  \draw[ar] (pr) -- node[ofile, midway, above=3pt] {.def} (ext);
+  \draw[ar] (ext) -- node[ofile, midway, above=3pt] {.spef} (sta);
+  \node[ofile] (gds) at (4.2,-1.6) {.gds};
+  \draw[ar] (pr) -- (gds);
+  % libs
+  \node[lib] (L) at (0,2.4) {.lib\\时序/功耗};
+  \node[lib] (S) at (2.1,2.4) {.sdc\\约束};
+  \node[lib] (TL) at (4.2,2.4) {tech LEF\\工艺层};
+  \node[lib] (CL) at (6.3,2.4) {cell LEF\\单元形状};
+  \node[lib] (G) at (8.4,2.4) {提取规则\\(RC 工艺文件)};
+  \draw[-{Stealth}, green!40!black] (L) -- (syn);
+  \draw[-{Stealth}, green!40!black] (S) -- (syn);
+  \draw[-{Stealth}, green!40!black] (S) -- (pr);
+  \draw[-{Stealth}, green!40!black] (L) -- (pr);
+  \draw[-{Stealth}, green!40!black] (TL) -- (pr);
+  \draw[-{Stealth}, green!40!black] (CL) -- (pr);
+  \draw[-{Stealth}, green!40!black] (G) -- (ext);
+  \draw[-{Stealth}, green!40!black] (L.north) -- ++(0,0.4) -| (sta.north);
+  \draw[-{Stealth}, green!40!black] (S.north) -- ++(0,0.25) -| ([xshift=3mm]sta.north);
+  \node[font=\scriptsize, anchor=west] at (9.6,-1.6) {\textcolor{green!40!black}{$\rightarrow$} 读入的库/约束};
+  \node[font=\scriptsize, anchor=west] at (9.6,-2.1) {橙色框：流程中产生的文件};
+\end{tikzpicture}
+\caption{后端文件和流程的关系（简化）。.lib 和 .sdc 几乎每一步都要读}
+\label{s1-03:fig-files}
+\end{figure}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{l l X l}
+\toprule
+文件 & 全称 / 格式 & 内容 & 谁提供 \\
+\midrule
+.lib & Liberty & 单元的功能、时序、功耗、面积 & 库厂家 \\
+tech LEF & Library Exchange Format & 金属层、通孔、布线规则、site & PDK / 库厂家 \\
+cell LEF & 同上 & 每个单元的外框、引脚形状、障碍 & 库厂家 \\
+.v & Verilog 门级网表 & 用了哪些单元、怎么连 & 综合产生 \\
+.sdc & Synopsys Design Constraints & 时钟、输入输出延迟等约束 & 设计者编写 \\
+.def & Design Exchange Format & 芯片尺寸、单元坐标、导线形状 & 布局布线产生 \\
+.spef & Standard Parasitic Exchange Format & 每根线的电阻、电容 & 寄生提取产生 \\
+.gds & GDSII 流格式 & 全部图形的多边形，交给工厂 & 布局布线 / 签核产生 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+下面一个一个看。
+
+\section{.lib：单元的“性能说明书”}
+
+\subsection{整体结构}
+
+Liberty 格式（文件后缀 .lib）最早由 Synopsys 制定，现在是业界通用的单元库时序格式。它是纯文本，结构像一棵树：\code{library} 里有很多 \code{cell}，\code{cell} 里有很多 \code{pin}，输出 \code{pin} 里有 \code{timing}。
+
+下面是 ASAP7 库文件 \code{asap7sc7p5t\_INVBUF\_RVT\_TT\_nldm\_220122.lib} 的节选（为了篇幅删去了部分内容）：
+
+\begin{lstlisting}
+library (asap7sc7p5t_INVBUF_RVT_TT_nldm_211120) {
+  delay_model : table_lookup;
+  capacitive_load_unit (1,ff);
+  time_unit : "1ps";
+  voltage_unit : "1V";
+  nom_voltage : 0.7;
+  nom_temperature : 25;
+  lu_table_template (delay_template_7x7_x1) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("5, 10, 20, 40, 80, 160, 320");
+    index_2 ("0.72, 1.44, 2.88, 5.76, 11.52, 23.04, 46.08");
+  }
+  cell (INVx1_ASAP7_75t_R) {
+    area : 0.04374;
+    pin (A) {
+      direction : input;
+      capacitance : 0.619928;
+    }
+    pin (Y) {
+      direction : output;
+      function : "!A";
+      max_capacitance : 46.08;
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (delay_template_7x7_x1) {
+          index_1 ("5, 10, 20, 40, 80, 160, 320");
+          index_2 ("0.72, 1.44, 2.88, 5.76, 11.52, 23.04, 46.08");
+          values ( \
+            "6.90715, 9.84125, 15.5755, 26.9756, 49.6911, 95.0852, 185.841", \
+            "8.69936, 11.6159, 17.3129, 28.738, 51.4415, 96.774, 187.526", \
+            "11.5932, 15.2686, 21.1646, 32.4575, 55.0418, 100.506, 191.151", \
+            "15.6899, 20.6986, 28.2361, 39.9619, 62.513, 107.798, 198.791", \
+            ... );
+        }
+        rise_transition (...) { ... }
+        cell_fall (...) { ... }
+        fall_transition (...) { ... }
+      }
+    }
+  }
+}
+\end{lstlisting}
+
+逐项解释：
+
+\begin{itemize}
+  \item \code{time\_unit : "1ps"}、\code{capacitive\_load\_unit (1,ff)}：时间单位是皮秒，电容单位是飞法（fF）。\textbf{读任何 .lib 都要先看单位}，不同库单位不一样（很多库用 ns 和 pF）。
+  \item \code{nom\_voltage : 0.7}、\code{nom\_temperature : 25}：这个文件是在 0.7V、25°C、典型工艺（TT）下的数据。一个库在不同条件（工艺角）下有不同的 .lib 文件，文件名里的 \code{TT} 就是工艺角。工作区的 \code{tt\_v0p9\_25c} 是同样的意思：典型工艺、0.9V、25°C。
+  \item \code{area : 0.04374}：面积 0.04374$\mu$m$^2$，前面已经和 LEF 对过了。
+  \item \code{pin (A)} 的 \code{capacitance : 0.619928}：A 引脚的输入电容约 0.62fF。这就是第 2 章说的“水桶”：谁驱动这个反相器，谁就要给这 0.62fF 充放电。
+  \item \code{function : "!A"}：输出 Y 是 A 取反。综合工具靠它知道这个单元能干什么。
+  \item \code{max\_capacitance : 46.08}：Y 最多只能带 46.08fF 的负载，超过就是违例（工具会报 max capacitance violation）。
+  \item \code{timing\_sense : negative\_unate}：输入上升会让输出下降（反相）。
+  \item \code{cell\_rise}：\textbf{输出上升时的延迟}表，是本节的重点。还有 \code{cell\_fall}（输出下降的延迟）、\code{rise\_transition} 和 \code{fall\_transition}（输出边沿本身有多“陡”）。
+\end{itemize}
+
+\subsection{NLDM：用两张表查延迟}
+
+为什么延迟是一张\textbf{表}，而不是一个数？回忆第 2 章：延迟 $\approx R\times C$。一个单元的延迟主要受两件事影响：
+
+\begin{enumerate}
+  \item \textbf{输入转换时间}（input transition，也叫 slew）：输入信号从 0 变到 1 用了多久。输入边沿越“软”（变化越慢），晶体管打开得越慢，延迟越大。
+  \item \textbf{输出负载电容}（output load）：输出要驱动多大的“水桶”，桶越大越慢。
+\end{enumerate}
+
+这两个量都不是固定的，取决于单元放在电路的哪里。所以库厂家把单元在\textbf{各种 slew $\times$ 各种负载}的组合下都仿真一遍，把结果做成二维表。这种模型叫 \textbf{NLDM}（Non-Linear Delay Model，非线性延迟模型）。模板 \code{delay\_template\_7x7\_x1} 规定了：
+
+\begin{itemize}
+  \item \code{variable\_1 = input\_net\_transition}，对应 \code{index\_1}：7 个输入 slew 值，5 到 320ps；
+  \item \code{variable\_2 = total\_output\_net\_capacitance}，对应 \code{index\_2}：7 个负载值，0.72 到 46.08fF；
+  \item \code{values} 的\textbf{每一行对应一个 slew，每一列对应一个负载}。
+\end{itemize}
+
+图~\ref{s1-03:fig-nldm} 把表的左上角画了出来。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.75cm, y=0.75cm]
+  \def\caps{{0.72,1.44,2.88,5.76}}
+  \node[font=\small] at (2.5,1.4) {输出负载电容（fF）$\rightarrow$ \code{index\_2}};
+  \node[font=\small, rotate=90] at (-1.1,-2.0) {输入 slew（ps）$\rightarrow$ \code{index\_1}};
+  \foreach \c [count=\j] in {0.72,1.44,2.88,5.76} \node[font=\small\bfseries] at (\j,0.6) {\c};
+  \foreach \s [count=\i] in {5,10,20,40} \node[font=\small\bfseries] at (0,-\i+0.4) {\s};
+  \foreach \i/\row in {1/{6.91,9.84,15.58,26.98}, 2/{8.70,11.62,17.31,28.74}, 3/{11.59,15.27,21.16,32.46}, 4/{15.69,20.70,28.24,39.96}} {
+    \foreach \v [count=\j] in \row {
+      \draw (\j-0.5,-\i) rectangle (\j+0.5,-\i+0.8);
+      \node[font=\small] at (\j,-\i+0.4) {\v};
+    }
+  }
+  % highlight the 4 corners used
+  \foreach \i/\j in {3/2,3/3,4/2,4/3} \draw[red, very thick] (\j-0.5,-\i) rectangle (\j+0.5,-\i+0.8);
+  \node[draw, fill=red!15, font=\scriptsize, align=center] (q) at (2.5,-5.1) {要查：slew = 30ps，负载 = 2.0fF，落在红框四格之间};
+  \draw[-{Stealth}, red] (q.north) -- (2.5,-4.05);
+  \node[font=\scriptsize, gray] at (2.5,-5.9) {（表中只画了 7$\times$7 的左上 4$\times$4 部分，单位 ps，数据来自 ASAP7 INVx1 的 cell\_rise）};
+\end{tikzpicture}
+\caption{NLDM 延迟表：行是输入 slew，列是负载；实际值不在格点上时，用周围四个格点插值}
+\label{s1-03:fig-nldm}
+\end{figure}
+
+\subsection{算例：手算一个反相器的延迟}
+
+场景：一个 \code{INVx1\_ASAP7\_75t\_R} 的输入 slew 是 30ps，它驱动 3 个同样的 INVx1，加上导线电容 0.14fF。问：输出上升延迟是多少？
+
+\textbf{第一步：算负载。}
+\[
+C_{\text{load}} = 3 \times 0.62 + 0.14 = 2.0\ \text{fF}
+\]
+（0.62 是 .lib 里 A 引脚的 \code{capacitance}。）
+
+\textbf{第二步：找格子。}slew = 30ps 落在 20 和 40 之间；负载 2.0fF 落在 1.44 和 2.88 之间。四个格点（ps）：
+
+\begin{center}
+\begin{tabular}{c|cc}
+ & 1.44fF & 2.88fF \\
+\hline
+20ps & 15.2686 & 21.1646 \\
+40ps & 20.6986 & 28.2361 \\
+\end{tabular}
+\end{center}
+
+\textbf{第三步：先沿负载方向插值。}负载 2.0 在 1.44 到 2.88 之间的位置是
+\[
+t = \frac{2.0 - 1.44}{2.88 - 1.44} = \frac{0.56}{1.44} \approx 0.389
+\]
+\begin{align*}
+\text{slew}=20\text{ 这一行：}& 15.2686 + 0.389\times(21.1646-15.2686) = 15.2686 + 2.293 \approx 17.56\ \text{ps}\\
+\text{slew}=40\text{ 这一行：}& 20.6986 + 0.389\times(28.2361-20.6986) = 20.6986 + 2.931 \approx 23.63\ \text{ps}
+\end{align*}
+
+\textbf{第四步：再沿 slew 方向插值。}30 正好在 20 和 40 的中间（$u=0.5$）：
+\[
+\text{延迟} \approx 17.56 + 0.5\times(23.63-17.56) \approx 20.6\ \text{ps}
+\]
+
+这种先横后竖的两次线性插值叫\textbf{双线性插值}（bilinear interpolation）。时序分析工具对每个单元的每一个“输入$\to$输出”弧都这样查表，查几百万次，就得到了整条路径的延迟。同样的方法查 \code{rise\_transition} 表，就得到这个反相器输出的 slew，再作为下一级的输入 slew 去查下一级的表，一级一级传下去。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.8\textwidth, height=6.4cm,
+  xlabel={输出负载电容（fF）}, ylabel={cell\_rise 延迟（ps）},
+  xmin=0, xmax=48, ymin=0, ymax=320, grid=major,
+  legend style={font=\scriptsize, at={(0.03,0.97)}, anchor=north west},
+  tick label style={font=\scriptsize}, label style={font=\small}]
+  \addplot[blue, thick, mark=*, mark size=1.5pt] coordinates {(0.72,6.90715) (1.44,9.84125) (2.88,15.5755) (5.76,26.9756) (11.52,49.6911) (23.04,95.0852) (46.08,185.841)};
+  \addplot[green!50!black, thick, mark=square*, mark size=1.5pt] coordinates {(0.72,11.5932) (1.44,15.2686) (2.88,21.1646) (5.76,32.4575) (11.52,55.0418) (23.04,100.506) (46.08,191.151)};
+  \addplot[orange!80!black, thick, mark=triangle*, mark size=2pt] coordinates {(0.72,21.0838) (1.44,28.1233) (2.88,38.7407) (5.76,54.3196) (11.52,77.9532) (23.04,123.03) (46.08,213.516)};
+  \addplot[red, thick, mark=diamond*, mark size=2pt] coordinates {(0.72,38.8422) (1.44,52.0426) (2.88,72.259) (5.76,102.852) (11.52,146.785) (23.04,210.057) (46.08,305.864)};
+  \legend{输入 slew = 5ps, 输入 slew = 20ps, 输入 slew = 80ps, 输入 slew = 320ps}
+\end{axis}
+\end{tikzpicture}
+\caption{ASAP7 INVx1（RVT，TT，0.7V，25°C）的 cell\_rise 表画成曲线：负载越大、输入越慢，延迟越大（数据取自 ASAP7 库文件原值）}
+\label{s1-03:fig-nldm-plot}
+\end{figure}
+
+从图~\ref{s1-03:fig-nldm-plot} 可以读出两个规律：
+
+\begin{itemize}
+  \item 负载大时，曲线几乎是直线，斜率约 $(185.8-95.1)/(46.08-23.04) \approx 3.9$ps/fF。这个斜率就是第 2 章说的“驱动电阻 $R$”：$3.9\,\text{ps/fF} = 3.9\,\text{k}\Omega$。X4 单元的斜率会小得多。
+  \item 输入越慢（slew 越大），整条曲线往上抬。所以\textbf{一级慢了会拖累下一级}：前一级输出 slew 大，后一级的延迟也变大。这就是工具要检查 \code{max\_transition} 的原因。
+\end{itemize}
+
+\begin{pitfall}
+NLDM 是最基础的模型。先进工艺中，单元的输出波形和负载的关系更复杂，常用更精确的 \textbf{CCS}（Composite Current Source，Synopsys 提出）或 \textbf{ECSM}（Effective Current Source Model，Cadence 提出）模型，它们存的是电流波形而不只是延迟数字。原理都是“查表”，入门只需要懂 NLDM。
+\end{pitfall}
+
+\section{tech LEF：工艺层的“交通规则”}
+
+\textbf{LEF}（Library Exchange Format）最早由 Cadence 制定，后来公开。它分两部分，常常放在两个文件里：\textbf{tech LEF} 描述工艺（有哪些层、每层的规则），\textbf{cell LEF} 描述每个单元的形状。
+
+下面是 sky130 高密度库 tech LEF（\code{sky130\_fd\_sc\_hd.tlef}）的节选：
+
+\begin{lstlisting}
+UNITS
+  DATABASE MICRONS 1000 ;
+END UNITS
+
+SITE unithd
+  SYMMETRY Y ;
+  CLASS CORE ;
+  SIZE 0.46 BY 2.72 ;
+END unithd
+
+LAYER met1
+  TYPE ROUTING ;
+  DIRECTION HORIZONTAL ;
+  PITCH 0.34 ;
+  OFFSET 0.17 ;
+  WIDTH 0.14 ;                     # Met1 1
+  SPACINGTABLE
+     PARALLELRUNLENGTH 0
+     WIDTH 0 0.14
+     WIDTH 3 0.28 ;
+  AREA 0.083 ;                     # Met1 6
+  THICKNESS 0.35 ;
+  RESISTANCE RPERSQ 0.125 ;
+  ...
+END met1
+
+LAYER via
+  TYPE CUT ;
+  WIDTH 0.15 ;                  # Via 1a
+  SPACING 0.17 ;                # Via 2
+  ...
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{DATABASE MICRONS 1000}：坐标的最小单位是 1/1000 微米（1nm）。DEF 里的整数坐标要除以 1000 才是微米。
+  \item \code{SITE unithd ... SIZE 0.46 BY 2.72}：单元行的基本格子，宽 0.46$\mu$m、高 2.72$\mu$m。高 2.72 就是这个库所有单元的高度。
+  \item \code{LAYER met1}，\code{TYPE ROUTING}：met1 是可以布线的层。\code{DIRECTION HORIZONTAL} 表示\textbf{首选方向}是横着走（上一章布线图里“同一层的线方向一致”就是这个意思）。
+  \item \code{PITCH 0.34}：track 的间距；\code{WIDTH 0.14}：默认线宽；\code{SPACINGTABLE}：最小间距，宽度 3$\mu$m 以上的粗线要求间距更大（0.28）。
+  \item \code{AREA 0.083}：一块金属的最小面积，太小的碎块工厂做不出来。
+  \item \code{RESISTANCE RPERSQ 0.125}：方块电阻，每“一个方块”0.125$\Omega$。一条宽 0.14、长 14$\mu$m 的线有 $14/0.14 = 100$ 个方块，电阻约 $12.5\,\Omega$。
+  \item \code{TYPE CUT}：通孔层。\code{WIDTH 0.15} 是通孔大小，\code{SPACING 0.17} 是通孔间距。
+\end{itemize}
+
+注释里的“Met1 1”“Via 2”是设计规则手册里的规则编号，说明 tech LEF 的数字就是从规则手册抄过来的。不过 LEF 只是给布线工具用的\textbf{简化版}规则，最终还要用完整的 DRC 规则签核。
+
+\section{cell LEF：单元的“外形图”}
+
+cell LEF 告诉布局布线工具：这个单元多大、引脚在哪一层的什么位置、哪里不能走线。它\textbf{不包含}晶体管的细节，只是一个“抽象”（abstract）。下面是 sky130 反相器 \code{sky130\_fd\_sc\_hd\_\_inv\_1} 的完整 LEF（删去了 \code{ANTENNA} 两行）：
+
+\begin{lstlisting}
+MACRO sky130_fd_sc_hd__inv_1
+  CLASS CORE ;
+  ORIGIN  0.000000  0.000000 ;
+  SIZE  1.380000 BY  2.720000 ;
+  SYMMETRY X Y R90 ;
+  SITE unithd ;
+  PIN A
+    DIRECTION INPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER li1 ;
+        RECT 0.320000 1.075000 0.650000 1.315000 ;
+    END
+  END A
+  PIN Y
+    DIRECTION OUTPUT ;
+    USE SIGNAL ;
+    PORT
+      LAYER li1 ;
+        RECT 0.720000 0.255000 1.050000 0.885000 ;
+        RECT 0.720000 1.485000 1.050000 2.465000 ;
+        RECT 0.820000 0.885000 1.050000 1.485000 ;
+    END
+  END Y
+  PIN VGND
+    DIRECTION INOUT ;
+    SHAPE ABUTMENT ;
+    USE GROUND ;
+    PORT
+      LAYER met1 ;
+        RECT 0.000000 -0.240000 1.380000 0.240000 ;
+    END
+  END VGND
+  PIN VPWR
+    ...
+      LAYER met1 ;
+        RECT 0.000000 2.480000 1.380000 2.960000 ;
+  END VPWR
+END sky130_fd_sc_hd__inv_1
+\end{lstlisting}
+
+把这些矩形按真实坐标画出来，就是图~\ref{s1-03:fig-inv-lef}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=2cm,y=2cm]
+  % outline
+  \draw[thick] (0,0) rectangle (1.38,2.72);
+  % site grid
+  \foreach \x in {0.46,0.92} \draw[gray!50, dashed] (\x,0) -- (\x,2.72);
+  % met1 rails
+  \fill[blue!30, opacity=0.8] (0,-0.24) rectangle (1.38,0.24);
+  \fill[blue!30, opacity=0.8] (0,2.48) rectangle (1.38,2.96);
+  \node[font=\scriptsize] at (0.69,0) {VGND（met1）};
+  \node[font=\scriptsize] at (0.69,2.72) {VPWR（met1）};
+  % A pin
+  \fill[red!40] (0.32,1.075) rectangle (0.65,1.315);
+  \node[font=\scriptsize] at (0.485,1.195) {A};
+  % Y pin
+  \fill[green!45] (0.72,0.255) rectangle (1.05,0.885);
+  \fill[green!45] (0.72,1.485) rectangle (1.05,2.465);
+  \fill[green!45] (0.82,0.885) rectangle (1.05,1.485);
+  \node[font=\scriptsize] at (0.935,1.75) {Y};
+  % dims
+  \draw[<->] (0,-0.45) -- (1.38,-0.45) node[midway, below, font=\scriptsize] {1.38$\mu$m = 3 个 site};
+  \draw[<->] (-0.2,0) -- (-0.2,2.72) node[midway, left, font=\scriptsize] {2.72$\mu$m};
+  % legend
+  \node[font=\scriptsize, anchor=west, align=left] at (1.6,2.2) {\textcolor{blue!50}{$\blacksquare$} met1 电源引脚（SHAPE ABUTMENT：\\\quad 相邻单元靠在一起就自动连上）};
+  \node[font=\scriptsize, anchor=west] at (1.6,1.6) {\textcolor{red!50}{$\blacksquare$} 输入引脚 A（li1 层）};
+  \node[font=\scriptsize, anchor=west] at (1.6,1.2) {\textcolor{green!50!black}{$\blacksquare$} 输出引脚 Y（li1 层）};
+  \node[font=\scriptsize, anchor=west] at (1.6,0.8) {虚线：site 边界（每个宽 0.46$\mu$m）};
+  \node[font=\scriptsize, anchor=west, gray] at (1.6,0.4) {坐标原点在左下角，按 LEF 数值等比例绘制};
+\end{tikzpicture}
+\caption{sky130\_fd\_sc\_hd\_\_inv\_1 的 LEF 抽象（按真实坐标绘制）。布线工具只需要知道这些：外框、引脚、电源轨}
+\label{s1-03:fig-inv-lef}
+\end{figure}
+
+\begin{itemize}
+  \item \code{SIZE 1.38 BY 2.72}：宽 1.38 = 3 $\times$ 0.46，正好 3 个 site；高 2.72，等于 site 高度。
+  \item \code{SYMMETRY X Y R90}：允许翻转放置，所以才能做到“隔行翻转”。
+  \item 引脚 A、Y 在 \code{li1} 层（sky130 特有的一层局部互连，在 met1 下面）。布线工具要把线接到这些矩形上。
+  \item 电源引脚 VGND、VPWR 在 met1 上，横贯整个单元宽度，上下各伸出单元边界 0.24$\mu$m（所以两行之间共用一条）。
+\end{itemize}
+
+\section{Verilog 门级网表}
+
+综合的输出是门级网表。它也是 Verilog，但只做一件事：\textbf{例化单元、连线}。下面是 ORFS 在 ASAP7 上跑出的最终网表（\code{6\_final.v}）节选：
+
+\begin{lstlisting}[language=Verilog]
+module fa_recip_iter (busy_o, clk, done_o, rst_n, start_i, l_i, recip_o);
+ output busy_o;
+ input clk;
+ ...
+ wire _0000_;
+ wire _0001_;
+ ...
+ NAND2x1_ASAP7_75t_R _0781_ (.A(net25),
+    .B(net113),
+    .Y(_0301_));
+ DFFHQNx1_ASAP7_75t_R \busy_o$_SDFF_PN0_  (.CLK(clknet_3_2__leaf_clk),
+    .D(_0275_),
+    .QN(_0001_));
+ BUFx4_ASAP7_75t_R clkbuf_0_clk (.A(clk),
+    .Y(clknet_0_clk));
+ BUFx4_ASAP7_75t_R clkbuf_3_0__f_clk (.A(clknet_0_clk),
+    .Y(clknet_3_0__leaf_clk));
+\end{lstlisting}
+
+\begin{itemize}
+  \item 每一行“单元名 实例名 (.引脚(线名), ...)”就是一个单元。\code{NAND2x1\_ASAP7\_75t\_R \_0781\_} 表示一个叫 \code{\_0781\_} 的 NAND2，A 接 \code{net25}，Y 输出到 \code{\_0301\_}。
+  \item \code{\_0001\_} 这种名字是综合工具（Yosys）自动起的；\code{busy\_o\$\_SDFF\_PN0\_} 能看出它来自 RTL 里的 \code{busy\_o} 寄存器。上一章“名字会变”说的就是这个。
+  \item 名字以 \code{clkbuf} 开头的实例是\textbf{时钟树综合插入的缓冲器}。原始 \code{clk} 先进 \code{clkbuf\_0\_clk}，再分到 8 个 \code{clkbuf\_3\_*}，最后通过 \code{clknet\_3\_*\_\_leaf\_clk} 这几根线接到触发器的 \code{CLK}。这就是上一章 CTS 图在网表里的样子。
+\end{itemize}
+
+这个小模块的最终网表里一共有 815 个单元实例，用得最多的是 INVx1（136 个）、DFFHQNx1（105 个触发器）、BUFx3（93 个）。
+
+\section{.sdc：给工具的“任务书”}
+
+.sdc（Synopsys Design Constraints）是基于 Tcl 语法的约束文件，告诉工具“目标是什么”：时钟多快，输入信号什么时候到，输出要什么时候准备好。它是 STA 的输入，在《SDC 时序约束》一章有详细讲解。
+
+工作区 \code{eda.toml} 里的设置（时钟端口 \code{clk\_i}，周期 1.25ns，IO 延迟 0.2ns）如果写成 SDC，\textbf{大致}是下面这样（示意，不是项目里的真实文件）：
+
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 1.25 [get_ports clk_i]
+set_input_delay  0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
+set_output_delay 0.2 -clock clk [all_outputs]
+\end{lstlisting}
+
+注意：SDC 里的时间单位跟着 .lib 走。用 ASAP7 时库的时间单位是 ps，所以 ORFS 输出的 SDC 里写的是：
+
+\begin{lstlisting}[language=SDC]
+create_clock -name core_clock -period 400.0000 [get_ports {clk}]
+set_propagated_clock [get_clocks {core_clock}]
+set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]}]
+\end{lstlisting}
+
+这里 \code{-period 400} 是 400ps（2.5GHz），而不是 400ns。\textbf{单位搞错是初学者最常见的错误之一}。\code{set\_propagated\_clock} 表示时钟树建好后用真实的时钟延迟来算时序（CTS 之前通常用理想时钟）。
+
+\section{.def：芯片的“施工图”}
+
+DEF（Design Exchange Format）和 LEF 是一对：LEF 描述“积木长什么样”，DEF 描述“积木摆在哪、线怎么连”。布局规划、布局、CTS、布线每一步都可以输出 DEF。下面是 ORFS 最终 DEF（\code{6\_final.def}）的节选：
+
+\begin{lstlisting}
+VERSION 5.8 ;
+DESIGN fa_recip_iter ;
+UNITS DISTANCE MICRONS 1000 ;
+DIEAREA ( 0 0 ) ( 14760 14760 ) ;
+ROW ROW_0 asap7sc7p5t 1026 1080 N DO 235 BY 1 STEP 54 0 ;
+ROW ROW_1 asap7sc7p5t 1026 1350 FS DO 235 BY 1 STEP 54 0 ;
+ROW ROW_2 asap7sc7p5t 1026 1620 N DO 235 BY 1 STEP 54 0 ;
+...
+COMPONENTS 1757 ;
+    - _0781_ NAND2x1_ASAP7_75t_R + PLACED ( 9666 8370 ) FS ;
+    - clkbuf_0_clk BUFx4_ASAP7_75t_R + SOURCE TIMING + PLACED ( 6858 7020 ) N ;
+    ...
+NETS 887 ;
+    - _0000_ ( dead$_DFFE_PP_ QN ) ( _1269_ A1 ) ( _0970_ B ) + USE SIGNAL
+      + ROUTED M3 ( 9297 4509 ) ( * 4635 )
+      NEW M2 ( 9045 4473 ) ( 9297 * )
+      NEW M1 ( 9045 4473 ) VIA12
+      ...
+\end{lstlisting}
+
+逐行读：
+
+\begin{itemize}
+  \item \code{UNITS DISTANCE MICRONS 1000}：坐标除以 1000 得微米。
+  \item \code{DIEAREA (0 0) (14760 14760)}：芯片是 14.76$\mu$m $\times$ 14.76$\mu$m 的正方形。
+  \item \code{ROW ROW\_0 asap7sc7p5t 1026 1080 N} \code{DO 235 BY 1 STEP 54 0}：第 0 行，用 \code{asap7sc7p5t} 这种 site，起点 (1.026, 1.080)$\mu$m，方向 N（正放），横向重复 235 个 site，每个间隔 54（0.054$\mu$m）。
+  \item 相邻行的 y 坐标相差 270（0.27$\mu$m，正好一个单元高），方向 N、FS 交替——这就是图~\ref{s1-03:fig-rows} 的“隔行翻转”。
+  \item \code{COMPONENTS 1757}：1757 个实例。比网表里的 815 个多，多出来的主要是填充单元（filler、decap），它们只是把空隙填满，不参与逻辑。\code{\_0781\_} 放在 (9.666, 8.370)$\mu$m，方向 FS。
+  \item \code{+ SOURCE TIMING}：这个实例是工具为了时序插入的（这里是时钟缓冲器），不是来自原始网表。
+  \item \code{NETS}：每根线连了哪些引脚，以及布好的形状。\code{ROUTED M3 (9297 4509) (* 4635)} 表示在 M3 上从 (9.297, 4.509) 竖直走到 y=4.635（\code{*} 表示和前一点相同）；\code{VIA12} 是 M1 到 M2 的通孔。
+\end{itemize}
+
+\section{.spef：每根线的电阻和电容}
+
+布线完成后，用寄生提取工具算出每根线真实的电阻 $R$、电容 $C$，写成 SPEF（Standard Parasitic Exchange Format，IEEE 1481 标准）。签核 STA 读入它，才能算出准确的导线延迟。下面是同一个设计的 \code{6\_final.spef} 节选：
+
+\begin{lstlisting}
+*SPEF "ieee 1481-1999"
+*DESIGN "fa_recip_iter"
+*PROGRAM "OpenROAD"
+*T_UNIT 1 NS
+*C_UNIT 1 PF
+*R_UNIT 1 OHM
+
+*NAME_MAP
+*1 _0000_
+*2 _0001_
+...
+*D_NET *2 3.76559e-05
+*CONN
+*I *1765:A I *D BUFx3_ASAP7_75t_R
+*I *1187:A I *D NAND2x1_ASAP7_75t_R
+*I *1529:QN O *D DFFHQNx1_ASAP7_75t_R
+*CAP
+1 *1765:A 0
+2 *1187:A 0
+3 *1529:QN 1.7496e-06
+4 *2:14 1.10104e-05
+5 *2:6 1.276e-05
+6 *2:6 *338:14 8.87763e-06
+7 *2:6 *864:8 1.26378e-06
+8 *2:14 *324:28 1.99448e-06
+9 *2:14 *822:56 0
+*RES
+1 *1529:QN *2:6 19.8741
+2 *2:6 *2:14 41.1013
+3 *2:14 *1187:A 17.2
+4 *2:6 *1765:A 17.2
+*END
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{*NAME\_MAP}：为了缩小文件，把长名字映射成编号，\code{*2} 就是线 \code{\_0001\_}。
+  \item \code{*D\_NET *2 3.76559e-05}：线 \code{\_0001\_} 的总电容 $3.77\times 10^{-5}$pF $=$ 0.0377fF（注意单位是 pF）。
+  \item \code{*CONN}：连接关系。一个触发器的 QN（\code{O}，输出）驱动一个 BUFx3 和一个 NAND2 的输入（\code{I}）。
+  \item \code{*CAP}：各节点的电容。只有一个节点名的（第 1–5 行）是\textbf{对地电容}；有两个节点名的（第 6–9 行）是\textbf{耦合电容}：这根线和别的线（\code{*338}、\code{*864} 等）之间的电容。耦合电容是串扰的来源，见《寄生参数与信号完整性》。
+  \item \code{*RES}：节点之间的电阻（单位 $\Omega$）。\code{*2:6}、\code{*2:14} 是这根线中间的点。
+\end{itemize}
+
+把它画成电路就是图~\ref{s1-03:fig-spef}：一个 RC 网络。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.95, transform shape]
+  \draw (0,0) node[left, font=\small, align=right] {DFF\\QN} to[short, o-] (0.5,0)
+        to[R, l=$19.9\,\Omega$] (3,0) coordinate (n6)
+        to[R, l=$41.1\,\Omega$] (6,0) coordinate (n14)
+        to[R, l=$17.2\,\Omega$] (8.6,0) to[short, -o] (9.0,0) node[right, font=\small, align=left] {NAND2\\A};
+  \draw (n6) to[short, *-] (3,-1.6) to[R, l_=$17.2\,\Omega$] (6.0,-1.6) to[short, -o] (6.4,-1.6) node[right, font=\small, align=left] {BUFx3\\A};
+  \draw (n6) to[C, l=$0.0128$fF, *-] (3,2.0) node[ground, rotate=180]{};
+  \draw (n14) to[C, l=$0.0110$fF, *-] (6,2.0) node[ground, rotate=180]{};
+  \node[font=\scriptsize, above] at (3,2.55) {对地电容};
+  \node[font=\scriptsize, above] at (6,2.55) {对地电容};
+  \node[font=\scriptsize] at (3,-0.4) {\code{*2:6}};
+  \node[font=\scriptsize] at (6,-0.4) {\code{*2:14}};
+  \draw[dashed, gray] (3.6,-0.8) -- (4.6,-0.8) node[right, font=\scriptsize] {耦合电容（到邻线，未画）};
+\end{circuitikz}
+\caption{SPEF 中 \code{*D\_NET *2} 的 RC 网络（数值来自上面的文件；电容单位换算成 fF；引脚处的小电容和耦合电容未画）}
+\label{s1-03:fig-spef}
+\end{figure}
+
+这个例子的线很短（ASAP7 尺寸又小），电容只有零点零几 fF，远小于一个反相器输入电容（0.62fF）。而在大芯片里，一根跨模块的长线电容可以是几十 fF，这时导线延迟就不能忽略了。
+
+\section{.gds：交给工厂的最终图形}
+
+GDSII 是二进制格式，不能直接用文本编辑器看，一般用 KLayout 打开。但它的结构很简单：一个库（library）里有很多“结构”（structure，也就是 cell），每个结构里是一堆多边形（\code{BOUNDARY}），每个多边形标着\textbf{层号}（\code{LAYER}）和坐标；结构之间可以互相引用（\code{SREF}）。
+
+用一个几十行的 Python 小脚本按 GDSII 的记录格式逐条解码 ORFS 输出的 \code{6\_final.gds}，可以看到（节选）：
+
+\begin{lstlisting}
+HEADER [600]
+LIBNAME LIB
+UNITS [0.00025, 2.5e-10]
+...
+STRNAME INVx1_ASAP7_75t_R
+BOUNDARY
+LAYER [19]
+XY [72, 108, 72, 972, 220, 972, 220, 900, 144, 900, 144, 576,
+    312, 576, 312, 504, 144, 504, 144, 180, 220, 180, 220, 108, 72, 108]
+ENDEL
+BOUNDARY
+LAYER [19]
+XY [0, -36, 0, 36, 648, 36, 648, -36, 0, -36]
+ENDEL
+...
+STRNAME fa_recip_iter
+...
+SREF
+SNAME NAND2x1_ASAP7_75t_R
+XY [38880, 28080]
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{UNITS [0.00025, 2.5e-10]}：一个数据库单位 = $2.5\times10^{-10}$ 米 = 0.25nm。
+  \item \code{STRNAME INVx1\_ASAP7\_75t\_R}：反相器单元的完整版图。第 19 层上的第一个多边形，换算成微米后 x 从 0.018 到 0.078、y 从 0.027 到 0.243，和 cell LEF 里引脚 A 的 M1 矩形完全吻合；第二个多边形宽 648（= 162nm）、高 $\pm 36$（= $\pm$9nm）横贯单元底边，就是 VSS 轨。可见第 19 层就是 M1。
+  \item 和 LEF 不同，GDS 里\textbf{还有晶体管本身的所有层}（有源区、栅极、阱、接触孔等），这是工厂做掩膜真正需要的。
+  \item \code{SREF ... NAND2x1 ... XY [38880, 28080]}：在顶层放一个 NAND2，坐标 $38880\times 0.25 = 9720$nm $= 9.72\mu$m，$28080\times0.25 = 7.02\mu$m。这和 DEF 里 \code{\_0787\_ NAND2x1\_ASAP7\_75t\_R + PLACED ( 9720 7020 ) N} 完全对应（DEF 单位 1nm）。
+\end{itemize}
+
+\begin{keypoint}
+同一个单元在不同文件里的“分身”：
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+文件 & 关于 INVx1 写了什么 \\
+\midrule
+.lib & 面积 0.04374$\mu$m$^2$，A 电容 0.62fF，延迟表 \\
+cell LEF & 外框 0.162$\times$0.27$\mu$m，引脚 A、Y 的 M1 形状 \\
+.gds & 全部层的完整多边形（含晶体管） \\
+网表 .v & 实例名、连接关系 \\
+.def & 放在哪、朝哪个方向 \\
+\bottomrule
+\end{tabular}
+\end{center}
+这些信息必须彼此一致。后端出的很多“怪问题”，根源就是几个文件版本不匹配。
+\end{keypoint}
+
+\begin{casestudy}[：ASAP7 —— 一个“不能流片”却到处都在用的 PDK]
+ASAP7 由亚利桑那州立大学和 ARM 合作开发，2016 年发表在 \textit{Microelectronics Journal} 上（Clark 等）。它假设的工艺参数是：FinFET 晶体管，栅极间距（CPP）54nm，M1–M3 用 EUV 光刻、间距 36nm；标准单元库是 7.5 个 M2 track 高（论文中说这个高度和鳍（fin）、栅极、M2 的间距配合得好）。
+
+它不对应任何一家真实工厂，所以\textbf{不能流片}；但因为尺寸、规则都接近真实 7nm，又是 BSD 许可完全公开，它成了学术界研究先进工艺后端问题的标准平台。OpenROAD-flow-scripts 把它作为内置平台之一；工作区 \code{rtl/impl/asic/} 的项目脚本里也有 \code{asap7\_liberty.py} 专门处理 ASAP7 的 .lib 文件，\code{tech/} 目录下有 \code{asap7\_sram\_tech.json}。
+
+本章用到的 ASAP7 数据彼此印证得非常好：.lib 面积 = LEF 宽 $\times$ 高；单元高 = 7.5 $\times$ M2 间距；单元宽 = 3 $\times$ CPP；GDS 里的 M1 形状 = LEF 里的引脚形状。读者可以自己下载验证。
+\end{casestudy}
+
+\begin{casestudy}[：Nangate45 / FreePDK45 —— 教科书级的入门库]
+FreePDK45 是北卡州立大学开发的 45nm 开放 PDK（Apache 2.0 许可），配合 Arizona 州立大学的 45nm 预测晶体管模型使用。Nangate 公司基于它做了 Nangate Open Cell Library，第一版包含 38 种功能（从缓冲器到带置位复位的扫描触发器），每种功能有多个驱动强度，共 100 多个单元，时序数据存在 .lib 文件中（来源：NCSU FreePDK 网站、mflowgen 文档）。
+
+它的优点是\textbf{简单}：没有 FinFET 的复杂规则，单元种类少，适合第一次学着读 .lib、LEF。OpenROAD-flow-scripts 中的 \code{nangate45} 平台用的就是它；很多 EDA 论文和课程实验也用它做基准。本书在实战部分优先用 ASAP7，但读者如果觉得 ASAP7 的文件太复杂，可以先拿 Nangate45 练手。
+\end{casestudy}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{误区一：“.lib 里只有一个延迟数”}。不是，是一张随输入 slew 和负载变化的表。同一个单元在不同位置延迟可能差好几倍。
+  \item \textbf{误区二：忽略单位}。ASAP7 的 .lib 用 ps 和 fF，很多商用库用 ns 和 pF；DEF 坐标要除以 \code{UNITS} 里的数；SPEF 的电容常用 pF。写 SDC 前一定先确认库的时间单位。
+  \item \textbf{误区三：“LVT 更快，全换成 LVT”}。漏电会大幅增加，而且一直在漏。只在关键路径上用。
+  \item \textbf{误区四：“LEF 就是版图”}。LEF 只是抽象（外框、引脚、障碍），给布局布线用；完整版图在 GDS 里。
+  \item \textbf{误区五：混用不同工艺角的文件}。比如用 TT 的 .lib 配 SS 的约束，或者 .lib 和 LEF 来自不同版本的库，会得到“对不上”的结果。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item PDK 是工厂给的“工艺使用手册”：器件模型、设计规则、验证规则文件，加上标准单元库等
+  \item 标准单元等高、宽度是 site 的整数倍；顶上 VDD、底下 VSS；排成行，隔行翻转共用电源轨
+  \item 单元高度用 track 数表示：高度 $\div$ 金属间距。ASAP7：$270/36 = 7.5$
+  \item HVT/RVT/LVT：$V_t$ 越低越快、漏电越大；尺寸相同，可以互换修时序
+  \item .lib：功能、面积、引脚电容、NLDM 延迟表（输入 slew $\times$ 负载，双线性插值）
+  \item tech LEF：层、方向、间距、宽度、site；cell LEF：单元外框和引脚形状
+  \item 网表：例化与连接；SDC：约束（注意时间单位）；DEF：位置与导线；SPEF：RC；GDS：最终多边形
+  \item 同一个单元在各文件里的信息必须一致
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个库的单元高度是 1.2$\mu$m，参考金属层间距是 0.1$\mu$m。这是几 track 的库？如果换成 9-track 库（同样的金属间距），单元高度是多少？面积大概变化多少？
+  \item 用本章的 ASAP7 INVx1 \code{cell\_rise} 表，算输入 slew = 10ps、负载 = 4.32fF 时的输出上升延迟。
+  \item 一个 INVx1 驱动 10 个 INVx1 的输入，导线电容 1.5fF，输入 slew 40ps。(a) 负载是多少？(b) 估算 \code{cell\_rise} 延迟。(c) 如果改成驱动 2 个，延迟大约是多少？由此说明什么？
+  \item 一条路径时序差 15ps，路径上有 6 个 RVT 单元。有人建议把这 6 个都换成同尺寸的 LVT。请说明：这样做的好处、代价，以及为什么不用担心重新布线。
+  \item 读下面这行 DEF，回答：这个单元在哪里（单位微米）？朝向是什么意思？它所在的行，起点在哪？\\
+  \code{- \_0781\_ NAND2x1\_ASAP7\_75t\_R + PLACED ( 9666 8370 ) FS ;}\\（\code{UNITS DISTANCE MICRONS 1000}，行起点 x = 1026，行高 270，第 0 行 y = 1080）
+  \item 判断对错并解释：(a) cell LEF 里有晶体管的形状；(b) SPEF 里两个节点名的 \code{*CAP} 行表示对地电容；(c) ORFS 的 ASAP7 SDC 里 \code{-period 400} 表示 400ns。
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题}
+
+$1.2 / 0.1 = 12$ track。换成 9-track：高度 $= 9\times 0.1 = 0.9\mu$m。同样功能的单元宽度大致不变，所以面积约变成 $0.9/1.2 = 75\%$，省 25\%。
+
+讲解：实际上矮的库里晶体管也更窄，驱动能力弱一些，有些复杂单元可能要做得更宽，所以省不了整整 25\%。另外矮单元内部走线空间更少，引脚更难接，布线可能更难。这是密度和性能、可布线性的取舍。
+
+\textbf{第 2 题}
+
+slew = 10ps 正好是表中的一行（第 2 行），不需要在 slew 方向插值：
+\code{8.69936, 11.6159, 17.3129, 28.738, ...}，对应负载 0.72, 1.44, 2.88, 5.76。
+
+负载 4.32 在 2.88 和 5.76 正中间（$t = (4.32-2.88)/(5.76-2.88) = 0.5$）：
+\[
+17.3129 + 0.5\times(28.738 - 17.3129) = 17.3129 + 5.7126 \approx 23.0\ \text{ps}
+\]
+
+讲解：当某一维正好落在格点上时，双线性插值退化成单线性插值。
+
+\textbf{第 3 题}
+
+(a) 负载 $= 10\times 0.62 + 1.5 = 7.7$fF。
+
+(b) slew = 40ps 是表中第 4 行：\code{15.6899, 20.6986, 28.2361, 39.9619, 62.513, ...}，对应负载 0.72, 1.44, 2.88, 5.76, 11.52。7.7 在 5.76 和 11.52 之间，$t = (7.7-5.76)/(11.52-5.76) \approx 0.337$：
+\[
+39.9619 + 0.337\times(62.513 - 39.9619) = 39.96 + 7.60 \approx 47.6\ \text{ps}
+\]
+
+(c) 驱动 2 个：负载 $= 2\times0.62 + 1.5 = 2.74$fF，在 1.44 和 2.88 之间，$t = (2.74-1.44)/(2.88-1.44) \approx 0.903$：
+\[
+20.6986 + 0.903\times(28.2361 - 20.6986) = 20.70 + 6.81 \approx 27.5\ \text{ps}
+\]
+
+说明：扇出从 2 增加到 10，延迟从约 27.5ps 增加到约 47.6ps，几乎翻倍。这就是第 2 章“负载越大越慢”的定量版本。实际设计中，大扇出的线会由工具插缓冲器拆开，或者换更大的驱动单元。（另外，导线电容会随着扇出增多、线变长而增大，这里为了简单假设不变。）
+
+\textbf{第 4 题}
+
+好处：LVT 晶体管导通电流更大，每个单元延迟都会变小，6 个加起来很可能补上 15ps；而且\textbf{不增加面积}，不像换大单元那样还会加重前一级的负载。
+
+代价：LVT 漏电大得多，这 6 个单元的静态功耗会成倍增加。6 个单元影响不大，但如果全芯片随意这样做，漏电功耗会失控。另外 LVT 对工艺偏差更敏感一些。
+
+不用重新布线：同一功能、同一驱动强度的 HVT/RVT/LVT 单元，\textbf{外形和引脚位置完全一样}（cell LEF 相同或兼容），只是晶体管的 $V_t$ 不同。所以可以原地替换，已有的布线不受影响。这也是“换 $V_t$”常用作签核阶段 ECO 手段的原因。
+
+讲解：更好的做法是先看路径上哪几个单元延迟最大，只换那几个，满足时序就停，尽量少用 LVT。
+
+\textbf{第 5 题}
+
+位置：$(9666/1000, 8370/1000) = (9.666, 8.370)\mu$m，这是单元的左下角（放置原点）。
+
+行：$(8370 - 1080)/270 = 27$，在第 27 行。第 27 行是奇数行，所以方向是 \code{FS}（翻转），与题中一致；该行起点是 $(1.026, 8.370)\mu$m。
+
+横向：$(9666 - 1026)/54 = 160$，正好在该行第 160 个 site 上。说明它确实对齐在 site 格点上（合法位置）。
+
+朝向 \code{FS}（flipped south）：把单元上下翻转放置，使 VDD 轨在下、VSS 轨在上，和相邻行共用电源轨。
+
+讲解：检查“单元是否在合法位置”就是这样算的：y 必须是某一行的 y，x 减去行起点后必须是 site 宽度的整数倍，朝向必须和行的朝向一致。
+
+\textbf{第 6 题}
+
+(a) 错。cell LEF 只有外框、引脚形状、障碍物（OBS），是给布局布线用的抽象；晶体管的形状在 GDS 里。
+
+(b) 错。只有一个节点名的 \code{*CAP} 行是对地电容；两个节点名的是\textbf{两个节点之间的耦合电容}，通常是这根线和相邻另一根线之间的电容。
+
+(c) 错。SDC 的时间单位跟随所用 .lib 的单位。ASAP7 的 .lib 是 \code{time\_unit : "1ps"}，所以 400 是 400ps，对应 2.5GHz。如果误以为是 400ns，会把约束放松 1000 倍，时序“全部通过”但毫无意义。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item L.~T.~Clark 等, “ASAP7: A 7-nm finFET predictive process design kit”, \textit{Microelectronics Journal}, vol.~53, 2016；代码仓库 \url{https://github.com/The-OpenROAD-Project/asap7}。
+  \item SkyWater SKY130 PDK 文档：skywater-pdk.readthedocs.io（其中有 \code{sky130\_fd\_sc\_hd} 等单元库的说明）。
+  \item IHP Open PDK：\url{https://github.com/IHP-GmbH/IHP-Open-PDK}。
+  \item NCSU FreePDK45：eda.ncsu.edu/freepdk/freepdk45；mflowgen 文档中的“FreePDK45 and the Nangate Open Cell Library”一节。
+  \item Liberty 格式：Synopsys 的 \textit{Liberty User Guides and Reference Manual}（可通过 Liberty 开放计划获取）。
+  \item LEF/DEF 语言参考：Cadence \textit{LEF/DEF Language Reference}（随 OpenROAD 等开源项目一起广泛引用）。
+  \item SPEF：IEEE Std 1481（集成电路延迟与功耗计算系统标准）中的 SPEF 章节。
+\end{itemize}

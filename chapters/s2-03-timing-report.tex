@@ -1,0 +1,1049 @@
+\chapter{读懂时序报告}
+
+\lstdefinestyle{s2-03-rpt}{basicstyle=\ttfamily\footnotesize,numbers=left,numberstyle=\tiny\color{gray},
+  columns=fixed,keepspaces=true,breaklines=false,backgroundcolor=\color{gray!4}}
+
+\begin{goal}
+\begin{itemize}
+  \item 拿到一份 OpenSTA/OpenROAD 的 \code{report\_checks} 报告，能\textbf{逐行}说出每个数是什么、从哪来；
+  \item 认识报告的各列：Fanout、Cap、Slew、Delay（Incr）、Time（Path）和 Description；
+  \item 会从“哪一级 Incr 特别大”出发，判断根因是\textbf{扇出太大}、\textbf{负载太重}、\textbf{单元太弱}、\textbf{线太长}、\textbf{级数太多}还是\textbf{约束问题}；
+  \item 会读 hold 报告，知道它和 setup 报告的区别；
+  \item 熟悉 \code{report\_checks} 等常用命令和选项，并能对照 PrimeTime 风格的报告。
+\end{itemize}
+\end{goal}
+
+前两章我们一直在纸上算 slack。工具算的是同一件事，只不过它把每一步都打印出来，这就是\textbf{时序报告}（timing report）。后端工程师每天花在看报告上的时间，可能比花在任何其他事情上都多。
+
+本章用的报告\textbf{全部是真实工具的输出}：笔者用 OpenROAD 26Q2 自带的 OpenSTA，以 OpenSTA 源码里附带的开源 Nangate45 单元库（\code{nangate45\_typ.lib}）为库，写了一个专门用来“演示各种毛病”的小网表跑出来的。数字是这个开源库的真实计算结果，格式就是你在 OpenROAD 里会看到的样子。为了让每种毛病都暴露出来，时钟周期设成了 0.35\,ns，这只是演示用的设定。
+
+\section{打个比方：快递的物流跟踪单}
+
+网购以后，你可以查到一张物流单：
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+时间 & 本段耗时 & 位置 \\
+\midrule
+09:00 & -- & 卖家发货 \\
+11:30 & 2.5 小时 & 到达市分拣中心 \\
+21:00 & 9.5 小时 & 到达省分拣中心 \\
+次日 08:00 & 11 小时 & 到达你所在城市 \\
+次日 10:00 & 2 小时 & 已签收 \\
+\bottomrule
+\end{tabular}
+\end{center}
+如果包裹迟到了，你一眼就能看出\textbf{哪一段特别慢}（省分拣中心到你的城市花了 11 小时），然后猜原因：是路远，还是在中转站压货了？
+
+时序报告就是信号的物流单：每一行是一个“站点”（单元的引脚），Delay 是本段耗时，Time 是到这一站时的累计时间。读报告的核心技能，就是\textbf{找到最慢的那一段，再判断它为什么慢}。
+
+\section{第一份报告：逐行精读}
+
+\subsection{怎么得到它}
+
+下面这份报告来自这样一组命令（完整的约束含义见《SDC 时序约束》一章）：
+
+\begin{lstlisting}[language=Tcl]
+read_liberty nangate45_typ.lib.gz         ;# 读单元库
+read_verilog demo.v                       ;# 读门级网表
+link_design demo                          ;# 指定顶层
+create_clock -name core_clk -period 0.35 [get_ports clk]
+set_propagated_clock [all_clocks]         ;# 网表里已经有时钟缓冲器，用传播时钟
+set_clock_uncertainty -setup 0.03 [all_clocks]
+set_clock_uncertainty -hold  0.01 [all_clocks]
+read_spef demo.spef                       ;# 读寄生参数（本例只给一根线写了 RC）
+report_checks -to rA2/D -fields {fanout cap slew input_pins} \
+              -digits 3 -format full_clock_expanded
+\end{lstlisting}
+
+\code{-fields} 让报告多打印扇出、电容、转换时间和每个单元的输入引脚；\code{-digits 3} 保留三位小数；\code{-format full\_clock\_expanded} 把时钟路径上的每一个缓冲器都展开。时间单位是 ns，电容单位是 fF（单位由单元库决定，后面会说）。
+
+\subsection{完整报告}
+
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rA0 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rA2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.000    0.000   clock source latency
+     1    1.421    0.000    0.000    0.000 ^ clk (in)
+                   0.000    0.000    0.000 ^ ckb0/A (CLKBUF_X3)
+     3    3.622    0.008    0.025    0.025 ^ ckb0/Z (CLKBUF_X3)
+                   0.008    0.000    0.025 ^ ckb1/A (CLKBUF_X3)
+     7    6.648    0.010    0.032    0.057 ^ ckb1/Z (CLKBUF_X3)
+                   0.010    0.000    0.057 ^ rA0/CK (DFF_X1)
+     2    3.914    0.009    0.087    0.144 v rA0/Q (DFF_X1)
+                   0.009    0.000    0.144 v uA1/A2 (NAND2_X1)
+     2    3.377    0.013    0.021    0.164 ^ uA1/ZN (NAND2_X1)
+                   0.013    0.000    0.164 ^ uA2/A (INV_X1)
+     2    3.745    0.007    0.012    0.176 v uA2/ZN (INV_X1)
+                   0.007    0.000    0.176 v uA3/A (XOR2_X1)
+     1    1.535    0.011    0.049    0.225 v uA3/Z (XOR2_X1)
+                   0.011    0.000    0.225 v uA4/A (AOI21_X1)
+     1    1.714    0.022    0.040    0.265 ^ uA4/ZN (AOI21_X1)
+                   0.022    0.000    0.265 ^ uA5/A1 (NOR2_X1)
+     1    1.062    0.006    0.009    0.274 v uA5/ZN (NOR2_X1)
+                   0.006    0.000    0.274 v rA2/D (DFF_X1)
+                                     0.274   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.000    0.350   clock source latency
+     1    1.421    0.000    0.000    0.350 ^ clk (in)
+                   0.000    0.000    0.350 ^ ckb0/A (CLKBUF_X3)
+     3    3.622    0.008    0.025    0.375 ^ ckb0/Z (CLKBUF_X3)
+                   0.008    0.000    0.375 ^ ckb2/A (CLKBUF_X3)
+     6    5.698    0.009    0.031    0.406 ^ ckb2/Z (CLKBUF_X3)
+                   0.009    0.000    0.406 ^ rA2/CK (DFF_X1)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                           -0.036    0.339   library setup time
+                                     0.339   data required time
+---------------------------------------------------------------------------------
+                                     0.339   data required time
+                                    -0.274   data arrival time
+---------------------------------------------------------------------------------
+                                     0.066   slack (MET)
+\end{lstlisting}
+
+先别被吓到。这份报告分成四块：
+
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,
+  blk/.style={draw,thick,rounded corners,minimum width=7cm,align=left,anchor=center,inner sep=5pt}]
+  \node[blk,fill=gray!10] (h) at (0,4.4) {\textbf{第 1--4 行：表头}\\起点、终点、路径组、检查类型};
+  \node[blk,fill=red!8] (a) at (0,2.6) {\textbf{第 6--28 行：数据到达时间}\\发射沿、时钟树、起点、逐级门、终点\\对应 $AT = L_{launch}+T_{cq}+T_{comb}$};
+  \node[blk,fill=blue!8] (r) at (0,0.6) {\textbf{第 30--41 行：数据要求时间}\\捕获沿、时钟树、余量、建立时间\\对应 $RT = T+L_{capture}-U-T_{su}$};
+  \node[blk,fill=green!10] (s) at (0,-1.2) {\textbf{第 42--46 行：slack}\\$\text{slack}=RT-AT$};
+  \draw[->,thick] (h.south) -- (a.north); \draw[->,thick] (a.south) -- (r.north); \draw[->,thick] (r.south) -- (s.north);
+\end{tikzpicture}
+\end{center}
+
+\subsection{表头（第 1--4 行）}
+
+\begin{itemize}
+  \item \textbf{Startpoint: rA0}：起点是实例 \code{rA0}，括号里说它是“上升沿触发的触发器，时钟是 \code{core\_clk}”。如果起点是输入端口，括号里会写 \code{input port} \code{clocked by core\_clk}。
+  \item \textbf{Endpoint: rA2}：终点是触发器 \code{rA2}（检查的是它的 D 端）。终点是输出端口时写 \code{(output port ...)}。
+  \item \textbf{Path Group: core\_clk}：路径组。默认按\textbf{捕获时钟}分组，每组单独统计、单独报告最差路径。你也可以用 \code{group\_path} 自定义分组（比如把所有输入路径单独分一组）。
+  \item \textbf{Path Type: max}：\code{max} 表示按最长（最慢）延迟分析，也就是 \textbf{setup 检查}；\code{min} 表示 \textbf{hold 检查}。
+\end{itemize}
+
+\subsection{各列的含义（第 6 行）}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+列名 & PrimeTime 里的叫法 & 含义 \\
+\midrule
+Fanout & Fanout & 这一行引脚所在的\textbf{线网}驱动了几个负载引脚。只在单元的\textbf{输出}引脚行出现 \\
+Cap & Cap & 这根线网上的\textbf{总负载电容}：所有负载引脚的输入电容 + 导线电容。单位由库决定 \\
+Slew & Trans & 这个引脚上信号的\textbf{转换时间}（transition，信号从低变高或从高变低要多久），即“边沿有多陡” \\
+Delay & Incr & 本行相对上一行\textbf{增加}的延迟。输出引脚行是单元延迟，输入引脚行是\textbf{线延迟} \\
+Time & Path & 到这一行为止的\textbf{累计}时间 \\
+Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前面的 \code{\^{}} 表示上升沿，\code{v} 表示下降沿 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+一个单元在报告里通常占两行：先是它的\textbf{输入引脚}（如 \code{uA1/A2}，第 17 行），再是它的\textbf{输出引脚}（如 \code{uA1/ZN}，第 18 行）。第 17 行的 Delay 是从上一级输出到这一级输入的\textbf{导线延迟}（本例中大多数线没有寄生参数，所以是 0）；第 18 行的 Delay 是\textbf{单元本身}从 A2 到 ZN 的延迟。不加 \code{-fields input\_pins} 时，输入引脚行会被省略，导线延迟并进下一行的单元延迟里。
+
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth]
+  \node[draw,thick,fill=blue!8,minimum width=1.6cm,minimum height=1.1cm] (g) at (0,0) {NAND2};
+  \draw (-2.6,0.25) -- (-0.8,0.25);
+  \draw (0.8,0) -- (3.0,0);
+  \foreach \y in {0.9,0,-0.9} {
+    \draw (3.0,0) |- (4.2,\y);
+    \node[draw,fill=gray!10,minimum width=0.9cm,minimum height=0.5cm,font=\scriptsize] at (4.65,\y) {负载};
+  }
+  \draw[decorate,decoration={brace,amplitude=4pt}] (-2.6,0.55) -- (-0.8,0.55) node[midway,above=4pt,align=center,font=\scriptsize]{输入引脚 A2 这一行：\\Delay = 线延迟};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (-0.8,-0.7) -- (0.8,-0.7) node[midway,below=4pt,align=center,font=\scriptsize]{输出引脚 ZN 这一行：\\Delay = 单元延迟};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (1.0,1.4) -- (5.2,1.4) node[midway,above=4pt,align=center,font=\scriptsize]{Fanout = 3；Cap = 3 个负载的输入电容 + 这段线的电容};
+  \node[font=\scriptsize,align=left,anchor=west] at (5.4,-0.3) {Slew：每个引脚上\\边沿的陡峭程度};
+\end{tikzpicture}
+\end{center}
+
+\subsection{数据到达时间（第 8--28 行）}
+
+逐行看（时间单位 ns）：
+
+\begin{itemize}
+  \item \textbf{第 8 行} \code{clock core\_clk (rise edge)}：发射沿，时刻 0。
+  \item \textbf{第 9 行} \code{clock source latency}：源延迟。我们没设 \code{set\_clock\_latency -source}，所以是 0。
+  \item \textbf{第 10--14 行}：时钟从端口 \code{clk} 进来，经过两级时钟缓冲器 \code{ckb0}（0.025）、\code{ckb1}（0.032），这是因为用了 \code{full\_clock\_expanded} 才展开的。默认格式会把这几行合并成一行 \code{clock network delay (propagated)}。
+  \item \textbf{第 15 行} \code{rA0/CK}：时钟到达起点触发器，累计 0.057。这就是上一章的 $L_{launch}$。
+  \item \textbf{第 16 行} \code{rA0/Q}：触发器的 clock-to-Q 延迟 0.087，Q 端在 0.144 时下降（\code{v}）。
+  \item \textbf{第 17--26 行}：五个组合逻辑门，延迟依次是 0.021、0.012、0.049、0.040、0.009。注意转换方向交替变化（\code{v} $\to$ \code{\^{}} $\to$ \code{v}……），因为这些都是反相类单元。
+  \item \textbf{第 27--28 行}：到达终点 \code{rA2/D}，\textbf{数据到达时间 0.274}。
+\end{itemize}
+
+把它拆开验算一下：
+\[
+0.274 = \underbrace{0.057}_{L_{launch}} + \underbrace{0.087}_{T_{cq}} + \underbrace{0.021+0.012+0.049+0.040+0.009}_{T_{comb}=0.131}\quad(\text{末位有舍入})
+\]
+
+\subsection{数据要求时间（第 30--41 行）}
+
+\begin{itemize}
+  \item \textbf{第 30 行}：捕获沿，周期 0.350。
+  \item \textbf{第 31--37 行}：捕获时钟经过 \code{ckb0}、\code{ckb2} 到达 \code{rA2/CK}，累计 0.406，即 $L_{capture}=0.056$。和发射端的 0.057 相比，skew 只有 $-0.001$。
+  \item \textbf{第 38 行} \code{clock uncertainty} $-0.030$：我们设的 setup 不确定性，要求时间往前挪。
+  \item \textbf{第 39 行} \code{clock reconvergence pessimism} 0.000：CRPR。本例没有设置片上偏差（OCV），发射和捕获时钟的共同部分不存在悲观量，所以是 0。
+  \item \textbf{第 40 行} \code{library setup time} $-0.036$：\code{rA2} 的建立时间，来自单元库，取决于 D 端和 CK 端的转换时间。
+  \item \textbf{第 41 行}：\textbf{数据要求时间 0.339}。
+\end{itemize}
+
+\subsection{slack（第 42--46 行）}
+
+\[
+\text{slack} = 0.339 - 0.274 = 0.066\ (\text{MET})
+\]
+细心的读者会发现 $0.376-0.036=0.340$，报告却写 0.339；$0.339-0.274=0.065$，报告却写 0.066。这是因为工具内部用更高精度计算，只是打印时四舍五入到 3 位。看报告时\textbf{末位差 1 很正常}，不用纠结。
+
+\begin{center}
+\begin{tikzpicture}[x=30cm,y=1.3cm,font=\small,>=Stealth]
+  \draw[->] (0,-0.3) -- (0.44,-0.3) node[right]{ns};
+  \foreach \t in {0,0.05,0.1,0.15,0.2,0.25,0.3,0.35,0.4} \draw (\t,-0.25) -- (\t,-0.35) node[below,font=\scriptsize]{\t};
+  % arrival
+  \fill[gray!35] (0,0.5) rectangle (0.057,0.9);
+  \fill[red!30] (0.057,0.5) rectangle (0.144,0.9);
+  \fill[orange!35] (0.144,0.5) rectangle (0.274,0.9);
+  \node[font=\scriptsize] at (0.0285,0.7) {时钟};
+  \node[font=\scriptsize] at (0.1005,0.7) {$T_{cq}$};
+  \node[font=\scriptsize] at (0.209,0.7) {5 级门 0.131};
+  \node[anchor=east,font=\scriptsize] at (-0.003,0.7) {到达};
+  % required
+  \fill[gray!35] (0.35,1.2) rectangle (0.406,1.6);
+  \fill[blue!25] (0.376,1.2) rectangle (0.406,1.0);
+  \fill[blue!40] (0.339,1.2) rectangle (0.376,1.0);
+  \node[anchor=east,font=\scriptsize] at (-0.003,1.4) {要求};
+  \draw[blue!70!black,thick] (0.35,-0.3) -- (0.35,1.75) node[above,font=\scriptsize]{捕获沿 0.35};
+  \node[font=\scriptsize,anchor=west] at (0.41,1.4) {$+L_{capture}$};
+  \node[font=\scriptsize,anchor=west] at (0.41,1.0) {$-U-T_{su}$};
+  \draw[thick,red!70!black] (0.274,0.2) -- (0.274,1.05);
+  \draw[thick,blue!70!black,dashed] (0.339,0.2) -- (0.339,1.2);
+  \draw[<->,green!45!black,thick] (0.274,0.3) -- (0.339,0.3);
+  \node[green!45!black,font=\scriptsize,anchor=east] at (0.27,0.3) {slack 0.066};
+\end{tikzpicture}
+\end{center}
+
+\section{常用命令与选项}
+
+\subsection{\code{report\_checks}}
+
+OpenSTA 里看路径的主命令是 \code{report\_checks}（OpenROAD 中同名）。在 OpenSTA 里输入 \code{help report\_checks} 可以看到完整语法。常用选项：
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+选项 & 作用 \\
+\midrule
+\code{-path\_delay max|min|min\_max} & 看 setup（max，默认）、hold（min）或两者 \\
+\code{-from / -through / -to} & 按起点、途经点、终点筛选路径（可以是端口、引脚、实例、时钟） \\
+\code{-group\_path\_count N} & 每个路径组报告 N 条（默认 1 条，即只报最差的） \\
+\code{-endpoint\_path\_count N} & 每个终点最多报 N 条 \\
+\code{-unique\_paths\_to\_endpoint} & 同一终点只保留经过不同引脚的路径，去掉“只差上升/下降”的重复 \\
+\code{-slack\_max / -slack\_min} & 只报 slack 在某个范围内的路径，如 \code{-slack\_max 0} 只看违例 \\
+\code{-sort\_by\_slack} & 跨路径组按 slack 排序 \\
+\code{-path\_group} & 只看指定路径组 \\
+\code{-format} & \code{full}（默认）、\code{full\_clock}、\code{full\_clock\_expanded}、\code{short}、\code{end}、\code{slack\_only}、\code{summary}、\code{json} \\
+\code{-fields} & 增加列：\code{capacitance}、\code{slew}、\code{fanout}、\code{input\_pins}、\code{net}、\code{src\_attr} \\
+\code{-digits N} & 小数位数 \\
+\code{-unconstrained} & 也报告没有约束的路径 \\
+\code{> 文件名} & 把报告写进文件 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{pitfall}
+OpenSTA 版本更新时选项会有小变化。例如较早的版本用 \code{-corner} 指定工艺角，笔者所用的 OpenROAD 26Q2 中的 OpenSTA 已改为 \code{-scenes}。遇到“unknown option”时，先在自己的版本里 \code{help report\_checks} 看一下。
+\end{pitfall}
+
+\subsection{\code{-format end}：一页看全局}
+
+只看每个终点一行，最适合先看“哪些终点有问题”：
+\begin{lstlisting}[language=Tcl]
+report_checks -group_path_count 10 -format end -digits 3
+report_checks -path_delay min -group_path_count 5 -format end -digits 3
+\end{lstlisting}
+\begin{lstlisting}[style=s2-03-rpt]
+max_delay/setup group core_clk
+
+                                     Required   Actual
+Endpoint                                Delay    Delay    Slack
+---------------------------------------------------------------
+rD2/D (DFF_X1)                          0.344    0.569   -0.224 (VIOLATED)
+rF2/D (DFF_X1)                          0.340    0.433   -0.092 (VIOLATED)
+rC2/D (DFF_X1)                          0.331    0.375   -0.044 (VIOLATED)
+rB2/D (DFF_X1)                          0.345    0.368   -0.023 (VIOLATED)
+rE2/D (DFF_X1)                          0.341    0.347   -0.006 (VIOLATED)
+out_o (output)                          0.220    0.170    0.050 (MET)
+rA2/D (DFF_X1)                          0.339    0.274    0.066 (MET)
+rA0/D (DFF_X1)                          0.343    0.100    0.243 (MET)
+rA1/D (DFF_X1)                          0.343    0.100    0.243 (MET)
+rB1/D (DFF_X1)                          0.343    0.100    0.243 (MET)
+
+min_delay/hold group core_clk
+
+                                     Required   Actual
+Endpoint                                Delay    Delay    Slack
+---------------------------------------------------------------
+rH2/D (DFF_X1)                          0.163    0.138   -0.025 (VIOLATED)
+rA0/D (DFF_X1)                          0.073    0.100    0.027 (MET)
+rA1/D (DFF_X1)                          0.073    0.100    0.027 (MET)
+rB1/D (DFF_X1)                          0.073    0.100    0.027 (MET)
+rC1/D (DFF_X1)                          0.073    0.100    0.027 (MET)
+\end{lstlisting}
+
+“Required Delay”就是要求时间，“Actual Delay”就是到达时间，第三列是 slack。setup 组有 5 个终点违例，最差的是 \code{rD2/D}；hold 组有 1 个违例，在 \code{rH2/D}。后面几节就逐个诊断它们。
+
+\subsection{汇总命令}
+
+依次运行下面几条命令：
+\begin{lstlisting}[language=Tcl]
+report_wns
+report_tns
+report_worst_slack -max
+report_worst_slack -min
+report_clock_skew
+report_checks -group_path_count 5 -format summary
+\end{lstlisting}
+真实输出如下：
+
+\begin{lstlisting}[style=s2-03-rpt,basicstyle=\ttfamily\scriptsize]
+wns max -0.224
+tns max -0.390
+worst slack max -0.224
+worst slack min -0.025
+Clock core_clk
+  0.057 source latency rH1/CK ^
+ -0.150 target latency rH2/CK ^
+  0.030 clock uncertainty
+  0.000 CRPR
+--------------
+ -0.063 setup skew
+
+Startpoint                           Endpoint                                Slack
+---------------------------------------------------------------------------------
+rD1/Q (DFF_X1)                       rD2/D (DFF_X1)                         -0.224
+rF1/Q (DFF_X1)                       rF2/D (DFF_X1)                         -0.092
+rC1/Q (DFF_X1)                       rC2/D (DFF_X1)                         -0.044
+rB1/Q (DFF_X1)                       rB2/D (DFF_X1)                         -0.023
+in_e (input)                         rE2/D (DFF_X1)                         -0.006
+\end{lstlisting}
+
+
+\begin{itemize}
+  \item \code{tns max -0.390}：五个违例终点的 slack 之和，$-0.224-0.092-0.044-0.023-0.006=-0.389$，末位是舍入差。
+  \item \code{report\_clock\_skew}：报告的是这个时钟\textbf{最大的偏差}出现在哪一对触发器之间：\code{rH1}（发射，0.057）到 \code{rH2}（捕获，0.150）。按 OpenSTA 的打印方式，skew $=0.057-0.150+0.030=-0.063$（含 uncertainty）；按本书上一章的定义，$L_{capture}-L_{launch}=+0.093$，是一个很大的正偏差——后面会看到，它正是 hold 违例的元凶。
+\end{itemize}
+
+\subsection{\code{check\_setup}：先确认约束是完整的}
+
+在看 slack 之前，先确认“该查的都查到了”。下面是把输出延迟和 \code{in\_e} 的输入延迟故意删掉后，\code{check\_setup -verbose} 的真实输出：
+\begin{lstlisting}[style=s2-03-rpt]
+Warning: There is 1 input port missing set_input_delay.
+  in_e
+Warning: There is 1 output port missing set_output_delay.
+  out_o
+Warning: There is 1 unconstrained endpoint.
+  out_o
+\end{lstlisting}
+再用 \code{report\_checks -unconstrained -to out\_o -format end} 看，那条路径的 Required 是 \code{INF}，slack 是 \code{INF (MET)}——“满足”只是因为根本没要求。\textbf{一份没有违例的报告，必须配一份干净的 \code{check\_setup} 才有意义}。
+
+\subsection{其他常用命令}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+命令 & 作用 \\
+\midrule
+\code{report\_wns} / \code{report\_tns} & 最差负 slack / 总负 slack（加 \code{-min} 看 hold） \\
+\code{report\_worst\_slack -max|-min} & 真实的最差 slack（可以是正数） \\
+\code{report\_check\_types -violators} & 列出所有类型的违例：setup/hold、最大转换时间（max slew）、最大电容、最大扇出、最小脉宽等 \\
+\code{report\_clock\_skew} & 时钟偏差 \\
+\code{report\_clock\_properties} & 每个时钟的周期、波形 \\
+\code{check\_setup} & 检查约束完整性：无时钟寄存器、缺输入/输出延迟、无约束终点、组合环等 \\
+\code{report\_clock\_min\_period} & 按当前网表算出每个时钟能跑的最小周期 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\section{从报告找根因：方法}
+
+拿到一条违例路径，按这个顺序看：
+
+\begin{enumerate}
+  \item \textbf{先看表头和两头}：是 setup 还是 hold？起点终点是什么类型？时钟延迟（launch 与 capture）是否正常？uncertainty、setup time 是否合理？有没有 \code{input external delay} / \code{output external delay} 占了大头？
+  \item \textbf{再看中间}：Delay 列从上往下扫，\textbf{哪一级特别大}？
+  \item \textbf{对那一级看 Fanout、Cap、Slew 和单元名}，判断属于哪种毛病。
+  \item \textbf{如果没有哪一级特别大}，而是每级都正常、但级数很多，那是逻辑太深。
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,node distance=0.55cm,
+  q/.style={draw,thick,diamond,aspect=2.4,fill=yellow!15,align=center,inner sep=1pt,font=\scriptsize},
+  a/.style={draw,thick,rounded corners,fill=green!10,align=center,font=\scriptsize,minimum width=2.6cm},
+  s/.style={draw,thick,rounded corners,fill=blue!8,align=center,font=\scriptsize}]
+  \node[s] (st) at (0,0) {一条违例路径};
+  \node[q] (q1) at (0,-1.5) {外部延迟 / 时钟延迟\\占了大头？};
+  \node[a] (a1) at (4.6,-1.5) {约束或时钟问题：\\检查 I/O 预算、CTS};
+  \node[q] (q2) at (0,-3.4) {有某一级 Delay\\明显偏大？};
+  \node[a] (a2) at (-4.4,-3.4) {每级都正常但级数多：\\逻辑太深，重构或流水线};
+  \node[q] (q3) at (0,-5.4) {这一级 Fanout 很大？};
+  \node[a] (a3) at (4.6,-5.4) {扇出太大：\\缓冲器树、复制驱动};
+  \node[q] (q4) at (0,-7.3) {Cap 大但 Fanout 小？};
+  \node[q] (q5) at (4.6,-7.3) {下一级输入引脚\\有明显线延迟？};
+  \node[a] (a5) at (4.6,-9.2) {线太长：\\插缓冲器、靠近放置};
+  \node[a] (a4) at (8.5,-7.3) {负载太重：\\负载单元太大，\\换小负载或加大驱动};
+  \node[a] (a6) at (0,-9.2) {单元太弱（X1 驱动）：\\换大单元};
+  \draw[->] (st) -- (q1);
+  \draw[->] (q1) -- node[above,font=\scriptsize]{是} (a1);
+  \draw[->] (q1) -- node[right,font=\scriptsize]{否} (q2);
+  \draw[->] (q2) -- node[above,font=\scriptsize]{否} (a2);
+  \draw[->] (q2) -- node[right,font=\scriptsize]{是} (q3);
+  \draw[->] (q3) -- node[above,font=\scriptsize]{是} (a3);
+  \draw[->] (q3) -- node[right,font=\scriptsize]{否} (q4);
+  \draw[->] (q4) -- node[above,font=\scriptsize]{是} (q5);
+  \draw[->] (q4) -- node[right,font=\scriptsize]{否} (a6);
+  \draw[->] (q5) -- node[right,font=\scriptsize]{是} (a5);
+  \draw[->] (q5) -- node[above,font=\scriptsize]{否} (a4);
+\end{tikzpicture}
+\end{center}
+
+这张图是简化的思路，实际中几种原因经常\textbf{同时存在}（比如一个 X1 单元驱动一根长线和 30 个负载）。判断“偏大”要有参照：同一个库里，一个小单元在正常负载下的延迟是多少？本例的 Nangate45 库中，一个 X1 门驱动一两个负载大约 0.01--0.05\,ns；看到 0.15 以上就值得怀疑。
+
+\subsection{Slew 是重要的线索}
+
+一个单元输出端负载太大，不仅它自己慢，它输出的\textbf{边沿也会变缓}（Slew 变大）；而下一级单元的延迟又和输入边沿有关，边沿越缓，下一级也越慢，还会让下一级的输出 slew 变差……所以 \textbf{Slew 异常是“病灶”的标志}：找到 Slew 突然变大的那一行，病根通常就在那里。
+
+工具也会单独检查 slew 是否超过库或约束规定的上限（max transition），查看命令是
+\begin{lstlisting}[language=Tcl]
+report_check_types -max_slew -violators
+\end{lstlisting}
+
+\begin{pitfall}
+\textbf{看到负的 Delay 不要慌}。后面练习的报告里会出现一行 \code{-0.004}。STA 里单元延迟是按“输入过 50\% 电平到输出过 50\% 电平”量的。当输入边沿非常缓（slew 很大）而输出边沿很陡时，输出可能在输入还没爬到一半时就已经翻转过半，按定义算出的延迟就是负数。负延迟本身不是错误，它说明\textbf{前一级的 slew 太大了}，问题在前一级。
+\end{pitfall}
+
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,x=1cm,y=1cm]
+  \draw[->] (0,0) -- (7.5,0) node[right]{时间};
+  \draw[dashed,gray] (0,1) -- (7.2,1) node[right,font=\scriptsize]{50\%};
+  \draw[thick,blue!70!black] (0.3,0) -- (5.3,2) -- (7.2,2);
+  \node[blue!70!black,font=\scriptsize,anchor=west] at (5.3,2.2) {输入：边沿很缓};
+  \draw[thick,red!70!black] (0,2) -- (2.1,2) -- (2.5,0) -- (7.2,0);
+  \node[red!70!black,font=\scriptsize,anchor=west,align=left] at (4.2,0.55) {输出（反相）：\\一旦开始翻转就很快};
+  \draw[dotted] (2.8,2.5) -- (2.8,-0.4) node[below,font=\scriptsize]{输入过 50\%};
+  \draw[dotted] (2.3,2.5) -- (2.3,-0.9) node[below,font=\scriptsize]{输出过 50\%};
+  \draw[<->,thick] (2.3,2.4) -- (2.8,2.4) node[midway,above,font=\scriptsize]{延迟 $<0$：输出先过 50\%};
+\end{tikzpicture}
+\end{center}
+
+\section{Hold 报告怎么读}
+
+\begin{lstlisting}[language=Tcl]
+report_checks -to rH2/D -path_delay min -fields {fanout cap slew} \
+              -digits 3 -format full_clock_expanded
+\end{lstlisting}
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rH1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rH2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: min
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.000    0.000   clock source latency
+     1    1.421    0.000    0.000    0.000 ^ clk (in)
+     3    3.622    0.008    0.025    0.025 ^ ckb0/Z (CLKBUF_X3)
+     7    6.648    0.010    0.032    0.057 ^ ckb1/Z (CLKBUF_X3)
+                   0.010    0.000    0.057 ^ rH1/CK (DFF_X1)
+     1    1.062    0.006    0.082    0.138 v rH1/Q (DFF_X1)
+                   0.006    0.000    0.138 v rH2/D (DFF_X1)
+                                     0.138   data arrival time
+
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.000    0.000   clock source latency
+     1    1.421    0.000    0.000    0.000 ^ clk (in)
+     3    3.622    0.008    0.025    0.025 ^ ckb0/Z (CLKBUF_X3)
+     1    0.780    0.006    0.025    0.051 ^ ckd1/Z (CLKBUF_X1)
+     1    0.780    0.006    0.025    0.075 ^ ckd2/Z (CLKBUF_X1)
+     1    0.780    0.006    0.025    0.100 ^ ckd3/Z (CLKBUF_X1)
+     1    0.780    0.006    0.025    0.125 ^ ckd4/Z (CLKBUF_X1)
+     1    0.950    0.007    0.025    0.150 ^ ckd5/Z (CLKBUF_X1)
+                   0.007    0.000    0.150 ^ rH2/CK (DFF_X1)
+                            0.010    0.160   clock uncertainty
+                            0.000    0.160   clock reconvergence pessimism
+                            0.003    0.163   library hold time
+                                     0.163   data required time
+---------------------------------------------------------------------------------
+                                     0.163   data required time
+                                    -0.138   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.025   slack (VIOLATED)
+\end{lstlisting}
+
+和 setup 报告比，有五处不同：
+\begin{enumerate}
+  \item \textbf{Path Type: min}。
+  \item \textbf{捕获沿也在 0}（第 18 行），不是 0.35——同一个沿，和周期无关。
+  \item \textbf{clock uncertainty 是 $+0.010$}（第 28 行），要求时间往\textbf{后}推；setup 报告里是减。
+  \item \textbf{library hold time 是 $+0.003$}（第 30 行），同样是往后推。
+  \item \textbf{slack = 到达 $-$ 要求} $= 0.138 - 0.163 = -0.025$（第 33--36 行显示为“要求”减“到达”的竖式，但符号按 hold 的规则处理：到达早于要求就是负）。
+\end{enumerate}
+
+\textbf{诊断}：数据路径只有 \code{rH1/Q} 直连 \code{rH2/D}，到达时间 0.138，没什么可挑剔的。问题在时钟：发射端 \code{rH1/CK} 只经过两级缓冲器，0.057 到达；捕获端 \code{rH2/CK} 多走了五个 \code{CLKBUF\_X1}（\code{ckd1}--\code{ckd5}，每个 0.025），0.150 才到达。捕获时钟晚了 0.093，正偏差把 hold 推成了违例。
+
+\begin{center}
+\begin{tikzpicture}[font=\small,>=Stealth,
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt},
+  ff/.style={draw,thick,fill=gray!10,minimum width=0.9cm,minimum height=1.0cm}]
+  \node[left] at (0,0) {clk};
+  \node[buf] (b0) at (0.6,0) {}; \node[font=\tiny,below=1pt] at (b0.south) {ckb0};
+  \node[buf] (b1) at (2.0,1.2) {}; \node[font=\tiny,above=1pt] at (b1.north) {ckb1};
+  \draw (0,0) -- (b0.west);
+  \draw (b0.east) -- ++(0.2,0) |- (b1.west);
+  \node[ff] (r1) at (4.6,1.2) {rH1};
+  \draw[->] (b1.east) -- (r1.west) node[midway,above,font=\scriptsize]{0.057};
+  \foreach \i in {1,...,5} \node[buf] (d\i) at ({0.9+\i*1.05},-1.0) {};
+  \draw (b0.east) -- ++(0.2,0) |- (d1.west);
+  \foreach \i/\j in {1/2,2/3,3/4,4/5} \draw (d\i.east) -- (d\j.west);
+  \node[font=\scriptsize,below] at (4.05,-1.3) {ckd1 -- ckd5，每级 0.025};
+  \node[ff] (r2) at (8.4,0.1) {rH2};
+  \draw[->] (d5.east) -- ++(0.3,0) |- ([yshift=-0.25cm]r2.west) node[pos=0.75,below,font=\scriptsize]{0.150};
+  \draw[->,thick,red!70!black] (r1.east) -- ++(0.8,0) |- ([yshift=0.25cm]r2.west);
+  \node[red!70!black,font=\scriptsize,anchor=south west] at ([xshift=0.1cm]r1.east) {数据：0.138 到达};
+  \node[red!70!black,align=left,anchor=west,font=\scriptsize] at (9.1,0.1) {要求 $\ge 0.150+0.010+0.003$\\$=0.163$，差 0.025};
+\end{tikzpicture}
+\end{center}
+
+\textbf{修法}有两类：
+\begin{itemize}
+  \item \textbf{减小偏差}：这条时钟支路上的五个缓冲器显然是多余的（演示网表故意加的），在真实流程里应由 CTS 平衡；
+  \item \textbf{加长数据路径}：在 \code{rH1/Q} 和 \code{rH2/D} 之间插入延迟。笔者在 OpenSTA 里用 \code{make\_instance}、\code{connect\_pin} 等命令插了两个 \code{BUF\_X1} 后重跑，hold 报告变为：
+\end{itemize}
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rH1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rH2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: min
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000   clock core_clk (rise edge)
+   0.057    0.057   clock network delay (propagated)
+   0.000    0.057 ^ rH1/CK (DFF_X1)
+   0.088    0.144 ^ rH1/Q (DFF_X1)
+   0.019    0.164 ^ uH1/Z (BUF_X1)
+   0.019    0.183 ^ uH2/Z (BUF_X1)
+   0.000    0.183 ^ rH2/D (DFF_X1)
+            0.183   data arrival time
+
+   0.000    0.000   clock core_clk (rise edge)
+   0.150    0.150   clock network delay (propagated)
+   0.010    0.160   clock uncertainty
+   0.000    0.160   clock reconvergence pessimism
+            0.160 ^ rH2/CK (DFF_X1)
+   0.007    0.167   library hold time
+            0.167   data required time
+-----------------------------------------------------------
+            0.167   data required time
+           -0.183   data arrival time
+-----------------------------------------------------------
+            0.016   slack (MET)
+\end{lstlisting}
+两个缓冲器各 0.019，到达时间从 0.138 变成 0.183，slack 从 $-0.025$ 变成 $+0.016$。注意 \code{library hold time} 从 0.003 变成了 0.007：数据边沿从下降（\code{v}）变成了上升（\code{\^{}}），触发器对两种边沿的 hold 要求不同——修 hold 时，要求时间本身也可能跟着变。同一条路径的 setup slack 为 $+0.249$，没有受到影响。
+
+\section{PrimeTime 风格的报告}
+
+商用签核工具 Synopsys PrimeTime 的 \code{report\_timing} 输出和 OpenSTA 非常像（OpenSTA 有意保持了相似的风格），主要区别在列名和转换方向的写法。下面把第一份报告按 PrimeTime 常见的版式改写成\textbf{示意}（这是笔者按公开资料中常见样式整理的，不是 PrimeTime 的真实输出）：
+
+\begin{lstlisting}[style=s2-03-rpt]
+  Startpoint: rA0 (rising edge-triggered flip-flop clocked by core_clk)
+  Endpoint: rA2 (rising edge-triggered flip-flop clocked by core_clk)
+  Path Group: core_clk
+  Path Type: max
+
+  Point                                    Incr       Path
+  ------------------------------------------------------------
+  clock core_clk (rise edge)              0.000      0.000
+  clock network delay (propagated)        0.057      0.057
+  rA0/CK (DFF_X1)                         0.000      0.057 r
+  rA0/Q (DFF_X1)                          0.087      0.144 f
+  uA1/ZN (NAND2_X1)                       0.021      0.164 r
+  ...
+  rA2/D (DFF_X1)                          0.000      0.274 f
+  data arrival time                                  0.274
+
+  clock core_clk (rise edge)              0.350      0.350
+  clock network delay (propagated)        0.056      0.406
+  clock reconvergence pessimism           0.000      0.406
+  clock uncertainty                      -0.030      0.376
+  rA2/CK (DFF_X1)                                    0.376 r
+  library setup time                     -0.036      0.339
+  data required time                                 0.339
+  ------------------------------------------------------------
+  data required time                                 0.339
+  data arrival time                                 -0.274
+  ------------------------------------------------------------
+  slack (MET)                                        0.066
+\end{lstlisting}
+
+对照关系：Point = Description，Incr = Delay，Path = Time；转换方向写在行尾，\code{r} 是上升、\code{f} 是下降。PrimeTime 中对应的常用选项有 \code{-delay\_type max|min}、\code{-max\_paths}、\code{-nworst}、\code{-path\_type full\_clock\_expanded}，以及增加列的 \code{-transition\_time}、\code{-capacitance}、\code{-nets}、\code{-input\_pins}；汇总违例常用 \code{report\_constraint -all\_violators}。读懂了 OpenSTA 的报告，PrimeTime 的报告基本可以直接读。
+
+\begin{casestudy}[：OpenROAD 的 gcd 设计]
+gcd（最大公约数）是 OpenROAD 项目最常用的演示设计，OpenSTA 源码 \code{examples/} 目录附带了它的 sky130 版本：布线后网表 \code{gcd\_sky130hd.v}、约束 \code{gcd\_sky130hd.sdc}（周期 5\,ns，输入输出延迟各为周期的 20\%）、寄生参数 \code{gcd\_sky130hd.spef} 和单元库 \code{sky130hd\_tt.lib}。笔者用 \code{report\_checks -fields \{fanout cap slew\} -digits 3} 得到的最差 setup 路径：
+\begin{lstlisting}[style=s2-03-rpt,basicstyle=\ttfamily\scriptsize]
+Startpoint: _414_ (rising edge-triggered flip-flop clocked by clk)
+Endpoint: _418_ (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                   0.000    0.000    0.000   clock clk (rise edge)
+                            0.000    0.000   clock network delay (ideal)
+                   0.000    0.000    0.000 ^ _414_/CLK (sky130_fd_sc_hd__dfxtp_4)
+     3    0.011    0.038    0.324    0.324 v _414_/Q (sky130_fd_sc_hd__dfxtp_4)
+     2    0.007    0.041    0.123    0.447 v _214_/Y (sky130_fd_sc_hd__nor2b_4)
+     2    0.009    0.069    0.323    0.770 v _215_/X (sky130_fd_sc_hd__maj3_2)
+     2    0.007    0.064    0.325    1.095 v _216_/X (sky130_fd_sc_hd__maj3_2)
+     2    0.018    0.093    0.361    1.456 v _217_/X (sky130_fd_sc_hd__maj3_2)
+     2    0.020    0.099    0.377    1.833 v _218_/X (sky130_fd_sc_hd__maj3_2)
+     3    0.026    0.115    0.397    2.230 v _219_/X (sky130_fd_sc_hd__maj3_2)
+     3    0.020    0.226    0.248    2.478 ^ _222_/Y (sky130_fd_sc_hd__o211ai_4)
+     4    0.018    0.140    0.157    2.634 v _225_/Y (sky130_fd_sc_hd__a311oi_4)
+     3    0.019    0.328    0.338    2.972 ^ _228_/Y (sky130_fd_sc_hd__o311ai_4)
+     2    0.018    0.142    0.172    3.144 v _231_/Y (sky130_fd_sc_hd__a311oi_4)
+     3    0.023    0.103    0.432    3.576 v _292_/X (sky130_fd_sc_hd__o311a_2)
+    11    0.082    0.877    0.722    4.298 ^ _295_/Y (sky130_fd_sc_hd__o31ai_4)
+    10    0.068    0.196    0.365    4.664 ^ split1/X (sky130_fd_sc_hd__buf_4)
+     1    0.002    0.132    0.112    4.776 v _316_/Y (sky130_fd_sc_hd__a221oi_1)
+                   0.132    0.000    4.776 v _418_/D (sky130_fd_sc_hd__dfxtp_1)
+                                     4.776   data arrival time
+
+                   0.000    5.000    5.000   clock clk (rise edge)
+                            0.000    5.000   clock network delay (ideal)
+                            0.000    5.000   clock reconvergence pessimism
+                                     5.000 ^ _418_/CLK (sky130_fd_sc_hd__dfxtp_1)
+                           -0.159    4.841   library setup time
+                                     4.841   data required time
+---------------------------------------------------------------------------------
+                                     4.841   data required time
+                                    -4.776   data arrival time
+---------------------------------------------------------------------------------
+                                     0.065   slack (MET)
+\end{lstlisting}
+读这份报告时注意三点：
+\begin{enumerate}
+  \item \textbf{单位不同}：sky130 库的电容单位是 pF（库里写着 \code{capacitive\_load\_unit(1.0, "pf")}），所以 Cap 列是 0.011、0.082 这样的数；Nangate45 库是 fF。Cap 列的单位永远看库。
+  \item \textbf{一串 \code{maj3}}：连续 5 个“三输入多数表决”单元（\code{maj3}），每个 0.32--0.40\,ns。多数表决正是\textbf{进位}的逻辑（三个输入中两个以上为 1 则进位），笔者推测这是 gcd 中减法器/比较器的\textbf{进位链}——典型的“级数多”的结构。
+  \item \textbf{一个高扇出点}：\code{\_295\_}（\code{o31ai\_4}）扇出 11、负载 0.082\,pF，Slew 跳到 0.877\,ns，延迟 0.722\,ns，是整条路径上最慢的一级；它后面有一个名为 \code{split1} 的 \code{buf\_4}，从名字看，像是优化工具为拆分扇出而插入的缓冲器（推测）。
+\end{enumerate}
+这条路径 slack 为 $+0.065$，在 5\,ns 下勉强满足。如果要提频，第一刀就该砍向 \code{\_295\_} 那一级的大扇出和前面的进位链。另外，这份 SDC 用的是理想时钟——上一章已经看到，换成传播时钟以后最差路径会变成一条 reg2out 路径。
+
+\textit{来源}：OpenSTA 仓库 \code{examples/}；报告为笔者用 OpenROAD 26Q2 自带的 OpenSTA 实测。
+\end{casestudy}
+
+\begin{casestudy}[：Caravel 用户项目的时序签核]
+Efabless 的开放流片模板 \code{caravel\_user\_project} 在文档里把 STA 列为提交前的固定步骤：
+\begin{lstlisting}[language=bash]
+make extract-parasitics      # 为 user_project_wrapper 及其中的宏单元提取 SPEF
+make create-spef-mapping     # 生成“实例名 -> SPEF 文件”的映射
+make caravel-sta             # 运行 OpenSTA
+\end{lstlisting}
+文档说明，最后会给出时序结果的汇总。也就是说，用户用 OpenLane 做完自己的设计后，要把它放进整个 Caravel 芯片里，带上真实的寄生参数，用 OpenSTA 跑一遍整芯片的时序。
+
+回想《STA 基础：时序路径与 setup/hold》一章的案例：早期 MPW 芯片的 GPIO 配置链存在 hold 违例。把“带寄生参数的整芯片 STA”做成每个用户都要跑的固定流程，正是为了在流片之前就从报告里抓住这类问题，而不是回片后逐颗芯片去测试和绕过。
+
+\textit{来源}：GitHub \code{efabless/caravel\_user\_project} 仓库 \code{docs/source/index.md}（“Running Timing Analysis on Existing Projects”一节）。
+\end{casestudy}
+
+\begin{backend}
+项目里的 \code{rtl/impl/asic/nvriscv\_core\_sta.tcl} 用的正是本章的命令：对 core、core 到 FPU、FPU、FPU 到 core 四组寄存器之间分别调用
+\code{report\_checks -from \$from -to \$to -path\_delay max -group\_path\_count 3 -digits 3 -fields \{fanout\}}，
+把每组最差的 3 条 setup 路径写进 \code{strict/} 目录下的文件；寄存器之间的 hold、输入路径、输出路径也各自生成一份报告。在终端上打印的汇总表，则是用 \code{find\_timing\_paths} 取出路径对象、读它的 \code{slack} 属性自己格式化的——当报告太多、需要程序化处理时，这是比解析文本更稳的做法。
+\end{backend}
+
+\begin{pitfall}
+\begin{enumerate}
+  \item \textbf{只盯着最差的一条}：默认 \code{report\_checks} 每组只报一条。修好它，下一条又冒出来，一天下来像打地鼠。先用 \code{-format end} 或 \code{-group\_path\_count} 看清违例的全貌，找出共性（比如几百条违例都经过同一个高扇出点），一次修一类。
+  \item \textbf{只看 slack 不看两头}：slack 差了 0.2，不一定是逻辑慢，也可能是时钟延迟异常（发射晚、捕获早）、外部延迟写错、uncertainty 设大了。先确认要求时间那一半是合理的，再去动数据路径。
+  \item \textbf{见到大的 Delay 就换大单元}：要先分清是扇出、负载、线长还是驱动弱。长线换大驱动只能解决一半（线延迟本身不变）；重负载换大驱动可能把问题推给前一级。
+  \item \textbf{忽略单位和舍入}：Cap 列可能是 fF 也可能是 pF；报告末位差 1 是舍入。用 \code{-digits} 多打几位再验算。
+  \item \textbf{在错误的阶段相信报告}：CTS 前的报告用的是理想时钟和估计的 uncertainty，布线前的报告没有真实的线寄生参数。越早期的报告，越要留余量；签核只认带寄生参数、传播时钟、多工艺角的报告。
+\end{enumerate}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 报告分四块：表头（起点、终点、路径组、max/min）、数据到达时间、数据要求时间、slack。
+  \item 列：Fanout（扇出）、Cap（线网总电容）、Slew（转换时间）、Delay/Incr（本级增量；输入引脚行是线延迟，输出引脚行是单元延迟）、Time/Path（累计）；\code{\^{}}/\code{v} 或 \code{r}/\code{f} 表示边沿方向。
+  \item 先用 \code{check\_setup} 确认约束完整，再用 \code{-format end} 看全局，最后对单条路径看 \code{full} 报告。
+  \item 找根因：先看外部延迟和时钟，再找 Delay 特别大的一级，结合 Fanout、Cap、Slew、单元驱动强度和下一级的线延迟判断；没有大的一级就是级数太多。
+  \item Slew 突然变大的地方往往就是病灶；负 Delay 说明前一级 slew 太大。
+  \item hold 报告：捕获沿在 0，uncertainty 和 hold time 往后推，修法是减小偏差或给数据路径加延迟。
+  \item 末位差 1 是舍入；Cap 的单位由库决定。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+下面四份都是同一个演示网表的真实 setup 报告（同一组约束：周期 0.35\,ns，setup uncertainty 0.03\,ns）。请为每一份找出最主要的原因，并提出修改方法。第 5 题是综合题。
+
+\noindent\textbf{第 1 题}\par\nopagebreak
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rB1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rB2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.057    0.057   clock network delay (propagated)
+                   0.010    0.000    0.057 ^ rB1/CK (DFF_X1)
+     1    1.549    0.006    0.083    0.139 v rB1/Q (DFF_X1)
+    48   76.753    0.178    0.192    0.331 ^ uB1/ZN (INV_X1)
+     1    1.549    0.034    0.018    0.349 v uBf0/ZN (NAND2_X1)
+     1    1.140    0.011    0.019    0.368 ^ uB2/ZN (INV_X1)
+                   0.011    0.000    0.368 ^ rB2/D (DFF_X1)
+                                     0.368   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.056    0.406   clock network delay (propagated)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                                     0.376 ^ rB2/CK (DFF_X1)
+                           -0.031    0.345   library setup time
+                                     0.345   data required time
+---------------------------------------------------------------------------------
+                                     0.345   data required time
+                                    -0.368   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.023   slack (VIOLATED)
+\end{lstlisting}
+
+\noindent\textbf{第 2 题}\par\nopagebreak
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rC1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rC2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.057    0.057   clock network delay (propagated)
+                   0.010    0.000    0.057 ^ rC1/CK (DFF_X1)
+     2    2.639    0.010    0.091    0.148 ^ rC1/Q (DFF_X1)
+                   0.010    0.000    0.148 ^ uC1/A (BUF_X1)
+     1   81.700    0.174    0.190    0.338 ^ uC1/Z (BUF_X1)
+                   0.181    0.040    0.379 ^ uC2/A (INV_X1)
+     1    1.062    0.029   -0.004    0.375 v uC2/ZN (INV_X1)
+                   0.029    0.000    0.375 v rC2/D (DFF_X1)
+                                     0.375   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.056    0.406   clock network delay (propagated)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                                     0.376 ^ rC2/CK (DFF_X1)
+                           -0.045    0.331   library setup time
+                                     0.331   data required time
+---------------------------------------------------------------------------------
+                                     0.331   data required time
+                                    -0.375   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.044   slack (VIOLATED)
+\end{lstlisting}
+
+\noindent\textbf{第 3 题}\par\nopagebreak
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rF1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rF2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.057    0.057   clock network delay (propagated)
+                   0.010    0.000    0.057 ^ rF1/CK (DFF_X1)
+     1    1.549    0.006    0.083    0.139 v rF1/Q (DFF_X1)
+     4  106.816    0.246    0.264    0.403 ^ uF1/ZN (INV_X1)
+     1    1.700    0.012    0.022    0.426 ^ uF2/Z (BUF_X32)
+     1    1.062    0.004    0.007    0.433 v uF5/ZN (INV_X1)
+                   0.004    0.000    0.433 v rF2/D (DFF_X1)
+                                     0.433   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.056    0.406   clock network delay (propagated)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                                     0.376 ^ rF2/CK (DFF_X1)
+                           -0.035    0.340   library setup time
+                                     0.340   data required time
+---------------------------------------------------------------------------------
+                                     0.340   data required time
+                                    -0.433   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.092   slack (VIOLATED)
+\end{lstlisting}
+
+\noindent\textbf{第 4 题}\par\nopagebreak
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: rD1 (rising edge-triggered flip-flop clocked by core_clk)
+Endpoint: rD2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.057    0.057   clock network delay (propagated)
+                   0.010    0.000    0.057 ^ rD1/CK (DFF_X1)
+     1    1.599    0.008    0.089    0.146 ^ rD1/Q (DFF_X1)
+     1    1.413    0.006    0.011    0.157 v uD1/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.179 ^ uD2/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.192 v uD3/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.214 ^ uD4/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.228 v uD5/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.250 ^ uD6/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.264 v uD7/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.286 ^ uD8/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.299 v uD9/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.321 ^ uD10/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.335 v uD11/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.357 ^ uD12/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.371 v uD13/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.393 ^ uD14/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.406 v uD15/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.428 ^ uD16/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.442 v uD17/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.464 ^ uD18/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.478 v uD19/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.500 ^ uD20/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.513 v uD21/ZN (NAND2_X1)
+     1    1.599    0.015    0.022    0.535 ^ uD22/ZN (NOR2_X1)
+     1    1.413    0.008    0.014    0.549 v uD23/ZN (NAND2_X1)
+     1    1.140    0.013    0.020    0.569 ^ uD24/ZN (NOR2_X1)
+                   0.013    0.000    0.569 ^ rD2/D (DFF_X1)
+                                     0.569   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.056    0.406   clock network delay (propagated)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                                     0.376 ^ rD2/CK (DFF_X1)
+                           -0.032    0.344   library setup time
+                                     0.344   data required time
+---------------------------------------------------------------------------------
+                                     0.344   data required time
+                                    -0.569   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.224   slack (VIOLATED)
+\end{lstlisting}
+
+\noindent\textbf{第 5 题}\quad 下面这份报告的 slack 只差 0.006。同事说：“把 \code{uE1} 换成 X4 就行了。”你同意吗？
+\begin{lstlisting}[style=s2-03-rpt]
+Startpoint: in_e (input port clocked by core_clk)
+Endpoint: rE2 (rising edge-triggered flip-flop clocked by core_clk)
+Path Group: core_clk
+Path Type: max
+
+Fanout      Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------------
+                            0.000    0.000   clock core_clk (rise edge)
+                            0.000    0.000   clock network delay (propagated)
+                            0.330    0.330 v input external delay
+     1    1.529    0.000    0.000    0.330 v in_e (in)
+     1    1.700    0.009    0.010    0.340 ^ uE1/ZN (NAND2_X1)
+     1    1.062    0.004    0.006    0.347 v uE2/ZN (INV_X1)
+                   0.004    0.000    0.347 v rE2/D (DFF_X1)
+                                     0.347   data arrival time
+
+                            0.350    0.350   clock core_clk (rise edge)
+                            0.056    0.406   clock network delay (propagated)
+                           -0.030    0.376   clock uncertainty
+                            0.000    0.376   clock reconvergence pessimism
+                                     0.376 ^ rE2/CK (DFF_X1)
+                           -0.035    0.341   library setup time
+                                     0.341   data required time
+---------------------------------------------------------------------------------
+                                     0.341   data required time
+                                    -0.347   data arrival time
+---------------------------------------------------------------------------------
+                                    -0.006   slack (VIOLATED)
+\end{lstlisting}
+
+\noindent\textbf{第 6 题}\quad 一份报告里 \code{clock network delay (ideal)} 是 0，而设计已经做完了 CTS。这说明什么？应该怎么做？
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：扇出太大}
+
+\textbf{扫 Delay 列}：\code{rB1/Q} 0.083（触发器正常），\code{uB1/ZN} \textbf{0.192}，后面两级 0.018、0.019。0.192 比其他门大了 10 倍，病灶在 \code{uB1}。
+
+\textbf{看这一级的其他列}：Fanout \textbf{48}，Cap \textbf{76.753\,fF}，Slew 0.178（前一级只有 0.006）。单元是 \code{INV\_X1}——一个最小的反相器在驱动 48 个负载。下一级 \code{uBf0} 的输入 slew 也受了影响（它输出的 slew 0.034 比正常值大）。
+
+\textbf{结论}：\textbf{扇出太大}（同时驱动单元太弱）。
+
+\textbf{修法}：
+\begin{itemize}
+  \item 最直接：把 \code{uB1} 换成大驱动。笔者在 OpenSTA 里用 \code{replace\_cell uB1 INV\_X4} 实测，\code{uB1} 的延迟从 0.192 降到 0.056，slew 从 0.178 降到 0.046，整条路径 slack 从 $-0.023$ 变成 $+0.113$。
+  \item 注意代价：\code{rB1/Q} 的负载从 1.549 变成 5.700\,fF，它的延迟从 0.083 增加到 0.089——大单元的输入电容拖慢了前一级，这正是《延迟从哪来，时序违例怎么修》一章讲的现象，只不过这里收益远大于损失。
+  \item 扇出再大（几百上千）时，换大单元也不够，要插\textbf{缓冲器树}：用几个缓冲器把 48 个负载分成几组，每个缓冲器只驱动一组。如果关键路径只经过其中一个负载（本例只关心 \code{uBf0}），还可以让关键的那个负载单独由一个驱动器驱动，把它和其他非关键负载隔开。
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize,>=Stealth,
+  inv/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt}]
+  \begin{scope}
+    \node[inv] (d) at (0,0) {};
+    \node[below=2pt] at (d.south) {X1};
+    \foreach \i in {0,...,7} \draw (d.east) -- ++(0.3,0) -- (1.6,{1.4-\i*0.4}) -- (1.9,{1.4-\i*0.4});
+    \node[align=center] at (1.0,-2.0) {一个 X1 驱动 48 个负载\\Delay 0.192};
+  \end{scope}
+  \begin{scope}[xshift=5.6cm]
+    \node[inv] (d) at (0,0) {};
+    \node[below=2pt] at (d.south) {X1};
+    \foreach \j/\y in {0/1.2,1/0,2/-1.2} {
+      \node[inv] (b\j) at (1.4,\y) {};
+      \draw (d.east) -- ++(0.25,0) |- (b\j.west);
+      \foreach \i in {0,1,2} \draw (b\j.east) -- (2.6,{\y+0.3-\i*0.3}) -- (2.9,{\y+0.3-\i*0.3});
+    }
+    \node[align=center] at (1.4,-2.0) {缓冲器树：每个缓冲器\\只驱动一部分负载};
+  \end{scope}
+  \begin{scope}[xshift=11cm]
+    \node[inv] (d) at (0,0) {};
+    \node[below=2pt] at (d.south) {X4};
+    \foreach \i in {0,...,7} \draw (d.east) -- ++(0.3,0) -- (1.6,{1.4-\i*0.4}) -- (1.9,{1.4-\i*0.4});
+    \node[align=center] at (1.0,-2.0) {换成 X4\\Delay 0.056（实测）};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\subsection*{第 2 题：线太长}
+
+\textbf{扫 Delay 列}：\code{uC1/Z}（\code{BUF\_X1}）\textbf{0.190}，最大；紧接着 \code{uC2/A} 这一个\textbf{输入引脚}行也有 \textbf{0.040}——输入引脚行的 Delay 是\textbf{线延迟}；然后 \code{uC2/ZN} 是 $-0.004$。
+
+\textbf{看其他列}：\code{uC1/Z} 的 Fanout 只有 \textbf{1}，Cap 却有 \textbf{81.700\,fF}。一个负载引脚的输入电容才 1\,fF 左右，剩下的 80\,fF 是\textbf{导线电容}。Slew 0.174，到了 \code{uC2/A} 变成 0.181（经过导线的电阻后边沿更缓）。\code{uC2} 的负延迟说明它的输入 slew 太大了。
+
+\textbf{结论}：\textbf{线太长}（扇出为 1 但 Cap 巨大，且下一级输入引脚有明显的线延迟），同时 \code{BUF\_X1} \textbf{太弱}，驱动不了这么长的线。这根线在演示中是用 SPEF 手写的：总电阻 0.8\,k$\Omega$、总电容 80\,fF。
+
+\textbf{修法}：
+\begin{itemize}
+  \item 换大驱动：笔者实测把 \code{uC1} 换成 \code{BUF\_X4}，\code{uC1/Z} 的延迟从 0.190 降到 0.044，slack 从 $-0.044$ 变成 $+0.094$。
+  \item 但注意：\textbf{线延迟 0.040 只降到 0.039}，几乎没变。线延迟主要由导线自己的电阻和电容决定（$\propto R_{wire}C_{wire}$），换大驱动单元减小的是驱动电阻，管不到线本身。
+  \item 要减小线延迟本身：在长线中间\textbf{插中继缓冲器}（repeater），把一根长线切成几段（线延迟和长度的平方近似成正比，切成两段后每段只有原来的约 1/4）；或者在布局阶段让 \code{uC1} 和 \code{uC2} 靠近；或者布到电阻更小的上层金属。
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[font=\scriptsize,>=Stealth]
+  \node[draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.55cm,inner sep=0pt] (d) at (0,0) {};
+  \node[below=2pt] at (d.south) {uC1 (驱动)};
+  \draw (d.east) -- (0.6,0);
+  \foreach \i in {0,1,2,3} {
+    \draw[decorate,decoration={zigzag,segment length=4pt,amplitude=2pt}] ({0.6+\i*1.6},0) -- ({1.6+\i*1.6},0);
+    \draw ({1.6+\i*1.6},0) -- ({2.2+\i*1.6},0);
+    \draw ({1.9+\i*1.6},0) -- ({1.9+\i*1.6},-0.4);
+    \draw ({1.7+\i*1.6},-0.4) -- ({2.1+\i*1.6},-0.4);
+    \draw ({1.7+\i*1.6},-0.55) -- ({2.1+\i*1.6},-0.55);
+    \draw ({1.9+\i*1.6},-0.55) -- ({1.9+\i*1.6},-0.8);
+    \node at ({1.1+\i*1.6},0.3) {0.2\,k$\Omega$};
+    \node at ({1.9+\i*1.6},-1.0) {20\,fF};
+  }
+  \node[draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.55cm,inner sep=0pt,anchor=west] (r) at (7.6,0) {};
+  \draw (7.0,0) -- (r.west);
+  \node[below=2pt] at (r.south) {uC2 (接收)};
+  \draw[decorate,decoration={brace,amplitude=4pt}] (0.6,0.6) -- (7.0,0.6) node[midway,above=4pt]{一根长线：分布的电阻和电容（演示用 SPEF 的 4 段 RC）};
+\end{tikzpicture}
+\end{center}
+
+\subsection*{第 3 题：负载太重}
+
+\textbf{扫 Delay 列}：\code{uF1/ZN}（\code{INV\_X1}）\textbf{0.264}，最大。
+
+\textbf{看其他列}：Fanout 只有 \textbf{4}，Cap 却是 \textbf{106.816\,fF}——平均每个负载 26\,fF，是一个普通门输入电容的二十多倍。看网表可知，这 4 个负载是 \code{BUF\_X32}（超大缓冲器），它们的输入端就是四个“大水桶”。这和第 2 题不同：第 2 题电容在导线上（下一级输入引脚有线延迟），这里电容在\textbf{负载引脚}上。
+
+\textbf{结论}：\textbf{负载太重}（且驱动太弱）。
+
+\textbf{修法}：
+\begin{itemize}
+  \item 问一句：真的需要四个 X32 吗？负载单元是不是选得过大了？如果是被优化工具过度放大的，把它们缩小就能直接减轻负载。
+  \item 加大驱动：笔者实测把 \code{uF1} 换成 \code{INV\_X8}，它的延迟从 0.264 降到 0.029，slack 从 $-0.092$ 变成 $+0.114$。代价是前一级 \code{rF1/Q} 的负载从 1.5 变成 11.8\,fF，延迟从 0.083 增加到 0.111——更大的驱动又成了前一级的大水桶。这时更好的做法是\textbf{逐级放大}（X1 $\to$ X4 $\to$ X16……），而不是一步跳到很大。
+\end{itemize}
+
+\subsection*{第 4 题：级数太多}
+
+\textbf{扫 Delay 列}：除了 \code{rD1/Q} 的 0.089，每一级都只有 0.011--0.028\,ns，\textbf{没有任何一级偏大}。Fanout 都是 1，Cap 都是 1.4--1.6\,fF，Slew 都在 0.008--0.018 之间，一切正常。
+
+但是一共有 \textbf{24 级}门（\code{uD1}--\code{uD24}），从 \code{rD1/Q} 之后累加起来 $0.569-0.146=0.423$\,ns，比整个周期 0.35\,ns 还长。
+
+\textbf{结论}：\textbf{逻辑级数太多}。
+
+\textbf{修法}：这种情况换单元几乎没用——每级就算都快 20\%，也只能省约 0.085\,ns，而违例是 0.224。要么：
+\begin{itemize}
+  \item \textbf{重构逻辑}减少级数：如《延迟从哪来，时序违例怎么修》一章的链式改树形，24 级的链如果能改成树形，级数可以降到 5 级左右（$\log_2 24\approx 4.6$）；综合工具在给足约束时通常会自己做；
+  \item \textbf{加流水线}：在中间插一级寄存器，分两拍完成，每拍约 12 级、0.21\,ns。算一下：$0.057$（时钟）$+0.089$（$T_{cq}$）$+0.21\approx0.36$，要求时间约 0.34，在这个故意设得很紧的 0.35\,ns 周期下仍差一点，还要配合重构。流水线改变了电路行为（结果晚一拍），要和前端商量。
+\end{itemize}
+gcd 案例里的那串 \code{maj3} 进位链，就是这类问题在真实设计中的样子。
+
+\begin{center}
+\begin{tikzpicture}
+  \begin{axis}[ybar, width=0.9\textwidth, height=5cm, bar width=12pt,
+    ylabel={slack (ns)}, symbolic x coords={题1 扇出,题2 长线,题3 重负载,hold 题},
+    xtick=data, ymin=-0.12, ymax=0.15, grid=major, grid style={gray!20},
+    legend style={at={(0.5,1.03)},anchor=south,legend columns=2,font=\small},
+    tick label style={font=\small}, nodes near coords, every node near coord/.append style={font=\tiny,/pgf/number format/fixed,/pgf/number format/precision=3},
+    yticklabel style={/pgf/number format/fixed}]
+    \addplot[fill=red!45,draw=red!70!black] coordinates {(题1 扇出,-0.023) (题2 长线,-0.044) (题3 重负载,-0.092) (hold 题,-0.025)};
+    \addlegendentry{修改前}
+    \addplot[fill=green!45,draw=green!40!black] coordinates {(题1 扇出,0.113) (题2 长线,0.094) (题3 重负载,0.114) (hold 题,0.016)};
+    \addlegendentry{修改后（实测）}
+  \end{axis}
+\end{tikzpicture}
+\end{center}
+
+\subsection*{第 5 题：约束问题}
+
+\textbf{不同意}。看报告的到达时间：\code{input external delay} 就占了 \textbf{0.330}，而芯片内部的两级门 \code{uE1}、\code{uE2} 一共才 0.017。就算把 \code{uE1} 换大，最多省几个 ps，而且报告里 \code{uE1} 的 Fanout 1、Cap 1.7、Slew 0.009 全都正常，根本没有“病”。
+
+周期 0.35，外部延迟 0.33，相当于告诉工具：“信号到达芯片端口时，这一拍已经过去了 94\%”。剩下的 20\,ps 连一个触发器的 setup 时间（0.035）加 uncertainty（0.030）都不够——如果不算捕获时钟树延迟，端口直连触发器的 slack 已经是负的（$0.35 - 0.030 - 0.035 - 0.330 = -0.045$）；就算加上 $+0.056$\,ns 的捕获时钟树延迟，也只有 $0.35+0.056-0.030-0.035-0.330 = +0.011$，只剩 11\,ps 给内部逻辑。
+
+\textbf{修法}：这是\textbf{时序预算}问题，不是门的问题：
+\begin{itemize}
+  \item 和片外（或上层模块）的负责人核对，0.33 这个外部延迟是否真实，是否过于保守；
+  \item 如果真实，就在端口后\textbf{直接打一拍}（端口进来先进寄存器，再做逻辑），给内部逻辑留出整个周期；
+  \item 或者和系统讨论接口时序（比如改成源同步接口、多周期路径等，见《SDC 时序约束》一章）。
+\end{itemize}
+项目的 \code{eda.toml} 里写的是 \code{io\_delay\_ns = 0.2}，周期 1.25\,ns，即外部占 16\%，这是一个宽松得多的预算。
+
+\subsection*{第 6 题：CTS 后仍是理想时钟}
+
+说明\textbf{时钟没有被当成传播时钟来分析}：SDC 里缺少 \code{set\_propagated\_clock}，或者 CTS 之后没有更新约束。此时工具用的是 \code{set\_clock\_latency} 给的估计值（没设就是 0），时钟树的真实延迟和偏差根本没算进去，报告既可能过于乐观（hold 违例被隐藏），也可能过于悲观（uncertainty 里还含着偏差估计）。
+
+做法：CTS 后加上 \code{set\_propagated\_clock [all\_clocks]}，把 setup/hold uncertainty 调成 CTS 后的值，重新检查 I/O 路径约束（上一章 gcd 案例：换成传播时钟后最差路径从 $+0.065$ 的 reg2reg 变成了 $-0.176$ 的 reg2out），然后重新读报告，确认报告里出现的是 \code{clock network delay (propagated)}。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item OpenSTA 源码与文档（含 \code{examples/} 中的 gcd、Nangate45 示例）：\url{https://github.com/parallaxsw/OpenSTA}。
+  \item OpenROAD 文档：\url{https://openroad.readthedocs.io}。
+  \item VLSI-DA 实验室的 STA 报告教程（以 sky130 的 \code{report\_checks} 为例）：\url{https://vlsida.github.io/chip-tutorials/sta-reports.html}。
+  \item J. Bhasker, R. Chadha. \textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}. Springer, 2009. 第 8 章（时序检查）中有大量报告实例。
+  \item Efabless Caravel 用户项目模板：\\ \url{https://github.com/efabless/caravel_user_project}。
+\end{itemize}

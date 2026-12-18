@@ -2,53 +2,32 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 说清楚为什么芯片签核靠\textbf{静态时序分析}（Static Timing Analysis，STA），而不是靠仿真；
-  \item 会找时序路径的\textbf{起点}和\textbf{终点}，能把任意一条路径归入四类之一；
-  \item 理解\textbf{发射沿}（launch edge）和\textbf{捕获沿}（capture edge），会算\textbf{到达时间}（arrival time）和\textbf{要求时间}（required time）；
-  \item 能用波形图推导 \textbf{setup 检查}和 \textbf{hold 检查}公式，并亲手算出 slack；
-  \item 知道 \textbf{WNS}、\textbf{TNS} 是什么，明白\textbf{为什么 hold 和时钟频率无关}，以及为什么“setup 违例可以降频挽救，hold 违例不行”。
+  \item 掌握静态时序分析（STA）的图模型机制及其与动态仿真的本质差异；
+  \item 识别时序路径的起点与终点，并完成四类基本路径及发射/捕获沿的划分；
+  \item 推导建立时间（setup）与保持时间（hold）约束公式，计算到达时间、要求时间、slack、WNS 与 TNS，并理解 hold 约束的频率无关性。
 \end{itemize}
 \end{goal}
 
-第一部分（第 2、3 章）我们一直在说“路径延迟”“slack”“违例”。那时候的模型很简单：一串门，延迟加起来，和时钟周期比一比。真正的芯片里，路径是从一个\textbf{触发器}（flip-flop）出发、到另一个触发器结束的；触发器自己需要时间“拍下”数据，还会要求数据在时钟沿前后都老老实实别动。这一章就把这些细节补齐，建立起整个第三部分（STA）的地基。
+在集成电路后端流程（综合、布局、时钟树综合、布线与签核）的每一步迭代中，工具都需要验证所有路径是否满足时序约束。本章从触发器的基本时序参数出发，建立理想时钟条件下的静态时序分析（Static Timing Analysis，STA）数学模型，推导 setup 与 hold 约束的判定条件及其物理与工程意义。
 
-后面所有的后端步骤——综合、布局、时钟树、布线、签核——工具每走一步都要问一句：“时序还满足吗？”回答这个问题的，就是本章讲的这套计算。
+\section{静态时序分析与动态时序仿真的对比}
 
-\section{打个比方：接力赛跑}
+\subsection{动态仿真的状态空间爆炸}
 
-想象一场接力赛。每一棒的选手站在自己的位置上，\textbf{发令枪每隔固定时间响一次}（这就是时钟）。规则是：
-\begin{enumerate}
-  \item 枪一响，上一棒选手（触发器 FF1）才能起跑，起跑本身要反应一会儿（触发器的 clock-to-Q 延迟）；
-  \item 他跑过一段路（组合逻辑），把接力棒递到下一棒选手（触发器 FF2）手里；
-  \item 下一棒选手要求：\textbf{下一声枪响之前，棒必须已经在手里握稳一小会儿}——这就是\textbf{建立时间}（setup time）；
-  \item 同时还有一条容易被忽略的规则：\textbf{枪响之后的一小会儿内，手里那根棒不许被换掉}，否则他不知道该拿哪根跑——这就是\textbf{保持时间}（hold time）。
-\end{enumerate}
+功能验证通常依赖动态仿真：向电路施加激励（stimulus）并比对响应。即便将门延迟与连线延迟（如 SDF 反标）引入门级时序仿真，其覆盖范围仍受限于输入激励所激活的路径集合。
 
-第 3 条是怕“太慢”：棒送晚了。第 4 条是怕“太快”：同一声枪响，上一棒选手跑得飞快，把\textbf{新的}一根棒塞了过来，把下一棒刚接住的\textbf{旧}棒给顶掉了。
-
-整章内容，其实就是把这两条规则写成公式，再学会算。
-
-\section{为什么用静态时序分析，而不是靠仿真}
-
-\subsection{仿真的思路：给输入，看输出}
-
-做前端的同学检查功能，靠的是\textbf{仿真}（simulation）：给电路喂一组输入（叫\textbf{激励}，stimulus），看输出对不对。如果把门的延迟也带进仿真（叫\textbf{时序仿真}或带 SDF 的门级仿真），理论上也能看出时序问题。
-
-问题在于：\textbf{一条路径有没有被走到，取决于输入}。仿真只能检查“喂过的那些输入”所激活的路径。
-
-\subsection{算一笔账：穷举不完}
-
-以一个 32 位加法器为例，它有两个 32 位输入，一共 $2^{64} \approx 1.8 \times 10^{19}$ 种输入组合。就算仿真器每秒能跑一百万（$10^{6}$）组：
+电路路径是否被触发取决于前后连续两个时钟周期的输入向量对（用于确定信号是上升还是下降跳变）。以一个 32 位加法器为例，单拍输入组合已达 $2^{64} \approx 1.8 \times 10^{19}$ 种；即便按 $10^6$ 向量/秒的仿真速率计算，仅单拍输入穷举就需要：
 \[
 \frac{1.8\times 10^{19}}{10^{6}\ \text{组/秒}} = 1.8\times10^{13}\ \text{秒} \approx 58\ \text{万年}
 \]
-而且延迟还和“前一组输入是什么”有关（信号是从 0 变 1 还是从 1 变 0），要穷举的是\textbf{输入对}，比这还多得多。再乘上不同的工艺角、电压、温度（后面《工艺角、片上偏差与时序修复》一章会讲），根本不可能。
+若再乘以输入跳变对以及不同工艺、电压、温度（PVT）组合，动态仿真在计算复杂度上无法实现全路径覆盖。
 
-\subsection{STA 的思路：不看具体输入，只看“最坏可能”}
+\subsection{STA 的图模型与最坏情况遍历}
 
-STA 换了个角度：\textbf{不管输入是什么，只要电路结构上存在一条路，就假设信号可能沿着它走}。然后对每一条路，取最慢（检查 setup）或最快（检查 hold）的延迟，和时钟要求比一比。
+STA 摆脱了对具体输入激励的依赖，将网表抽象为有向无环图（DAG）：引脚为节点，单元与互连线的时序弧为带权边。只要电路拓扑上存在路径，STA 就沿图传播最慢延迟（用于 setup 检查）和最快延迟（用于 hold 检查），在 $O(|V|+|E|)$ 线性时间复杂度内完成所有结构路径的穷举检查。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth]
   % simulation
   \begin{scope}
@@ -71,7 +50,7 @@ STA 换了个角度：\textbf{不管输入是什么，只要电路结构上存�
     \node[align=center] at (0,-1.75) {\textbf{STA}：结构上存在的路径\\全部检查，不需要激励};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{center}
 \small
@@ -82,23 +61,23 @@ STA 换了个角度：\textbf{不管输入是什么，只要电路结构上存�
 需要激励吗 & 需要，结果取决于激励 & 不需要 \\
 覆盖率 & 只覆盖被激活的路径 & 结构上所有路径（穷尽） \\
 速度 & 慢，大设计跑一次要很久 & 快，复杂度大致和电路规模成正比 \\
-能查功能错误吗 & 能 & 不能（只管“来不来得及”） \\
-可能的缺点 & 漏检 & 偏悲观：会报出实际走不到的“假路径”，需要用约束排除 \\
+能查功能错误吗 & 能 & 不能（仅检查时序约束是否满足） \\
+可能的缺点 & 存在路径漏检 & 偏悲观：会报告逻辑上不可达的伪路径，需通过时序例外约束排除 \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-所以分工很明确：\textbf{功能对不对，靠仿真；时间够不够，靠 STA}。STA 偏悲观的缺点，后面《SDC 时序约束》一章会教你用 \code{set\_false\_path}、\code{set\_multicycle\_path} 去告诉工具“这条路不用这么查”。
+工程流程采用明确分工：\textbf{功能正确性由仿真与形式验证保证，时序收敛由 STA 保证}。针对 STA 拓扑遍历带来的悲观性，可在《SDC 时序约束》一章中用 \code{set\_false\_path}、\allowbreak\code{set\_multicycle\_path} 显式排除非功能路径或放宽多周期路径。
 
 \begin{keypoint}
-STA 的“静态”两个字，意思是\textbf{不依赖输入激励}。它把电路看成一张图，每个门是一段带延迟的边，用最坏情况把所有路径一次性查完。
+STA 不依赖输入激励，而是将电路抽象为带权时序图，在 $O(|V|+|E|)$ 复杂度内对结构上存在的所有路径进行最坏情况（极值）检查。
 \end{keypoint}
 
 \section{时序路径：起点、终点和四种类型}
 
-\subsection{触发器快速回顾}
+\subsection{触发器的基本时序参数}
 
-前面《触发器、时钟与时序逻辑》一章讲过 D 触发器：时钟上升沿到来时，它把 D 端的值“拍”下来，过一小段时间后从 Q 端输出。这里要用到触发器的三个时间参数，名字一定要记住：
+D 触发器在有效时钟沿（通常为上升沿）采样输入端 D，经过内部传输后在输出端 Q 更新数据。STA 分析依赖单元库（Liberty 文件）中定义的三个核心参数（其数值随输入转换时间 slew 与输出负载电容变化）：
 
 \begin{center}
 \small
@@ -120,17 +99,18 @@ STA 的“静态”两个字，意思是\textbf{不依赖输入激励}。它把�
 STA 把电路拆成一段一段的\textbf{时序路径}（timing path）。每条路径有一个起点（startpoint）和一个终点（endpoint）：
 
 \begin{itemize}
-  \item \textbf{起点}：数据“出发”的地方。要么是触发器的\textbf{时钟端}（CK，数据在时钟沿后从 Q 出发），要么是芯片的\textbf{输入端口}（input port）。
-  \item \textbf{终点}：数据“被检查”的地方。要么是触发器的\textbf{数据输入端}（D，在那里检查 setup/hold），要么是芯片的\textbf{输出端口}（output port）。
+  \item \textbf{起点}（startpoint）：数据发出的引脚或端口，即触发器的\textbf{时钟端}（CK）或芯片的\textbf{输入端口}（input port）。
+  \item \textbf{终点}（endpoint）：数据被采样检查的引脚或端口，即触发器的\textbf{数据输入端}（D）或芯片的\textbf{输出端口}（output port）。
 \end{itemize}
 
-两个触发器之间无论隔了多少个门，都是\textbf{一条}路径；经过一个触发器，路径就断开，后面算新的一条。就像接力赛，每一棒是单独计时的。
+两个触发器之间无论级联多少级组合逻辑，均属于\textbf{同一条}时序路径；信号到达终点触发器 D 端后路径即终止，后续级由下一级触发器的 CK 端作为新路径的起点独立计算。
 
 \subsection{四种路径}
 
 按起点和终点的组合，路径分成四类：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
   ff/.style={draw,thick,minimum width=0.9cm,minimum height=1.2cm,fill=gray!10},
   cl/.style={draw,cloud,cloud puffs=10,aspect=1.6,fill=yellow!15,minimum width=1.5cm,minimum height=0.9cm,inner sep=1pt}]
@@ -166,7 +146,7 @@ STA 把电路拆成一段一段的\textbf{时序路径}（timing path）。每�
   \draw[green!45!black,very thick,->] (8.5,1.75) -- (12.5,1.75) node[midway,above]{\textcircled{3} 寄存器$\to$输出};
   \draw[orange!80!black,very thick,->] (-0.1,-2.2) -- (12.5,-2.2) node[pos=0.5,below]{\textcircled{4} 输入$\to$输出（纯组合，穿通路径）};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{center}
 \small
@@ -182,70 +162,132 @@ STA 把电路拆成一段一段的\textbf{时序路径}（timing path）。每�
 \end{tabularx}
 \end{center}
 
-除了这四类数据路径，工具还会检查一些别的“终点”，比如触发器的异步复位端（叫 recovery/removal 检查）、时钟门控单元的使能端（见下一章）。原理和 setup/hold 一样，入门阶段先把四类数据路径吃透。
+除了上述四类数据路径，STA 还会对触发器的异步复位端进行恢复/移除（recovery/removal）检查，以及对时钟门控单元的使能端进行门控检查（详见下一章）。其基本数学模型与 setup/hold 一致。
 
 \begin{backend}
-项目里的 \code{rtl/impl/asic/nvriscv\_core\_sta.tcl} 就是按这个分类做检查的：它用 OpenSTA 分别找出 \code{reg2reg}、\code{in2reg}、\code{reg2out} 三类路径各自最差的 setup slack 和 hold slack，并把报告写到 \code{strict/} 目录下。脚本里时钟周期写的是 \code{set period 1.25}，输入输出延迟设为 0（\code{set\_input\_delay 0}、\code{set\_output\_delay 0}），复位端口 \code{rst\_ni} 被设成 false path。等你读完本部分，这个脚本的每一行都能看懂。
+项目脚本 \code{rtl/impl/asic/nvriscv\_core\_sta.tcl} 即按路径类型分组执行分析：利用 OpenSTA 分别统计 \code{reg2reg}、\code{in2reg}、\code{reg2out} 三类路径的最差 setup 与 hold slack，并将报告输出至 \code{strict/} 目录。脚本中设定时钟周期 \code{set period 1.25}、I/O 外部延迟为 0（\code{set\_input\_delay 0}、\code{set\_output\_delay 0}），并将异步复位端口 \code{rst\_ni} 设为 \code{false\_path}。
 \end{backend}
 
-\section{发射沿与捕获沿}
+\section{发射沿、捕获沿与统一时序窗口模型}
 
-数据路径和时钟是绑在一起看的。对一条 reg2reg 路径：
+在同步时序路径（以 reg2reg 为例）中，信号传输涉及两个触发器的时钟采样行为：
 \begin{itemize}
-  \item \textbf{发射沿}（launch edge）：让起点触发器 FF1 把数据“发出去”的那个时钟沿；
-  \item \textbf{捕获沿}（capture edge）：让终点触发器 FF2 把数据“收进来”的那个时钟沿。
+  \item \textbf{发射沿}（launch edge）：触发起点寄存器 FF1 将新数据由 Q 端发出的有效时钟沿；
+  \item \textbf{捕获沿}（capture edge）：触发终点寄存器 FF2 将数据由 D 端锁存的参考时钟沿。
 \end{itemize}
 
-两个触发器用同一个时钟、都是上升沿触发时，默认的关系是：\textbf{第 0 个上升沿发射，第 1 个上升沿捕获}。也就是说，数据有\textbf{一个时钟周期}的时间从 FF1 跑到 FF2。
+当 FF1 与 FF2 由同一理想时钟上升沿触发时，数据在时钟周期 $t=0$ 发射：
+\begin{itemize}
+  \item \textbf{Setup 检查}跨周期进行：在 $t=0$ 发射的数据必须经过最慢路径（$T_{cq,\max}+T_{\text{comb,max}}$），并在下一个周期的捕获沿（$t=T$）之前至少提前 $T_{su}$ 稳定；
+  \item \textbf{Hold 检查}在同一沿进行：在 $t=0$ 时刻，FF2 正在捕获上一拍的旧数据，同时 FF1 发射的新数据经最快路径（$T_{cq,\min}+T_{\text{comb,min}}$）到达 FF2.D，因此新数据不能早于 $t=0+T_h$ 破坏 FF2.D 的旧值。
+\end{itemize}
 
-\begin{center}
-\begin{tikztimingtable}[timing/xunit=7mm,timing/yunit=5mm,timing/slope=0.06,
-  timing/d/text/.style={font=\scriptsize}]
-CLK      & 1.5L 2H 2L 2H 2L 1.5H \\
-FF1.Q    & 1.5D{旧值} 0.5D{} 9D{FF1 发出的新数据 A} \\
-FF2.D    & 1.5D{旧值} 2.5D{} 7D{A 已到达，等待被捕获} \\
-\extracode
-\begin{background}
-\vertlines[gray!40,dashed]{1.5,5.5}
-\end{background}
-\node[red!70!black,font=\small,above] at (1.5,1.15) {发射沿};
-\node[blue!70!black,font=\small,above] at (5.5,1.15) {捕获沿};
-\draw[<->,thick] (1.5,-5.1) -- (5.5,-5.1) node[midway,below,font=\small]{一个时钟周期 $T$};
-\end{tikztimingtable}
-\end{center}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\small, >=Stealth]
+  % Top: Unified Circuit Schematic FF1 -> Comb -> FF2
+  \node[draw,thick,fill=gray!10,minimum width=1.1cm,minimum height=1.2cm,align=center] (ff1) at (1.8,2.9) {FF1};
+  \node[font=\scriptsize,anchor=south east] at (ff1.west) {D};
+  \node[font=\scriptsize,anchor=south west] at (ff1.east) {Q};
+  \node[font=\scriptsize,anchor=north] at (ff1.south) {CK};
 
-图里 FF1.Q 在发射沿之后过一会儿（$T_{cq}$）才变成 A；A 经过组合逻辑又过了一会儿才到 FF2.D。只要 A 在捕获沿之前足够早地到达，FF2 就能把 A 收进来。
+  \node[draw,thick,rounded corners,fill=orange!12,minimum width=3.8cm,minimum height=1.1cm,align=center] (comb) at (6.0,2.9) {组合逻辑网络\\$T_{\text{comb,min}} \le T_{\text{comb}} \le T_{\text{comb,max}}$};
+
+  \node[draw,thick,fill=gray!10,minimum width=1.1cm,minimum height=1.2cm,align=center] (ff2) at (10.2,2.9) {FF2};
+  \node[font=\scriptsize,anchor=south east] at (ff2.west) {D};
+  \node[font=\scriptsize,anchor=south west] at (ff2.east) {Q};
+  \node[font=\scriptsize,anchor=north] at (ff2.south) {CK};
+
+  \draw[->] (0.5,3.1) -- ([yshift=0.2cm]ff1.west);
+  \draw[->] ([yshift=0.2cm]ff1.east) -- ([yshift=0.2cm]comb.west);
+  \draw[->] ([yshift=0.2cm]comb.east) -- ([yshift=0.2cm]ff2.west);
+  \draw[->] ([yshift=0.2cm]ff2.east) -- (11.6,3.1);
+
+  % Ideal Clock
+  \draw[->] (0.5,1.8) node[left]{CLK} -| (ff1.south);
+  \draw[->] (0.5,1.8) -| (ff2.south);
+  \node[font=\scriptsize,gray!70!black] at (6.0,1.6) {理想时钟：同时到达 FF1.CK 与 FF2.CK};
+
+  % Bottom: Aligned Timing Waveforms
+  \begin{scope}[yshift=-2.3cm]
+    % Grid lines at t=0 (x=1.8) and t=T (x=10.2)
+    \draw[dashed,red!70!black,thick] (1.8,3.2) -- (1.8,-1.5);
+    \draw[dashed,blue!70!black,thick] (10.2,3.2) -- (10.2,-1.5);
+    \node[red!70!black,font=\scriptsize,above,align=center] at (1.8,3.2) {$t=0$\\发射沿 / Hold 捕获沿};
+    \node[blue!70!black,font=\scriptsize,above,align=center] at (10.2,3.2) {$t=T$\\Setup 捕获沿};
+
+    % CLK waveform
+    \node[left,font=\scriptsize] at (0.6,2.5) {CLK};
+    \draw[thick] (0.7,2.2) -- (1.8,2.2) -- (1.8,2.8) -- (6.0,2.8) -- (6.0,2.2) -- (10.2,2.2) -- (10.2,2.8) -- (12.2,2.8);
+
+    % FF1.Q waveform
+    \node[left,font=\scriptsize] at (0.6,1.3) {FF1.Q};
+    \draw[thick] (0.7,1.0) -- (2.5,1.0) -- (2.7,1.6) -- (12.2,1.6);
+    \draw[thick] (0.7,1.6) -- (2.5,1.6) -- (2.7,1.0);
+    \fill[red!15] (2.5,1.0) rectangle (3.1,1.6);
+    \draw[thick] (2.5,1.0) -- (3.1,1.6); \draw[thick] (2.5,1.6) -- (3.1,1.0);
+    \node[font=\scriptsize] at (1.6,1.3) {旧数据 $D_0$};
+    \node[font=\scriptsize] at (7.0,1.3) {新数据 $D_1$（$T_{cq,\min} \sim T_{cq,\max}$）};
+    \draw[<->,gray!70!black] (1.8,1.8) -- (2.8,1.8) node[midway,above,font=\scriptsize]{$T_{cq}$};
+
+    % FF2.D waveform
+    \node[left,font=\scriptsize] at (0.6,0.0) {FF2.D};
+    % Hold window shading [1.8, 3.0]
+    \fill[red!20,opacity=0.65] (1.8,-0.4) rectangle (3.0,0.4);
+    % Setup window shading [9.0, 10.2]
+    \fill[blue!20,opacity=0.65] (9.0,-0.4) rectangle (10.2,0.4);
+    % Data transition region [3.6, 8.2]
+    \draw[thick] (0.7,-0.3) -- (3.6,-0.3);
+    \draw[thick] (0.7,0.3) -- (3.6,0.3);
+    \fill[orange!25] (3.6,-0.3) rectangle (8.2,0.3);
+    \draw[thick] (3.6,-0.3) -- (4.0,0.3) -- (12.2,0.3);
+    \draw[thick] (3.6,0.3) -- (4.0,-0.3) -- (12.2,-0.3);
+    \node[font=\scriptsize] at (2.3,0.0) {$D_0$};
+    \node[font=\scriptsize,align=center] at (5.9,0.0) {数据到达区间};
+    \node[font=\scriptsize] at (11.2,0.0) {$D_1$};
+
+    % Annotations for Hold and Setup
+    \draw[<->,red!70!black,thick] (1.8,-0.65) -- (3.0,-0.65) node[midway,below=2pt,font=\scriptsize,fill=white,inner sep=1pt]{$T_h$ 窗口};
+    \draw[<->,blue!70!black,thick] (9.0,-0.65) -- (10.2,-0.65) node[midway,below=2pt,font=\scriptsize,fill=white,inner sep=1pt]{$T_{su}$ 窗口};
+
+    % Earliest & Latest arrival arrows
+    \draw[<->,red!70!black] (1.8,-1.3) -- (3.6,-1.3) node[midway,below,font=\scriptsize]{$T_{cq,\min}+T_{\text{comb,min}} \ge T_h$};
+    \draw[<->,blue!70!black] (1.8,-1.95) -- (8.2,-1.95) node[midway,below,font=\scriptsize]{$T_{cq,\max}+T_{\text{comb,max}} \le T - T_{su}$};
+    \draw[<->,green!45!black,thick] (8.2,-0.65) -- (9.0,-0.65) node[pos=0.5,below=2pt,font=\scriptsize,anchor=north east,xshift=2pt]{setup slack};
+    \draw[<->,green!45!black,thick] (3.0,0.55) -- (3.6,0.55) node[above=1pt,font=\scriptsize]{hold slack};
+  \end{scope}
+\end{tikzpicture}
+\end{figure}
+
+如上图所示，组合逻辑中同时存在最快路径（决定最早到达时刻 $T_{cq,\min}+T_{\text{comb,min}}$）与最慢路径（决定最晚到达时刻 $T_{cq,\max}+T_{\text{comb,max}}$）。只有当最快路径晚于 $T_h$ 结束、最慢路径早于 $T-T_{su}$ 稳定时，FF2 才能可靠锁存数据。
 
 \begin{pitfall}
-捕获沿不一定是“下一个沿”。例如 FF2 是下降沿触发，捕获沿就是发射后的第一个下降沿，只剩半个周期；两个触发器的时钟频率不同，工具要找两者之间“最紧”的那对沿。这些情况在下一章和《SDC 时序约束》一章再展开，本章都按“同一时钟、上升沿、一个周期”来算。
+捕获沿并非固定为发射后的下一个上升沿。若 FF2 为下降沿触发，捕获沿即为第一个下降沿（周期减半）；在同源异频的多时钟路径中，STA 引擎会遍历公倍数周期，选取 Launch 与 Capture 之间间隔最紧的一对有效沿。
 \end{pitfall}
 
 \section{到达时间与要求时间}
 
-STA 的计算只有两个量：
-
+STA 将所有时序验证归结为两个基准量的比较：
 \begin{itemize}
-  \item \textbf{数据到达时间}（data arrival time，AT）：数据\textbf{实际}什么时候到终点。从发射沿开始，一路把延迟加上去。
-  \item \textbf{数据要求时间}（data required time，RT）：数据\textbf{最晚}（或\textbf{最早}）什么时候必须到。从捕获沿出发，按触发器的要求推出来。
+  \item \textbf{数据到达时间}（Data Arrival Time，AT）：从发射沿起算，经发射时钟路径、$T_{cq}$ 与组合逻辑延迟累加到达终点的数据时刻；
+  \item \textbf{数据要求时间}（Data Required Time，RT）：由捕获沿位置结合捕获时钟路径及触发器建立/保持时间推算出的允许边界时刻。
 \end{itemize}
 
-然后：
 \begin{keypoint}
 \[
-\text{slack（余量）} =
+\text{slack} =
 \begin{cases}
-\text{要求时间} - \text{到达时间} & \text{setup 检查（怕太晚）}\\[2pt]
-\text{到达时间} - \text{要求时间} & \text{hold 检查（怕太早）}
+\text{RT} - \text{AT} & \text{setup 检查（最晚到达约束：AT} \le \text{RT）}\\[2pt]
+\text{AT} - \text{RT} & \text{hold 检查（最早到达约束：AT} \ge \text{RT）}
 \end{cases}
 \]
-两种情况都统一成：\textbf{slack 为正（或 0）就满足，为负就违例}。
+统一判定准则：$\text{slack} \ge 0$ 表示满足时序，$\text{slack} < 0$ 表示违例。
 \end{keypoint}
 
-这样记最省事：slack 永远是“\textbf{离出问题还剩多少时间}”。正数表示还有富余，负数表示已经差了这么多。
+以下时间轴展示一条典型 reg2reg 路径的 setup 计算过程（示意数值）：
 
-下面这张时间轴把一条 reg2reg 路径的 setup 计算画了出来（数字是示意）：
-
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[x=9.4cm, font=\small, >=Stealth]
   \draw[->] (0,-0.6) -- (1.40,-0.6) node[right]{时间 (ns)};
   \foreach \t in {0,0.25,0.5,0.75,1.0,1.25} \draw (\t,-0.52) -- (\t,-0.68) node[below]{\t};
@@ -261,25 +303,25 @@ STA 的计算只有两个量：
   \draw[<->,green!45!black,thick] (1.05,0.15) -- (1.20,0.15);
   \node[green!45!black,anchor=east] at (1.03,0.15) {slack $=0.15$};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-\section{Setup 检查：数据不能来得太晚}
+\section{建立时间检查（Setup Check）}
 
 \subsection{公式推导}
 
-先用理想时钟（时钟同时到达所有触发器，没有延迟、没有偏差，下一章再去掉这个假设）。设时钟周期为 $T$，发射沿在 0 时刻，捕获沿在 $T$ 时刻。
+在理想时钟假设（零时钟延迟与零偏斜）下，设时钟周期为 $T$，发射沿位于 $t=0$，捕获沿位于 $t=T$。
 
-\textbf{到达时间}：数据从发射沿出发，先过 FF1 的 $T_{cq}$，再过组合逻辑。组合逻辑可能有好几条分支，setup 检查要取\textbf{最慢}的那条 $T_{comb,max}$：
+\textbf{到达时间}取组合逻辑最慢分支延迟 $T_{comb,max}$：
 \[
 AT_{setup} = 0 + T_{cq} + T_{comb,max}
 \]
 
-\textbf{要求时间}：FF2 要求数据在捕获沿之前 $T_{su}$ 就稳定：
+\textbf{要求时间}由捕获沿减去触发器建立时间 $T_{su}$ 得到：
 \[
 RT_{setup} = T - T_{su}
 \]
 
-\textbf{setup 条件}：$AT \le RT$，即
+由 $AT_{setup} \le RT_{setup}$ 得：
 \begin{keypoint}
 \[
 T_{cq} + T_{comb,max} + T_{su} \;\le\; T
@@ -288,11 +330,10 @@ T_{cq} + T_{comb,max} + T_{su} \;\le\; T
 \]
 \end{keypoint}
 
-翻译成大白话：\textbf{触发器反应时间 + 最长逻辑延迟 + 建立时间，必须塞进一个时钟周期}。
-
 \subsection{波形图}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikztimingtable}[timing/xunit=6.5mm,timing/yunit=5mm,timing/slope=0.06,
   timing/d/text/.style={font=\scriptsize}]
 CLK      & 1.5L 3H 3L 3H 3L 1.5H \\
@@ -311,7 +352,7 @@ FF2.D    & 1.5D{旧} 5.6D{（还在变化）} 7.9D{A 稳定} \\
 \draw[<->,red!70!black,thick] (6.6,-5.5) -- (7.1,-5.5);
 \node[red!70!black,font=\scriptsize,right] at (7.6,-5.5) {负 slack：A 闯进了 setup 窗口，违例};
 \end{tikztimingtable}
-\end{center}
+\end{figure}
 
 图里 A 在 FF2.D 稳定的时刻已经\textbf{进入}了捕获沿前的 setup 窗口（蓝色区域），所以这条路径 setup 违例。要满足 setup，A 稳定的时刻必须在蓝色窗口的左边。
 
@@ -335,7 +376,7 @@ AT = 0.10 + 1.15 = 1.25,\qquad RT = 1.20,\qquad \text{slack} = 1.20 - 1.25 = -0.
 
 差 50\,ps。按《延迟从哪来，时序违例怎么修》一章的方法，可以换大单元、减少级数，把 $T_{comb}$ 压到 1.10\,ns 以下。
 
-\subsection{算例 3：降频能救吗}
+\subsection{算例 3：工作频率上限与降频恢复}
 
 如果修不动，把周期放宽到 $T=1.35$\,ns（约 741\,MHz）：
 \[
@@ -352,32 +393,29 @@ f_{max} = \frac{1}{T_{cq}+T_{comb,max}+T_{su}} = \frac{1}{0.10+1.15+0.05\ \text{
 
 组合逻辑经常有分叉。比如 FF1 到 FF2 之间有三条分支，延迟分别是 0.60、0.95、0.40\,ns（示意）。setup 检查取最慢的 0.95；而后面 hold 检查要取最快的 0.40。\textbf{同一对触发器之间，setup 看最长的那条，hold 看最短的那条}，这个习惯一定要养成。
 
-\section{Hold 检查：数据不能来得太早}
+\section{保持时间检查（Hold Check）}
 
-\subsection{hold 在防什么}
+\subsection{物理机制}
 
-setup 防的是“下一拍收不到这一拍的数据”。hold 防的是另一件事：\textbf{在同一个时钟沿上，FF1 发出的新数据跑得太快，在 FF2 还没把旧数据拍稳时就冲到了 FF2 的 D 端}。
+hold 检查用于防止\textbf{数据竞争覆盖}：在同一个有效时钟沿（$t=0$）上，FF2 需要锁存 FF1 在上一拍发出的旧数据，并在沿后继续保持 $T_h$；与此同时，FF1 在该沿发出的新数据经最短路径到达 FF2.D。若新数据到达时刻早于 $T_h$，FF2 将发生采样错误或因数据在采样窗内跳变而进入\textbf{亚稳态}（metastability）。
 
-注意关键词：\textbf{同一个时钟沿}。在这个沿上，FF2 要收的是 FF1 \textbf{上一拍}发出的数据（旧数据），而 FF1 在\textbf{这一拍}正好发出新数据。FF2 要求旧数据在沿后再保持 $T_h$，新数据必须等 $T_h$ 过后才能到。
-
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikztimingtable}[timing/xunit=6.5mm,timing/yunit=5mm,timing/slope=0.06,
   timing/d/text/.style={font=\scriptsize}]
 CLK      & 2.5L 3H 3L 3H 0.5L \\
 FF1.Q    & 2.5D{旧数据 A} 0.3D{} 8.7D{新数据 B} \\
-FF2.D    & 2.5D{A} 0.6D{} 8.4D{B（太快了！）} \\
+FF2.D    & 2.5D{A} 0.6D{} 8.4D{B（过早到达）} \\
 \extracode
 \begin{background}
 \vertlines[gray!40,dashed]{2.5}
 \end{background}
-\node[font=\small,above,align=center] at (2.5,1.1) {同一个沿：FF1 发射 B，FF2 捕获 A};
+\node[font=\small,above,align=center] at (2.5,1.1) {同一时钟沿：FF1 发射 B，FF2 捕获 A};
 \fill[red!25,opacity=0.6] (2.5,-4) rectangle (3.5,-3);
 \draw[<->,red!70!black] (2.5,-4.6) -- (3.5,-4.6) node[midway,below,font=\scriptsize]{$T_h$ 窗口};
-\node[font=\small,right,align=left] at (0,-5.9) {B 在 $T_h$ 结束前就到了，FF2 可能把 B 当成 A 收进去：hold 违例};
+\node[font=\small,right,align=left] at (0,-5.9) {B 在 $T_h$ 窗口结束前覆盖 FF2.D，导致采样错误或亚稳态（hold 违例）};
 \end{tikztimingtable}
-\end{center}
-
-后果是：本该慢一拍出现的 B，提前一拍进了 FF2，电路逻辑错了。更糟的是，如果数据恰好在窗口里变化，触发器可能进入\textbf{亚稳态}（metastability，下一章讲）。
+\end{figure}
 
 \subsection{公式推导}
 
@@ -423,13 +461,13 @@ RT = 0.07 + 0.03 = 0.10,\qquad \text{slack}_{hold} = 0.08 - 0.10 = -0.02\ \text{
 
 \subsection{算例 7：从输入端口进来的路径}
 
-输入端口的数据由片外电路驱动。如果约束里写“外部延迟最短可以是 0”（\code{set\_input\_delay -min 0}），端口到触发器之间又只有一个小缓冲器（0.01\,ns），而触发器的 $T_h=0.03$：
+输入端口的数据由片外电路驱动。如果约束设定外部最小延迟为 0（\code{set\_input\_delay -min 0}），端口到触发器之间又只有一个小缓冲器（0.01\,ns），而触发器的 $T_h=0.03$\,ns：
 \[
 \text{slack}_{hold} = (0 + 0.01) - 0.03 = -0.02\ \text{ns}\quad\text{\bad}
 \]
-修法通常是\textbf{在数据路径上插延迟单元}（delay cell / buffer），把数据“拖慢”一点，直到 slack 变正。注意这里外部最短延迟取多少是一个\textbf{约束}问题，写得过于悲观也会凭空制造违例。
+修复手段通常是在短数据路径分支插入延迟单元（delay cell）或缓冲器（buffer）以增加 $T_{comb,min}$。同时需检查边界约束本身：若 \code{set\_input\_delay -min} 设得过于保守（如设为 0），会人为制造虚假 hold 违例。
 
-\section{为什么 hold 和时钟频率无关}
+\section{Hold 约束的频率无关性}
 
 回头看两个公式：
 \[
@@ -437,9 +475,10 @@ RT = 0.07 + 0.03 = 0.10,\qquad \text{slack}_{hold} = 0.08 - 0.10 = -0.02\ \text{
 \qquad
 \text{slack}_{hold} = (T_{cq,min} + T_{comb,min}) - T_h
 \]
-\textbf{hold 公式里根本没有 $T$}。原因就是前面强调的：hold 检查的发射沿和捕获沿是\textbf{同一个沿}，两者之间的“距离”永远是 0，和周期多长无关。
+\textbf{hold 公式中不含周期 $T$}，因为 hold 检查的发射沿与捕获沿为\textbf{同一时钟沿}，两者时间间隔恒为 0，与时钟周期长度无关。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth]
   \begin{axis}[width=0.78\textwidth,height=5.6cm,
     xlabel={时钟周期 $T$ (ns)}, ylabel={slack (ns)},
@@ -456,12 +495,13 @@ RT = 0.07 + 0.03 = 0.10,\qquad \text{slack}_{hold} = 0.08 - 0.10 = -0.02\ \text{
     \node[red!70!black,font=\scriptsize,anchor=west] at (axis cs:1.40,-0.09) {降频多少都还是 $-0.02$};
   \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-图中蓝线就是算例 2、3 的那条路径（$T_{cq}+T_{comb,max}+T_{su}=1.30$\,ns），红线是算例 6 那条 hold 违例的路径。周期从 1.0\,ns 放宽到 1.6\,ns，蓝线一路上升，在 1.30 处穿过 0；红线纹丝不动。
+图中蓝线对应算例 2--3 的路径（$T_{cq}+T_{comb,max}+T_{su}=1.30$\,ns），红线对应算例 6 的 hold 违例路径。周期从 1.0\,ns 放宽至 1.6\,ns 时，setup slack 呈线性增长并在 $T=1.30$\,ns 处过零；hold slack 始终维持 $-0.02$\,ns 水平不变。
 
-再用波形对比一下：周期加倍，setup 的两个沿拉开了，hold 的“同一个沿”还是同一个沿。
-\begin{center}
+对比波形可见：周期加倍仅拉宽了 setup 发射沿与捕获沿之间的时间窗，而 hold 对应的同一沿约束基准完全不受周期影响。
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,yscale=0.55]
   \newcommand{\clk}[4]{% x0, period, y, last index
     \foreach \k in {0,...,#4} {
@@ -478,19 +518,19 @@ RT = 0.07 + 0.03 = 0.10,\qquad \text{slack}_{hold} = 0.08 - 0.10 = -0.02\ \text{
   \draw[red!70!black,very thick] (0.6,3.8) -- (0.6,-4.6);
   \node[red!70!black,anchor=west] at (0.7,3.5) {hold：发射、捕获都是这同一个沿};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{keypoint}
-setup 检查的是“\textbf{相邻两个沿}之间的赛跑”，周期越长越宽松；hold 检查的是“\textbf{同一个沿}上新旧数据的交接”，和周期无关。
+setup 检查相邻两个时钟沿之间的数据传输延迟上限，周期越长越宽松；hold 检查同一时钟沿上的新旧数据竞争，约束条件与时钟周期 $T$ 无关。
 \end{keypoint}
 
-\section{setup 违例和 hold 违例的后果不一样}
+\section{Setup 违例与 Hold 违例的工程后果对比}
 
 \subsection{setup 违例：芯片跑不到目标频率，但能降频用}
 
-setup 违例意味着“这条路在这个频率下来不及”。芯片造出来以后，只要把时钟调慢（比如从 800\,MHz 降到 741\,MHz），setup 就满足了，芯片\textbf{功能正常，只是慢一点}。
+setup 违例表明路径延迟超出了当前时钟周期上限。流片回片后，只要降低工作时钟频率（如从 800\,MHz 降至 741\,MHz），setup 约束即可重新满足，芯片\textbf{逻辑功能完全正常，仅吞吐速率降低}。
 
-商用处理器常见的“\textbf{分档}”（speed binning）就基于这个道理：同一批芯片因为制造偏差有快有慢，测试后按能稳定跑的最高频率分档出售。
+商用处理器的\textbf{速度分档}（speed binning）即基于此原理：同一批晶圆因制造工艺偏差导致芯片最高频率存在离散分布，测试后按各颗芯片能稳定通过 setup 的最高频率分级出售。
 
 \subsection{hold 违例：芯片在任何频率下都可能出错}
 
@@ -513,21 +553,19 @@ hold 违例和周期无关，降频救不了。芯片造出来后，除非能改
 \end{center}
 
 \begin{pitfall}
-“hold 违例很小，几个 ps，不要紧吧？”——要紧。setup 差几个 ps，芯片顶多跑慢几个 MHz；hold 差几个 ps，芯片在某些片子、某些温度下就会\textbf{随机出错}，而且怎么调频率都没用。所以签核时 hold 一个都不能留。
+极小幅度的 hold 违例（如数皮秒）同样具有致命风险。setup 裕量不足仅降低最高工作频率；而数皮秒的 hold 违例会导致芯片在特定工艺角或温度条件下发生\textbf{随机功能失效}，且无法通过降频消除，因此签核阶段 hold 违例必须彻底清零。
 \end{pitfall}
 
 \begin{casestudy}[：Caravel 开放流片里的 hold 违例]
-Efabless 和 Google 合作的 sky130 开放流片（Open MPW）用一个叫 \textbf{Caravel} 的“底座”芯片：管理核、IO、配置逻辑都是现成的，用户只设计中间的用户区。Caravel 的 GPIO 配置是用一条\textbf{串行移位寄存器链}实现的：上电后把每个 IO 的配置位一位一位移进去。
+Efabless 和 Google 合作的 sky130 开放流片（Open MPW）采用 \textbf{Caravel} 作为 SoC 载体，其 GPIO 配置通过一条\textbf{串行移位寄存器链}实现：上电后逐位移入各 IO 的配置位。
 
-早期的 MPW-1/MPW-2 芯片回片后发现，这条移位链上存在 \textbf{hold 违例}。社区给出的处理方式非常有代表性：
+早期 MPW-1/MPW-2 流片回片测试发现，该移位链存在 \textbf{hold 违例}。由于降频无法消除 hold 违例，社区采取了芯片级补偿措施：
 \begin{itemize}
-  \item Efabless 的 \code{caravel\_board} 仓库为 MPW-2 提供了 \code{gpio\_config\_builder.py} 和 \code{gpio\_config\_checker.py}：先在测试板上对\textbf{每一颗}芯片做 GPIO 特性测试，得到这颗片子的“时序违例图谱”（\code{gpio\_config\_def.py}），再据此生成一串特制的配置码流，让违例吃掉的位刚好被补回来；
-  \item 有些 IO 在某些片子上被标记为 \code{H\_UNKNOWN}，意思是这颗片子上这个 IO 无法可靠配置，只能放弃；
-  \item 使用 MPW-2 芯片的 FABulous FPGA 项目在其 bring-up 文档里写明：上传比特流前，\textbf{必须}先检查芯片是否存在 GPIO 配置模块 hold 违例造成的失效图样，并按芯片挑选可用的样片。
+  \item Efabless 在 \code{caravel\_board} 仓库中为 MPW-2 提供了 \code{gpio\_config\_builder.py} 与 \code{gpio\_config\_checker.py}：在测试板上对每颗芯片实测失效图样（\code{gpio\_config\_def.py}），再反向生成补偿位流以抵消移位错位；
+  \item 部分芯片上的部分 IO 因不可靠被标记为 \code{H\_UNKNOWN} 而禁用；
+  \item 基于 MPW-2 的 FABulous FPGA 项目在 bring-up 文档中规定：加载比特流前必须先筛查 GPIO 配置链的 hold 失效图样并挑选可用样片。
 \end{itemize}
-注意整个过程里\textbf{没有人去降低时钟频率}——因为没用。只能靠“逐片测试 + 软件绕过 + 挑片”来勉强使用，后续版本的 Caravel 则修改了设计。
-
-这个案例说明了本章最重要的结论之一：hold 违例一旦流片，就是\textbf{功能问题}，代价是良率和可用性。
+后续版本的 Caravel 在硬件设计中修复了该链路。该案例直接说明 hold 违例属于破坏功能与良率的致命缺陷。
 
 {\raggedright\textit{来源}：GitHub 上 \code{efabless/caravel\_board} 仓库的 \code{firmware/mpw2-5/gpio\_config/README.md}；GitHub 上 \code{IAmMarcelJung/fabulous-mpw-bringup} 仓库的 README。\par}
 \end{casestudy}
@@ -535,16 +573,16 @@ Efabless 和 Google 合作的 sky130 开放流片（Open MPW）用一个叫 \tex
 \begin{casestudy}[：香山处理器的频率从哪来]
 中科院计算所等单位开发的开源高性能 RISC-V 处理器\textbf{香山}（XiangShan）公开了它的流片情况：
 \begin{itemize}
-  \item 第一代“雁栖湖”架构，2021 年 7 月流片，\textbf{28\,nm 工艺，1.3\,GHz}；
-  \item 第二代“南湖”架构，\textbf{14\,nm 工艺，目标频率 2\,GHz}，2023 年完成 RTL 冻结和 GDSII 冻结。
+  \item 第一代雁栖湖架构，2021 年 7 月流片，\textbf{28\,nm 工艺，1.3\,GHz}；
+  \item 第二代南湖架构，\textbf{14\,nm 工艺，目标频率 2\,GHz}，2023 年完成 RTL 冻结和 GDSII 冻结。
 \end{itemize}
 1.3\,GHz 对应的时钟周期是 $1/1.3\,\text{GHz}\approx 0.77$\,ns，2\,GHz 是 0.5\,ns。这就意味着：芯片里\textbf{每一条} reg2reg 路径都要满足
 \[
 T_{cq} + T_{comb,max} + T_{su} + (\text{时钟偏差、抖动等余量}) \le 0.5\ \text{ns}
 \]
-扣掉触发器自身的开销，留给组合逻辑的时间只剩几百皮秒。处理器设计者为此要把流水线切得足够细，让每一级的逻辑都足够短——这就是“频率由 setup 决定”在真实芯片上的样子。
+扣掉触发器自身的开销，留给组合逻辑的时间只剩几百皮秒。处理器设计者为此要把流水线切得足够细，让每一级的逻辑都足够短——这正是处理器最高工作频率由 setup 约束决定的直接体现。
 
-而这类芯片标的“频率”永远是 setup 的结果，从来没有“hold 决定的频率”这种说法——hold 必须在所有频率下都满足。
+芯片标称的工作频率完全由 setup 关键路径决定，不存在由 hold 决定的最高频率——hold 必须在所有工作频率下均保持满足。
 
 \textit{来源}：OpenXiangShan/XiangShan 仓库 README；MICRO 2022 论文 \textit{Towards Developing High Performance RISC-V Processors Using Agile Methodology}。
 \end{casestudy}
@@ -555,7 +593,7 @@ T_{cq} + T_{comb,max} + T_{su} + (\text{时钟偏差、抖动等余量}) \le 0.5
 
 \begin{itemize}
   \item \textbf{WNS}（Worst Negative Slack，最差负余量）：所有路径中最差的那个 slack。它决定了芯片能跑的最高频率（对 setup 而言）。
-  \item \textbf{TNS}（Total Negative Slack，总负余量）：所有\textbf{违例终点}的负 slack 加起来。它反映“问题有多普遍”。
+  \item \textbf{TNS}（Total Negative Slack，总负余量）：所有\textbf{违例终点}的负 slack 之和，用于度量违例路径的整体分布规模。
   \item \textbf{违例终点数}（number of violating endpoints）：有多少个终点是负的。
 \end{itemize}
 
@@ -571,7 +609,8 @@ T_{cq} + T_{comb,max} + T_{su} + (\text{时钟偏差、抖动等余量}) \le 0.5
 \]
 正的 slack 不参与 TNS。如果所有 slack 都是正的，工具通常把 WNS、TNS 报成 0。例如 OpenSTA 的 \code{report\_wns} 在没有违例时输出 0，而 \code{report\_worst\_slack} 会给出真实的最差 slack（可能是正数）——两个命令要区分开。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
   \begin{axis}[ybar, width=0.8\textwidth, height=5.2cm, bar width=9pt,
     xlabel={setup slack (ns)}, ylabel={终点个数},
@@ -588,9 +627,9 @@ T_{cq} + T_{comb,max} + T_{su} + (\text{时钟偏差、抖动等余量}) \le 0.5
     \node[red!70!black,font=\small,anchor=south] at (axis cs:-0.3,110) {WNS};
   \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-上面是一个典型的 slack 分布（示意数据）：大部分终点在正的一侧，左边拖着一条违例的“尾巴”。WNS 是尾巴最左端那一点，TNS 是整条尾巴的“总面积”。
+上述直方图给出了典型的端点 slack 分布：多数端点位于正余量区，左侧负值区即为违例端点。WNS 对应分布最左端的极值，TNS 等于所有负值柱状区域的加权和。
 
 \subsection{WNS 和 TNS 一起看}
 
@@ -617,9 +656,9 @@ report_worst_slack -min    ;# hold 方向真实的最差 slack
 \end{lstlisting}
 \end{tryit}
 
-\section{把公式汇总一下}
+\section{理想时钟下的 STA 公式汇总}
 
-本章用的都是理想时钟。下一章会把时钟延迟、偏差、不确定性加进来，公式会多几项，但骨架不变：
+本节汇总理想时钟假设下的核心公式；后续章节引入时钟延迟、偏斜与片上偏差时，将在保持相同框架的基础上增加相应修正项：
 
 \begin{center}
 \begin{tabular}{lll}
@@ -637,22 +676,20 @@ slack & RT $-$ AT & AT $-$ RT \\
 
 \begin{pitfall}
 \begin{enumerate}
-  \item \textbf{“slack 为负才看，正的不用管”}：正但很小的 slack（比如 +5\,ps）在后面布线、串扰、工艺偏差加进来后很可能翻成负的。早期阶段要留余量。
-  \item \textbf{“hold 时间是负数，是不是库写错了？”}：不是。有些触发器内部结构使得数据在时钟沿之前就可以变化，库里的 hold 时间可以是负值（setup 时间也可以是负的）。公式照用，负号带进去就行。
-  \item \textbf{“把周期调大，所有违例都会消失”}：只有 setup 违例会。hold 违例要单独修。
-  \item \textbf{“修 hold 就是到处插 buffer”}：插 buffer 会让这条路径变慢，如果这条路径同时也是某条 setup 路径的一部分，可能把 setup 修坏。工具修 hold 时会检查 setup 余量。
+  \item \textbf{忽略微小正 slack}：正值但裕量极小的 slack（如 +5\,ps）在后续布线、串扰与片上偏差计入后极易转为负值，早期阶段需保留充足裕量。
+  \item \textbf{负值 hold 时间属于正常单元库特性}：并非库文件错误。当触发器内部数据引脚到采样锁存节点之间的固有延迟明显大于时钟引脚到采样节点的延迟时，外部引脚表现出的 $T_h$（甚至 $T_{su}$）即可为负值，代入公式时保留负号即可。
+  \item \textbf{增大时钟周期无法消除所有违例}：延长周期 $T$ 仅能缓解 setup 违例，hold 违例必须通过调整数据路径延迟或时钟偏斜单独修复。
+  \item \textbf{无约束插入缓冲器修 hold}：在数据路径插入延迟单元或缓冲器会同步增大到达时间；若该段路径同时属于某条长路径的共有段，可能诱发新的 setup 违例，因此修复 hold 时必须联动检查 setup 裕量。
 \end{enumerate}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item 仿真查功能，STA 查时间；STA 不需要激励，穷尽结构上所有路径，但偏悲观。
-  \item 时序路径：起点是触发器时钟端或输入端口，终点是触发器数据端或输出端口；分 in2reg、reg2reg、reg2out、in2out 四类。
-  \item 发射沿让数据出发，捕获沿让数据被收；同一时钟上升沿触发时，setup 是“第 0 沿发、第 1 沿收”。
-  \item slack = 离出问题还剩多少时间：setup 是 RT $-$ AT，hold 是 AT $-$ RT，负数就是违例。
-  \item setup：$T_{cq}+T_{comb,max}+T_{su}\le T$；hold：$T_{cq,min}+T_{comb,min}\ge T_h$。setup 看最长路径，hold 看最短路径。
-  \item hold 检查的是同一个沿，所以和频率无关；setup 违例能靠降频挽救，hold 违例不能，签核时必须清零。
-  \item WNS 是最差的那个 slack，TNS 是所有违例终点 slack 之和，两者结合看问题是集中还是普遍。
+  \item STA 基于网表有向图进行与激励无关的最坏情况遍历，复杂度 $O(|V|+|E|)$，覆盖所有结构路径；伪路径需通过 SDC 例外排除。
+  \item 时序路径在触发器处截断，按起点（CK 或输入端口）和终点（D 或输出端口）分为 in2reg、reg2reg、reg2out、in2out 四类。
+  \item 理想时钟下，setup 检验相邻沿（$T_{cq}+T_{comb,max}+T_{su}\le T$），hold 检验同一沿（$T_{cq,min}+T_{comb,min}\ge T_h$）。
+  \item $\text{slack}_{setup}=\text{RT}-\text{AT}$，$\text{slack}_{hold}=\text{AT}-\text{RT}$，$\text{slack}<0$ 即违例。
+  \item hold 约束不含周期 $T$，降频无法消除；流片前 hold 违例必须清零，而 WNS/TNS 分别刻画极值瓶颈与违例分布规模。
 \end{enumerate}
 \end{summary}
 
@@ -665,7 +702,7 @@ slack & RT $-$ AT & AT $-$ RT \\
   \item 接上题，如果时钟周期改成 0.9\,ns，setup slack 和 hold slack 各是多少？如果改成 2.0\,ns 呢？用这道题说明 hold 和频率的关系。
   \item 7 个终点的 setup slack 是（ns）：$+0.10,\ -0.02,\ -0.20,\ +0.01,\ -0.02,\ +0.40,\ -0.06$。求 WNS、TNS 和违例终点数。如果某次优化后，WNS 变成 $-0.08$，TNS 变成 $-0.40$，这次优化是变好了还是变坏了？
   \item 一颗芯片回片测试，发现 800\,MHz 下某个模块偶尔出错，降到 400\,MHz 依然偶尔出错，把电压调高一点后出错更频繁。你怀疑是 setup 问题还是 hold 问题？说明理由。
-  \item 判断对错并说明：“同一对触发器之间，setup 和 hold 检查的是同一条组合逻辑路径。”
+  \item 判断对错并说明：同一对触发器之间，setup 和 hold 检查的是同一条组合逻辑路径。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -696,7 +733,7 @@ B $\to$ R3.D & 反相器 & 输入$\to$寄存器 \\
 \end{tabular}
 \end{center}
 
-一共 6 条（按“起点-终点对”计，组合逻辑内部的分叉不单独算）。容易漏掉的是 \textbf{R3 $\to$ R1}：R3.Q 不是“出去”，而是绕回来进了 R1 前面的与门，这是一条 reg2reg 路径。还有 \textbf{B $\to$ Y}：B 只经过一个或门就到了输出，不经过任何触发器，是 in2out。
+一共 6 条（按起点-终点对统计，组合逻辑内部的分叉不单独拆分）。容易遗漏的是 \textbf{R3 $\to$ R1}（R3.Q 反馈至 R1 前置与门输入，构成 reg2reg 路径）以及 \textbf{B $\to$ Y}（纯组合穿通路径，属于 in2out）。
 
 \subsection*{第 2 题：算 slack}
 
@@ -718,7 +755,7 @@ T_{min} = 0.12 + 0.88 + 0.06 = 1.06\ \text{ns},\qquad f_{max} = 1/1.06\ \text{ns
 \]
 目标 1\,GHz 达不到，差 6\%。
 
-很多同学会在 (b) 里也用 0.88，这是错的：hold 怕的是“太快”，必须取最短的路径。
+很多初学者会在 (b) 里也使用 0.88\,ns，这是错误的：hold 检查关注最快传输情况，必须取最短组合路径。
 
 \subsection*{第 3 题：周期变化}
 
@@ -746,15 +783,15 @@ setup slack 和周期是一一对应地增减：周期每加 0.1\,ns，setup sla
 
 优化后 WNS 从 $-0.20$ 变成 $-0.08$，最差的那条好了很多；但 TNS 从 $-0.30$ 变成 $-0.40$，总量反而变差了。这说明优化把最差的路径救回来，代价是让更多路径变成了轻微违例（比如修关键路径时把某个公共单元换大，拖慢了别的路径）。
 
-能不能说“变好了”要看阶段：如果目标是确定最高频率，WNS 更重要；如果离收敛还远，TNS 大说明后续工作量大。实际工作中两个都要看，还要看违例终点数是否增加。不存在一个永远成立的结论，这正是需要判断的地方。
+能否判定优化变好需结合设计阶段：若目标为评估最高频率上限，WNS 更为关键；若距离收敛尚远，TNS 恶化意味着后续修复工作量增大。工程实践中需同时监控 WNS、TNS 与违例终点数。
 
 \subsection*{第 5 题：setup 还是 hold}
 
 \textbf{更像 hold 问题}。理由有三：
 \begin{enumerate}
   \item 降频到一半，出错依旧。setup 问题在降频后应该消失，hold 和频率无关，降频没用。
-  \item 提高电压后出错更频繁。电压升高，所有门都变快（见《延迟从哪来，时序违例怎么修》一章），setup 变宽松，hold 反而更紧——数据跑得更快、更容易“来得太早”。这和 hold 问题吻合。
-  \item “偶尔出错”说明违例幅度很小，处在临界附近，片子与片子、温度与温度之间的差异决定了出不出错，这正是 Caravel 案例里看到的现象。
+  \item 提高电压后出错更频繁。电压升高会加速标准单元开关延迟（见《延迟从哪来，时序违例怎么修》一章），使 setup 裕量增大、hold 裕量收紧——数据到达更早，与 hold 违例特征吻合。
+  \item 偶发性出错表明违例幅度极小且处于临界区，芯片间工艺偏差与工作温度起伏决定了失效是否发生，与 Caravel 案例的现象一致。
 \end{enumerate}
 当然，真实调试中还要排除跨时钟域没同步好、电源噪声等原因（下一章和第八部分会讲），不能只凭一个现象下定论。
 

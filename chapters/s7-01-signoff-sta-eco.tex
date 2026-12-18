@@ -2,30 +2,66 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 说清楚“签核 STA”和实现阶段的 STA 差在哪里：寄生参数、模式、角、SI
-  \item 会数多模式多角（MCMM）的场景，知道一份签核标准清单里有哪些项目
-  \item 理解 ECO 是什么，分清时序 ECO、功能 ECO、只改金属层的 ECO
-  \item 知道备用单元（spare cell）为什么要提前撒在芯片上
-  \item 了解 ECO 的流程，以及为什么它要一轮轮迭代直到收敛
+  \item 掌握签核 STA 与实现阶段 STA 在寄生提取、MCMM 场景、SI 串扰及 AOCV/POCV 上的建模差异与相关性收敛方法；
+  \item 掌握多模式多角（MCMM）场景裁剪原则及流片放行签核标准清单（WNS/TNS、DRV、未约束路径、约束完备性）；
+  \item 区分时序 ECO、功能 ECO 与仅改金属层 ECO 的物理实现边界、掩模层级影响及迭代收敛判据。
 \end{itemize}
 \end{goal}
 
-前面几章，布局、时钟树、布线的每一步，工具都在“边做边看时序”。可是这些时序都是工具自己内部估算的，为了跑得快做了不少简化。到了流片之前，必须有一次\textbf{最严格、最完整、大家都认可}的时序检查，结果过了才能交给工厂。这次检查叫\textbf{签核}（sign-off）。签核时发现的问题，不能再从头跑一遍流程来修，而要用“打补丁”的方式小范围修改，这就是 \textbf{ECO}（engineering change order，工程变更）。
+布局、时钟树与布线阶段嵌入的时序引擎为保证优化吞吐率，通常采用估算或简化寄生模型、有限工艺角与简化的串扰/偏差模型。流片前必须采用独立且经晶圆厂认证的签核（sign-off）STA 工具执行全场景验证。对于签核暴露的局部违例，设计进入冻结（freeze）阶段后不再全流程重跑，而通过工程变更（ECO，engineering change order）实施局部增量修复。
 
-\section{打个比方：装修验收和返工}
+\section{签核收敛闭环与 ECO 掩模层级影响}
 
-想象你在装修房子。
+根据违例性质与设计冻结阶段的不同，ECO 分为三类：仅修改单元尺寸/阈值或插入缓冲器的\textbf{时序 ECO}、修改门级逻辑的\textbf{功能 ECO}，以及保持底层晶体管不变、仅重制高层金属与通孔掩模的\textbf{金属层 ECO}。图~\ref{s7-01:fig-eco-masks} 对比了全层 ECO 与仅改金属层备用单元 ECO 在制造掩模层级与签核闭环上的差异。
 
-\begin{itemize}
-  \item 施工过程中，工人自己拿卷尺量一量、拿水平仪比一比，觉得差不多就继续干。这是\textbf{实现阶段的检查}：快，但是粗。
-  \item 完工后，监理带着全套仪器来验收：每面墙都量、每个插座都测、冬天和夏天的情况都要考虑。这是\textbf{签核}：慢，但是全，而且以它为准。
-  \item 验收时发现一个插座位置不对。你不会把房子拆了重盖，而是\textbf{只改这一处}，改完再请监理复查。这就是 \textbf{ECO}。
-  \item 如果墙已经刷好了漆，改插座就只能“走明线”或者利用预先埋好的备用线管。这就像\textbf{只改金属层的 ECO} 和\textbf{备用单元}。
-\end{itemize}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  hdr/.style={draw,rounded corners=2pt,fill=blue!10,font=\small\bfseries,minimum height=0.8cm,align=center},
+  row/.style={draw,rounded corners=2pt,fill=gray!8,font=\footnotesize\bfseries,minimum width=2.7cm,minimum height=0.95cm,align=center,text width=2.6cm},
+  chg/.style={draw,rounded corners=2pt,fill=red!12,font=\footnotesize,minimum width=4.8cm,minimum height=0.95cm,align=center,text width=4.6cm},
+  frz/.style={draw,rounded corners=2pt,fill=green!10,font=\footnotesize,minimum width=4.8cm,minimum height=0.95cm,align=center,text width=4.6cm},
+  mchg/.style={draw,rounded corners=2pt,fill=orange!14,font=\footnotesize,minimum width=4.8cm,minimum height=0.95cm,align=center,text width=4.6cm},
+  gate/.style={draw,rounded corners=2pt,fill=blue!6,font=\footnotesize,minimum height=0.75cm,align=center},
+  >=Stealth]
+  % Headers
+  \node[row,fill=gray!15,minimum height=0.8cm] (h0) at (0,3.95) {物理层级 / 指标};
+  \node[hdr,minimum width=4.8cm] (h1) at (4.1,3.95) {全层功能 / 时序 ECO};
+  \node[hdr,minimum width=4.8cm] (h2) at (9.4,3.95) {仅改金属层 ECO（Spare Cell）};
 
-\section{签核 STA 和实现阶段 STA 有什么不同}
+  % Row 1: FEOL
+  \node[row,minimum height=1.25cm] (r1) at (0,2.75) {FEOL 器件层\\(阱 / 有源 / 栅)};
+  \node[chg,minimum height=1.25cm] (a1) at (4.1,2.75) {掩模变更：新增门、替换尺寸或\\ $V_{th}$ 单元（改变晶体管图形）};
+  \node[frz,minimum height=1.25cm] (b1) at (9.4,2.75) {掩模冻结：复用预置备用单元或\\ gate-array 单元底层晶体管};
 
-\subsection{同样是 STA，为什么要做两遍}
+  % Row 2: MEOL / M1
+  \node[row,minimum height=1.2cm] (r2) at (0,1.4) {MEOL 与低层金属\\(Contact / M1)};
+  \node[chg,minimum height=1.2cm] (a2) at (4.1,1.4) {掩模变更：重新生成局部单元\\引脚连接与接触孔图形};
+  \node[frz,minimum height=1.2cm] (b2) at (9.4,1.4) {通常冻结：支持晶圆暂停\\（wafer hold）于指定金属层前};
+
+  % Row 3: Upper BEOL
+  \node[row] (r3) at (0,0.05) {高层 BEOL\\(Via$k$ / M$k+$)};
+  \node[mchg] (a3) at (4.1,0.05) {掩模变更：对受影响线网执行\\增量 ECO 布线};
+  \node[mchg] (b3) at (9.4,0.05) {掩模变更：仅重制高层金属/通孔\\掩模，将备用单元接入电路};
+
+  % Row 4: Cost & Stage
+  \node[row] (r4) at (0,-1.1) {NRE 代价与\\适用阶段};
+  \node[draw,rounded corners=2pt,fill=gray!4,font=\footnotesize,minimum width=4.8cm,minimum height=0.95cm,align=center,text width=4.6cm] (a4) at (4.1,-1.1) {掩模成本高、周期长；\\适用于流片前早期逻辑/时序收敛};
+  \node[draw,rounded corners=2pt,fill=gray!4,font=\footnotesize,minimum width=4.8cm,minimum height=0.95cm,align=center,text width=4.6cm] (b4) at (9.4,-1.1) {仅少量 BEOL 掩模费用，交付快；\\适用于流片后修片（stepping）};
+
+  % Closure loop bar
+  \node[gate,text width=11.9cm,fill=yellow!12] (loop) at (4.7,-2.35)
+    {\textbf{统一签核闭环}：ECO 增量布局布线 $\to$ 签核 SPEF 提取 $\to$ MCMM+SI STA $\to$ LEC（功能变更） $\to$ DRC / LVS / GDS XOR};
+  \draw[->] (a4.south) -- (a4.south |- loop.north);
+  \draw[->] (b4.south) -- (b4.south |- loop.north);
+\end{tikzpicture}
+\caption{全层 ECO 与仅改金属层 ECO 的掩模层级影响及统一签核闭环}
+\label{s7-01:fig-eco-masks}
+\end{figure}
+
+\section{签核 STA 与实现阶段 STA 的差异}
+
+\subsection{实现阶段 STA 与签核 STA 的建模差异}
 
 布局布线工具（Innovus、ICC2、OpenROAD）内部都带一个时序引擎，在优化的每一步都要调用成千上万次。为了速度，它会做简化：用估算的线长代替真实布线、只看少数几个角、不算或简化算串扰。
 
@@ -57,30 +93,30 @@
 \label{s7-01:fig-compare}
 \end{figure}
 
-逐条说明：
+各关键差异项如下：
 
 \begin{enumerate}
-  \item \textbf{寄生参数}：签核必须读入由签核级提取工具（StarRC、Quantus 等）从最终版图提取的 SPEF，见上一章《寄生参数与信号完整性》。布局布线工具内部的 RC 估算和它会有差别。
-  \item \textbf{全部的角}：《工艺角、片上偏差与时序修复》一章讲过 PVT 角。签核时，每个 PVT 角还要和每个 RC 角组合，一个都不能漏。
-  \item \textbf{全部的模式}：芯片不只是“正常工作”一种状态，还有扫描测试、低功耗、不同频率档位等，每种模式的时钟和约束都不一样。
-  \item \textbf{SI 打开}：签核必须做串扰延迟和噪声分析。
-  \item \textbf{更精细的 OCV}：用 AOCV（按路径深度和距离调整降额）或 POCV（参数化的统计偏差）代替一刀切的降额系数，既不漏掉风险，也减少不必要的悲观。
+  \item \textbf{寄生参数}：签核阶段必须读入由签核提取工具（StarRC、Quantus 等）从最终物理版图提取的 SPEF（含高精度耦合电容），而实现工具内部多采用全局布线或查表 RC 估算。
+  \item \textbf{全工艺角覆盖}：除基础 PVT 角外，每个 PVT 角需与 RC 工艺角正交组合，防止最坏互连延迟或最坏时钟偏斜被遗漏。
+  \item \textbf{全工作模式}：除正常功能模式外，必须覆盖扫描移位（scan shift）、扫描捕获（scan capture）、内建自测试（MBIST）、低功耗休眠/多频档位（DVFS）等模式及其独立 SDC 约束。
+  \item \textbf{信号完整性（SI）}：签核必须开启耦合电容串扰分析，计算攻击线翻转导致的增量延迟（delta delay）与毛刺噪声（glitch noise）。
+  \item \textbf{高阶片上偏差（AOCV / POCV）}：采用基于路径深度与物理距离的 AOCV，或基于统计分布（单元延迟高斯分布 $\mu, \sigma$ 按方和根累加）的 POCV，替代实现阶段的统一全局降额系数，在保障收敛安全的同时消除过度悲观。
 \end{enumerate}
 
 \subsection{相关性（correlation）}
 
-一个很实际的问题：布局布线工具说时序过了，签核工具却说没过。两者的差别叫\textbf{相关性}偏差（miscorrelation）。差别太大，优化就是“对着错误的靶子打枪”。所以后端团队通常会让两个工具尽量用相同的设置，并在实现阶段给时序留一点余量（比如要求实现阶段 slack 至少 $+10$ps），来吸收这部分差别。
+实现阶段 STA 报告时序通过而签核 STA 报违例，两者的偏差称为\textbf{相关性偏差}（miscorrelation）。偏差主要源于四方面：内部 RC 估算与签核 SPEF 提取精度差异、延迟计算器对有效电容与波形的处理差异、SI 串扰建模差异以及 OCV 降额模型差异。若相关性偏差过大，实现引擎将基于失真目标优化。工程上通常通过以下手段控制偏差：用签核 SPEF 校准实现工具的寄生缩放系数（RC scaling factors）、对齐两边库的降额与 slew 门限设置，并在实现阶段预留正的时序裕量（如要求实现阶段 WNS $\ge +10\text{--}20\,\text{ps}$）。
 
 \section{多模式多角（MCMM）}
 
 \subsection{场景的组合}
 
-把“模式”和“角”组合起来，每一种组合叫一个\textbf{场景}（scenario）。同时分析多个模式、多个角，叫 \textbf{MCMM}（multi-mode multi-corner）。
+将工作模式与工艺角正交组合，每一种组合称为一个\textbf{场景}（scenario）；同时针对多模式与多工艺角执行静态时序分析称为 \textbf{MCMM}（multi-mode multi-corner）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[x=1.25cm,y=0.75cm]
-  \foreach \c [count=\i] in {SS/0.81V/125°C, SS/0.81V/$-40$°C, TT/0.9V/25°C, FF/0.99V/$-40$°C, FF/0.99V/125°C}
+  \foreach \c [count=\i] in {SS/0.81V/125$^\circ$C, SS/0.81V/$-40^\circ$C, TT/0.9V/25$^\circ$C, FF/0.99V/$-40^\circ$C, FF/0.99V/125$^\circ$C}
     \node[font=\scriptsize,rotate=35,anchor=south west] at (\i+0.15,4.05) {\c};
   \foreach \m [count=\j] in {功能模式,扫描移位,扫描捕获,低功耗}
     \node[font=\small,anchor=east] at (0.9,4.5-\j) {\m};
@@ -113,17 +149,17 @@
   \item 5 个 RC 角：Cmax、Cmin、RCmax、RCmin、Typical。
 \end{itemize}
 
-全部组合：$4 \times 5 \times 5 = 100$ 个场景。每个场景跑一次签核 STA，大设计一次可能要几个小时、上百 GB 内存。所以实际会\textbf{挑选}：比如 setup 主要看慢角配 Cmax/RCmax，hold 主要看快角配 Cmin/RCmin，扫描移位频率低只查 hold，等等。挑剩下的可能只有二三十个，但这需要经验和对工艺的理解，不能随便删。
+全部组合共有 $4 \times 5 \times 5 = 100$ 个场景。每个场景在大规模设计上均需数小时计算与百 GB 级内存，因此工程中依据物理极值特征进行场景裁剪（pruning）：setup 检查主要选取慢工艺角配合 Cmax/RCmax；在低电压先进工艺中由于存在\textbf{温度反转效应}（temperature inversion，低温下阈值电压 $V_{th}$ 升高反而使晶体管变慢），因此慢角需同时覆盖高温（$125^\circ\mathrm{C}$）与低温（$-40^\circ\mathrm{C}$）。hold 检查主要选取快工艺角配合 Cmin/RCmin（最小数据延迟）及 RCmax（评估最大时钟偏斜）；扫描移位模式频率较低，通常仅检查 hold。经裁剪后保留 20--30 个主导场景。
 
 \begin{keypoint}
-签核的原则：\textbf{每一个可能出现的工作状态，都必须有至少一个场景覆盖它的最坏情况}。删减场景可以，但要能说清楚“被删的场景为什么不可能比留下的更坏”。
+签核的原则：\textbf{每一个可能出现的工作状态，都必须有至少一个场景覆盖它的最坏情况}。删减场景可以，但必须能够从物理极值角度论证被删减的场景不可能比保留场景更差。
 \end{keypoint}
 
 PrimeTime 支持把多个场景分发到多台机器上同时分析，再汇总结果，这叫 DMSA（distributed multi-scenario analysis）。
 
 \section{签核标准清单}
 
-“时序过了”到底是什么意思？每个项目会有一份书面的签核标准（sign-off criteria）。下面是一个典型清单（具体数字由项目定）：
+签核放行必须满足书面定义的量化\textbf{签核标准}（sign-off criteria）。典型检查清单如下（具体门限由项目定义）：
 
 \begin{center}
 \small
@@ -148,43 +184,44 @@ hold & 全部场景 WNS $\ge 0$ & \code{report\_timing -delay\_type min} \\
 
 几点说明：
 \begin{itemize}
-  \item \textbf{WNS 和 TNS}：WNS（worst negative slack）是最差的那条路径的 slack；TNS（total negative slack）是所有违例路径的 slack 之和。签核时看 WNS 是否 $\ge 0$，TNS 用来判断“问题有多大面积”。
-  \item \textbf{没约束的路径最危险}。一条路径没被约束，STA 根本不查它，报告里也看不到它违例。所以 \code{check\_timing} 报出的“unconstrained endpoints”必须清零或逐条解释。
-  \item \textbf{约束错了，结果就是错的}。比如有人为了让报告好看，随手加了一条 \code{set\_false\_path}，把一条真正的路径排除掉了。签核时必须审查约束。
+  \item \textbf{WNS 和 TNS}：WNS（worst negative slack）是最差路径的 slack；TNS（total negative slack）是所有违例路径 slack 之和。签核放行看 WNS 是否 $\ge 0$，TNS 用于评估违例路径的整体规模。
+  \item \textbf{未约束路径的风险}：未施加时钟或端口延迟约束的路径不参与 STA 检查，报告中亦不会显示违例。因此 \code{check\_timing} 报告中的 \code{unconstrained endpoints} 必须清零或逐条给出书面豁免说明。
+  \item \textbf{约束错误导致假性收敛}：若误加 \code{set\_false\_path} 排除真实关键路径，STA 报告将掩盖实际违例，因此签核前必须审计 SDC 约束完备性与合理性。
 \end{itemize}
 
 \begin{casestudy}[：项目 tensor\_slice 离签核还有多远]
 读 \code{.eda\_staging/tensor\_slice/eda.toml}，目标是 \code{clk\_i} 周期 1.25ns（800MHz），角只有一个 \code{tt\_v0p9\_25c}。\code{.eda\_staging/tensor\_slice\_out/summary.json} 记录 DC 综合跑了 17400.9 秒后超时，没有面积和时序结果。项目自己的 \code{rtl/impl/asic/} 下有用 OpenSTA 做逐端点分析的脚本（\code{sta\_endpoints.tcl}、\code{sta\_modules.py}），我们读到的这些脚本里没有读入 SPEF 的步骤，分析对象是综合后的网表。
 
-对照本章：这些都属于\textbf{综合阶段的时序估计}，离签核还差：布局布线后的 SPEF、全部 PVT 和 RC 角（目前只有一个 TT 角）、SI 分析、hold 检查（在快角下才有意义）、多种模式。这不是批评，项目本来就处在前期；这个对照只是帮你建立“签核到底要多全”的直觉。
+对照本章签核要求：该项目当前流程仅处于\textbf{综合阶段的静态时序估算}，尚缺少布线后 SPEF 寄生参数、多 PVT/RC 工艺角（当前仅含单一 TT 角）、SI 串扰延迟、快角 hold 检查及多模式（扫描/低功耗）约束。
 \end{casestudy}
 
-\section{ECO：流片前的“打补丁”}
+\section{ECO 的工程意义与分类}
 
-\subsection{为什么不重新跑一遍流程}
+\subsection{设计冻结后为何采用增量 ECO}
 
-签核时发现 50 条路径 hold 违例。最直接的想法：回到综合，改约束，重跑布局布线。可是：
+若在签核阶段发现少量（如 50 条）hold 违例而退回综合重跑全流程，将面临三方面工程风险：
 
 \begin{itemize}
-  \item 一个大设计从综合跑到布线完成，可能要几天甚至一两周；
-  \item 重跑的结果会\textbf{整体变化}：今天修好的 50 条路径过了，可能又冒出 80 条新的违例，永远收敛不了；
-  \item 前面已经验证过的大量结果（DRC、LVS、IR 分析）全部作废。
+  \item \textbf{迭代周期不可控}：大规模设计从综合到布线完成需数天至数周，无法满足流片时间窗口；
+  \item \textbf{扰动发散（非单调收敛）}：全局重跑会改变全部单元布局与布线拓扑，修复原 50 条违例的同时可能在其他区域引入新的违例，导致收敛振荡；
+  \item \textbf{既有签核作废}：全盘重构会使此前完成的 DRC、LVS、IR drop 与 EM 签核结果全部失效。
 \end{itemize}
 
-所以到了后期，团队会\textbf{冻结}设计，之后所有修改都用 ECO 的方式：\textbf{只改需要改的那一小块，其余一律不动}。
+因此后端到达签核前阶段必须实行\textbf{设计冻结}，后续修正严格限制为局部、增量的 ECO 修改，保持未受影响区域版图与绕线拓扑不变。
 
 \subsection{ECO 的三种类型}
 
 \begin{center}
-\begin{tabular}{llll}
+\small
+\begin{tabularx}{\textwidth}{lXXXX}
 \toprule
-类型 & 为了什么 & 改什么 & 典型手段 \\
+类型 & 目标 & 修改对象 & 影响掩模层 & 必做关联检查 \\
 \midrule
-时序 ECO & 修 setup/hold/DRV & 单元大小、缓冲器 & 换单元、插缓冲、换阈值 \\
-功能 ECO & 修逻辑 bug & 逻辑本身 & 加门、改连线 \\
-金属层 ECO & 流片后/晶圆已开工 & 只改金属层 & 用备用单元重新连线 \\
+时序 ECO & 修 setup/hold/DRV & 单元尺寸、阈值、缓冲器 & FEOL+BEOL（或仅换 $V_{th}$/插缓冲） & 寄生提取、签核 STA、DRC/LVS \\
+功能 ECO & 修逻辑功能缺陷 & 组合/时序门与连线拓扑 & FEOL + BEOL 全层 & \textbf{LEC}、时序 ECO、全部物理签核 \\
+金属层 ECO & 流片后/晶圆暂停后修补 & 高层金属与通孔连接 & 仅指定层及以上 BEOL & \textbf{LEC}、STA、BEOL DRC/LVS、\textbf{XOR} \\
 \bottomrule
-\end{tabular}
+\end{tabularx}
 \end{center}
 
 \section{时序 ECO}
@@ -222,9 +259,9 @@ hold 违例是数据到得\textbf{太早}。修法是在路径上\textbf{加延�
 \label{s7-01:fig-hold-eco}
 \end{figure}
 
-\subsection{最难的情况：setup 和 hold 打架}
+\subsection{Setup 与 Hold 冲突时的路径解耦}
 
-插延迟单元修 hold，可能让同一段逻辑上\textbf{另一条}经过这里的路径 setup 变差。所以时序 ECO 工具在修 hold 时，必须同时看所有场景的 setup，挑一个“修 hold 又不伤 setup”的位置插。这就是为什么 ECO 要在 MCMM 下一起做。
+插延迟单元修 hold，可能使同一条公共路径上的\textbf{另一条}路径 setup 恶化。因此时序 ECO 工具在修复 hold 时必须基于全量 MCMM 场景协同分析，将延迟单元插入修复 hold 且不破坏相邻路径 setup 裕量的位置。
 
 \textbf{算例}：一个公共节点 N，经过它的路径 A 的 hold slack 是 $-12$ps，路径 B 的 setup slack 是 $+8$ps。如果在 N 后面插一个 15ps 的延迟单元：A 的 hold slack 变成 $+3$ps，但 B 的 setup slack 变成 $8-15=-7$ps，新的违例。正确做法是把延迟插在\textbf{只属于 A}、不属于 B 的那一段上，比如 A 的终点触发器 D 端前面。
 
@@ -253,7 +290,7 @@ hold 违例是数据到得\textbf{太早}。修法是在路径上\textbf{加延�
 \label{s7-01:fig-hold-place}
 \end{figure}
 
-\subsection{工具怎么做}
+\subsection{时序 ECO 命令与增量实现}
 
 PrimeTime 提供 ECO 命令：\code{fix\_eco\_timing}（按 \code{-type setup} 或 \code{-type hold} 修时序，手段包括换单元、插缓冲器）和 \code{fix\_eco\_drc}（修最大转换时间、最大电容、噪声等违例）。修完用 \code{write\_changes} 把改动写成一个脚本，交给布局布线工具执行：
 
@@ -274,14 +311,14 @@ ECO 脚本里是一条条非常具体的修改，比如：
 
 \section{功能 ECO}
 
-\subsection{为什么会有}
+\subsection{功能 ECO 的原理与等价性验证}
 
-后端都快做完了，验证团队发现了一个逻辑 bug：比如某个状态机在一种罕见情况下少等了一个周期。改 RTL 当然要改，但如果重新综合，整个网表都会变，后端前功尽弃。于是：
+后期验证若发现逻辑缺陷（如状态机控制条件遗漏），直接修改 RTL 并重新综合会重构整个网表，导致既有布局布线与物理签核全部作废。工程上采用以下流程：
 
 \begin{enumerate}
-  \item 前端在 RTL 里改 bug（新 RTL）；
-  \item 后端在\textbf{现有网表}上手工或用工具做出等价的最小修改：加几个门、改几根连线；
-  \item 用形式等价性检查（LEC，见《物理验证：DRC、LVS 与形式验证》一章）证明：\textbf{改后的网表和新 RTL 完全等价}。
+  \item 前端在 RTL 中修正缺陷生成参考新 RTL（golden RTL）；
+  \item 后端在\textbf{冻结网表}上人工或借助自动工具施加等价的最小拓扑补丁（增删逻辑门、改接连线）；
+  \item 通过形式等价性检查（LEC，见《物理验证：DRC、LVS 与形式验证》一章）数学证明：\textbf{ECO 修正后网表与新 RTL 在全输入空间功能等价}。
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -315,17 +352,17 @@ ECO 脚本里是一条条非常具体的修改，比如：
 
 商用工具里，Cadence Conformal ECO 和 Synopsys Formality ECO 可以自动比较新旧 RTL 和旧网表，生成最小的网表修改补丁。小的改动也常由工程师手工完成。
 
-\subsection{功能 ECO 的流程}
+\subsection{功能 ECO 后的时序与等价性闭环}
 
-功能 ECO 改了逻辑，必然影响时序。所以功能 ECO 之后要再做一遍时序 ECO：新加的门放到哪、线怎么走、会不会造成新的 setup/hold 违例。
+功能 ECO 改变了逻辑结构与网络负载，必然扰动路径延迟。因此功能 ECO 必须在完成 LEC 验证后重新提取寄生参数并执行一轮时序 ECO，确保新增逻辑门位置合法、布线无 DRC 违例且不引入新的 setup/hold 违例。
 
 \section{只改金属层的 ECO 与备用单元}
 
-\subsection{掩模很贵，底层最贵}
+\subsection{掩模成本结构与晶圆暂停（Wafer Hold）}
 
-芯片制造要用几十张\textbf{掩模}（mask），每层图形一张。先进工艺一整套掩模的费用非常高，而且\textbf{最下面几层}（晶体管、接触孔、最底层金属）最精细，掩模最贵、制造时间也最长。
+集成电路光刻制造通常需要数十张掩模，其中前道工艺（FEOL：阱、有源区、多晶硅/金属栅）与中道/底层金属（MEOL、M1--M2）特征尺寸最小，往往需要极紫外光刻（EUV）或多重曝光（SADP/SAQP），单张掩模的非重复性工程费用（NRE）最高且制造周期最长；而高层厚金属间距宽松，掩模成本低、交期短。
 
-如果修改只涉及\textbf{上面的金属层和通孔}，就只要重做这几张掩模，底下晶体管那些层完全不用动。更妙的是：工厂可以先把晶圆的底层做好，停在某一层金属之前“等着”（这种做法常叫 wafer hold 或 metal hold），改好的金属掩模一到就接着做，节省大量时间。
+若 ECO 仅涉及高层金属与通孔，则底层全部掩模保持不变，仅需重制少量高层掩模。晶圆厂常采用\textbf{晶圆暂停}（wafer hold / metal hold）策略：提前完成底层晶体管与低层金属制造，将晶圆停留在指定金属层之前等待测试验证结果；一旦需要功能/偏置修正，仅需更新高层金属掩模即可继续流片，大幅压缩重流片周期与成本。
 
 \begin{figure}[htbp]
 \centering
@@ -346,11 +383,9 @@ ECO 脚本里是一条条非常具体的修改，比如：
 \label{s7-01:fig-metal-eco}
 \end{figure}
 
-\subsection{问题：不能加新的晶体管}
+\subsection{备用单元（Spare Cell）与可编程填充单元}
 
-只改金属，就意味着\textbf{不能新增任何晶体管}。可是功能 ECO 往往需要加门（图 \ref{s7-01:fig-func-eco} 就加了两个）。门从哪里来？
-
-答案是\textbf{备用单元}（spare cell）：在布局时就有意识地在芯片各处撒一些“暂时用不上”的单元，比如若干 NAND、NOR、反相器、触发器、多路选择器。它们的输入接到固定的电平（通过 tie cell 接 0 或 1），输出悬空，平时什么也不干。等到需要金属层 ECO 时，只改金属连线，把某个备用单元“接进”电路里，就相当于加了一个门。
+仅改金属层的约束意味着\textbf{不能新增、移动或改变任何底层晶体管图形}。为支持逻辑增量修改，布局阶段需在芯片核心区各处均匀预埋\textbf{备用单元}（spare cell），包括与非门（NAND）、或非门（NOR）、反相器（INV）、触发器（DFF）与多路选择器（MUX）等。备用单元输入端通过 tie cell 钳位至固定逻辑电平（0 或 1，防止栅极浮空引发亚阈值直通漏电或天线违例），输出端悬空。执行金属层 ECO 时，仅需通过高层金属与通孔将目标区域附近的备用单元接入信号路径即可实现新逻辑功能。
 
 \begin{figure}[htbp]
 \centering
@@ -379,16 +414,16 @@ ECO 脚本里是一条条非常具体的修改，比如：
   \item \textbf{数量要够但不能太多}：它们占面积、漏电。常见做法是占总单元数的一个小比例，具体由项目经验决定。
 \end{itemize}
 
-还有一种更灵活的做法：用可编程的\textbf{ECO 填充单元}（有时叫 gate-array 风格的 ECO 单元）。它们平时当填充单元用，内部有一组没连好的晶体管，ECO 时只改金属就能“配置”成需要的逻辑门。
+还有一类更灵活的方案是采用可编程\textbf{门阵列风格 ECO 填充单元}（gate-array ECO filler cell）。此类单元日常填充行内空隙，内部包含未布线连接的成对 PMOS/NMOS 晶体管阵列；金属层 ECO 时仅通过修改 M1/M2 及通孔即可将其内部互连配置为所需的任意基础逻辑门或触发器。
 
 \begin{casestudy}[：Intel Cougar Point 芯片组的金属层修复]
 2011 年 1 月，Intel 公布其 6 系列芯片组（代号 Cougar Point，配套 Sandy Bridge 处理器）存在设计问题：芯片组里部分 3Gb/s SATA 端口会随着使用时间逐渐退化，影响性能甚至功能。Intel 暂停出货，并表示这一问题预计使 2011 年第一季度营收减少约 3 亿美元（InfoWorld 报道）。
 
-按 AnandTech 等媒体的分析报道，问题出在 3Gb/s SATA 时钟电路里的一个晶体管，在偏置电压过高的条件下会随时间、温度和电压逐渐劣化。修复后的 B3 步进（stepping）于 2011 年 2 月中旬开始出货。Intel 的产品变更通知里把这次修复描述为一次“小的金属层修改”（minor metal layer change），改善了寿命损耗问题，功能和规格不变。
+按 AnandTech 等媒体的分析报道，问题出在 3Gb/s SATA 时钟电路里的一个晶体管，在偏置电压过高的条件下会随时间、温度和电压逐渐劣化。修复后的 B3 步进（stepping）于 2011 年 2 月中旬开始出货。Intel 在产品变更通知中将该修订描述为一次轻微的金属层修改（minor metal layer change），从而在不改变逻辑功能与规格的前提下消除了寿命退化问题。
 
 和本章的联系：这就是一个典型的\textbf{只改金属层的 ECO}，而且是在产品已经量产、出货之后进行的。底层晶体管一张掩模都没改，只通过改金属连线，让出问题的那个晶体管不再承受导致劣化的电压。新的步进号（B2 $\to$ B3）正是芯片行业标记这类修订的方式。
 
-来源：AnandTech，“The Source of Intel's Cougar Point SATA Bug”，2011；Tom's Hardware，“Intel Shipping Revised Cougar Point Next Week”，2011；InfoWorld，“Intel finds design flaw in Sandy Bridge chipset”，2011。
+来源：AnandTech，\emph{The Source of Intel's Cougar Point SATA Bug}，2011；Tom's Hardware，\emph{Intel Shipping Revised Cougar Point Next Week}，2011；InfoWorld，\emph{Intel finds design flaw in Sandy Bridge chipset}，2011。
 \end{casestudy}
 
 \section{ECO 的流程与迭代}
@@ -448,18 +483,18 @@ ECO 脚本里是一条条非常具体的修改，比如：
 \label{s7-01:fig-converge}
 \end{figure}
 
-如果像红线那样此消彼长、怎么修都修不完，说明问题不是 ECO 能解决的：可能是约束有问题、某些路径逻辑级数本来就太多、或者布局有根本缺陷。这时要果断退回到更早的阶段（改约束、改 RTL 加流水线、重新布局），而不是在 ECO 里死磕。
+若违例数呈现红线所示的振荡态势且无法收敛，说明问题超出局部增量修补的能力边界——可能源于 SDC 约束错误、组合逻辑级数过深或全局布局/时钟树拓扑存在结构性缺陷。此时必须停止 ECO 盲目迭代，回退至约束审查、RTL 流水线切分或全局布局/CTS 阶段重构。
 
 \begin{keypoint}
-ECO 适合“少量、局部”的问题。违例成千上万、分布在全芯片，就不是 ECO 的活。一个常见的经验是：进入签核 ECO 时，违例应该已经很少了。
+ECO 仅适用于数量有限、分布局部的后期违例；若违例大规模分布或出现振荡发散，应回退至前序物理实现或综合阶段重构。
 \end{keypoint}
 
 \begin{casestudy}[：OpenTitan Earl Grey 从 RTL 冻结到量产]
 OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）项目。2023 年 6 月 16 日，lowRISC 宣布 Earl Grey 分立芯片（第一颗 OpenTitan 流片芯片）达到 \textbf{RTL 冻结}（RTL freeze）这一里程碑，合作方包括 Nuvoton 等。2025 年 2 月，Nuvoton 宣布基于 Earl Grey 的量产芯片已开始制造，并计划在当年春季量产。
 
-“RTL 冻结”在业界的一般含义是：从这一刻起，RTL 不再随意修改，后端以冻结的版本为基础做物理实现；之后发现的问题，原则上通过严格评审的修改来处理，到后期通常以本章讲的 ECO 形式落到网表和版图上（这是一般做法的说明，不是 OpenTitan 公告的原话）。从冻结到量产，中间经过的正是本书第三到第七部分讲的全部流程。
+\textbf{RTL 冻结}在业界的一般含义是：自该里程碑起 RTL 不再随意修改，后端以冻结版本为基准推进物理实现；此后暴露的缺陷须经严格评审，并在后期通常以 ECO 形式落到网表与版图上（此处为业界通用流程说明，并非 OpenTitan 公告原文）。从冻结到量产，中间经过的正是本书第三到第七部分讲的全部流程。
 
-来源：lowRISC，“OpenTitan's RTL Freeze: Leveraging Transparency to Create Trustworthy Computing”，2023-06-16；CNX Software，“Nuvoton introduces the first security chip based on OpenTitan open-source silicon Root of Trust”，2025-02-07。
+来源：lowRISC，\emph{OpenTitan's RTL Freeze: Leveraging Transparency to Create Trustworthy Computing}，2023-06-16；CNX Software，\emph{Nuvoton introduces the first security chip based on OpenTitan open-source silicon Root of Trust}，2025-02-07。
 \end{casestudy}
 
 \begin{backend}
@@ -475,22 +510,20 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{只在一个角下看时序就说“过了”}。hold 在慢角下几乎总是过的，必须在快角下查。
-  \item \textbf{为了让报告变绿而修改约束}。约束要描述真实的电路需求，不是用来“消灭违例”的。
-  \item \textbf{功能 ECO 后忘了做 LEC}。手工改网表很容易改错，必须用形式验证证明它和新 RTL 等价。
-  \item \textbf{没留备用单元}。等到需要金属层 ECO 时才发现附近没有可用的门，就只能全层重做。
-  \item \textbf{在不收敛的 ECO 里死磕}。该回退时要回退。
+  \item \textbf{仅在单一工艺角下签署时序}：hold 违例在慢角下往往被掩盖，必须在快角（FF + Cmin/RCmin/RCmax）下核查。
+  \item \textbf{篡改 SDC 约束以掩盖违例}：约束必须忠实反映电路真实工作条件，严禁滥用 \code{set\_false\_path} 消除负 slack。
+  \item \textbf{功能 ECO 后遗漏形式等价性检查}：手工或脚本修改网表极易引入逻辑错误，必须通过 LEC 证明与参考 RTL 等价。
+  \item \textbf{未预埋足够的备用单元}：缺少可用 spare cell 将使仅改金属层 ECO 无法实施，迫使底层掩模全面重制。
+  \item \textbf{在发散的 ECO 循环中无效迭代}：当违例呈现振荡不收敛时应及时定位根因并回退阶段。
 \end{itemize}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item 签核 STA 与实现阶段 STA 的区别：用签核 SPEF、覆盖全部模式和角、打开 SI、用更精细的 OCV，用独立的签核工具。
-  \item 模式 $\times$ PVT 角 $\times$ RC 角 = 场景数；可以挑选，但每种工作状态的最坏情况都要覆盖。
-  \item 签核清单：setup、hold、max transition、max cap、最小脉宽、时钟门控、噪声、未约束路径、约束评审。
-  \item ECO 是冻结后的小范围修改：时序 ECO（换单元、换阈值、插缓冲/延迟）、功能 ECO（改逻辑，事后必须 LEC）、金属层 ECO（不加晶体管，靠备用单元）。
-  \item 修 hold 要插在不影响其他路径 setup 的位置。
-  \item ECO 是闭环：改 $\to$ 布局布线 $\to$ 提取 $\to$ 签核，违例应一轮轮减少；不收敛就要回退。
+  \item 签核 STA 采用独立签核工具、三维/2.5D 提取 SPEF、全量 MCMM 场景、SI 串扰及 AOCV/POCV；实现阶段需控制相关性偏差并预留余量。
+  \item MCMM 场景总数 $=$ 模式 $\times$ PVT 角 $\times$ RC 角，裁剪需以覆盖最坏物理极值为前提（含低温温度反转效应）。
+  \item ECO 分为时序 ECO（尺寸、$V_{th}$、缓冲/延迟）、功能 ECO（改逻辑+必做 LEC）与金属层 ECO（复用 spare cell，底层掩模冻结，支持 wafer hold）。
+  \item 修 hold 应将延迟插在非共享路径段以避免恶化相邻路径 setup；每轮 ECO 需闭环重跑提取、STA 与物理验证，发散则回退。
 \end{enumerate}
 \end{summary}
 
@@ -499,7 +532,7 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
 
 \begin{enumerate}
   \item 布局布线工具报告 WNS $= +3$ps，签核工具报告 WNS $= -12$ps。可能的原因有哪些（至少三条）？以哪个为准？
-  \item 一个设计有 3 种模式、4 个 PVT 角、5 个 RC 角，全部组合有多少场景？如果规定“扫描移位模式只查 hold，且只在 2 个快 PVT 角下查”，其余模式全查，场景数变成多少？
+  \item 一个设计有 3 种模式、4 个 PVT 角、5 个 RC 角，全部组合有多少场景？如果规定扫描移位模式仅检查 hold 且只在 2 个快 PVT 角下评估，其余模式全查，场景数变成多少？
   \item 一条路径 hold slack 为 $-18$ps，可用的延迟单元有 DLY1（10ps）、DLY2（20ps）、DLY4（40ps）。插哪个最合适？插完 slack 是多少？如果这条路径的终点所在的另一条路径 setup slack 只有 $+5$ps 且共享这段线，应该怎么办？
   \item 芯片已经流片，晶圆的底层已经做完、停在 M3 之前。此时发现一个 bug，需要在逻辑里加一个两输入与门和一个反相器。这种修改可能吗？需要什么前提？
   \item 签核 ECO 做了 5 轮，违例数分别是 900、600、650、580、700。你会怎么判断，下一步怎么做？
@@ -539,7 +572,7 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
 有可能，前提是\textbf{附近有可用的备用单元}（与门和反相器，或者能组合出这个功能的门，比如 NAND + INV 也能当 AND 用），并且从 M3 往上的金属层有足够的空间把它们连进去。另外，要改的连接本身也只能在 M3 及以上完成：如果某个必须断开的连接在 M2 或 M1 上，而这两层已经做完了，就改不了。这就是为什么金属层 ECO 一般希望改动集中在上层，备用单元的输入输出引脚也最好容易从上层接入。改完要做 LEC、签核 STA、DRC/LVS，全部过了才能发新的金属层掩模。如果附近没有合适的备用单元，就只能重做底层掩模，时间和费用都大幅增加。
 
 \textbf{第 5 题。}
-900 $\to$ 600 有下降，但之后 650、580、700 在 600 上下来回波动，\textbf{不收敛}。说明每轮修掉的违例和新产生的违例差不多，ECO 在“拆东墙补西墙”。
+900 $\to$ 600 有下降，但之后 650、580、700 在 600 上下来回波动，\textbf{不收敛}。说明每轮修掉的违例和新产生的违例数量相当，引发了时序违例在相邻路径间转移的振荡效应（ping-pong effect）。
 
 下一步应该停下来分析违例的\textbf{特征}，而不是继续第 6 轮：
 \begin{itemize}
@@ -551,9 +584,9 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
 找到根因后，回到相应的阶段（约束、RTL、布局或 CTS）去修，再重新进入签核。
 
 \textbf{第 6 题。}
-受欢迎的原因：同一功能、同一尺寸的 LVT 单元和 RVT 单元\textbf{外形和引脚位置一样}，换过去不用挪位置、不用改布线，对周围几乎没有扰动。在后期 ECO 中，“不扰动周围”非常宝贵，因为它不会引起新的拥塞、新的 DRC、新的串扰邻居。
+受欢迎的原因：同一功能、同一尺寸的 LVT 单元和 RVT 单元\textbf{外形和引脚位置一样}，换过去不用挪位置、不用改布线，对周围几乎没有扰动。在后期 ECO 中，这种零布局扰动特性尤为关键，可避免引发新的布线拥塞、DRC 违例与邻近串扰变化。
 
-代价：低阈值单元的\textbf{漏电功耗}明显更大（阈值低，关断时关不严）。大量换 LVT 会让芯片静态功耗上升。所以项目一般会限制 LVT 单元的比例，只在关键路径上用。反过来，在时序宽松的路径上把单元换成高阈值（HVT），可以省漏电，这也是一种常见的功耗 ECO。后面《功耗、IR/EM 与可靠性签核》一章的“多阈值”一节会再讲。
+代价：低阈值单元的\textbf{漏电功耗}明显更大（阈值低，亚阈值漏电流显著上升）。大量换 LVT 会让芯片静态功耗上升。所以项目一般会限制 LVT 单元的比例，只在关键路径上用。反过来，在时序宽松的路径上把单元换成高阈值（HVT），可以降低静态漏电，这也是一种常见的功耗 ECO（参见《功耗、IR/EM 与可靠性签核》一章的多阈值优化部分）。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
@@ -561,5 +594,5 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
   \item J. Bhasker, R. Chadha，\textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}，Springer，2009
   \item OpenSTA 仓库与文档：\url{https://github.com/parallaxsw/OpenSTA}
   \item lowRISC 新闻：OpenTitan RTL freeze，\url{https://lowrisc.org/news/}
-  \item AnandTech，“The Source of Intel's Cougar Point SATA Bug”，2011：\url{https://www.anandtech.com/show/4143}
+  \item AnandTech，\emph{The Source of Intel's Cougar Point SATA Bug}，2011：\url{https://www.anandtech.com/show/4143}
 \end{itemize}

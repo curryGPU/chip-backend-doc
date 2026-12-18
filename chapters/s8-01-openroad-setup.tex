@@ -55,12 +55,12 @@ OpenROAD 项目于 2018 年 6 月在美国 DARPA 的 IDEA 计划下启动，由�
 \label{s8-01:fig-layers}
 \end{figure}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[Yosys] 开源的逻辑综合工具。它读入 Verilog/SystemVerilog，做《逻辑综合原理》一章讲的那些事：翻译、优化、映射到标准单元，输出门级网表。ORFS 默认用 Yosys 做综合（其中的工艺映射交给内嵌的 ABC）。另外，OpenROAD 新近内置了一个实验性的综合工具 \code{syn}，ORFS 用变量 \code{SYNTH\_USE\_SYN=1} 切换过去，后面讲 asap7 的 gcd 配置时会碰到它。
-  \item[OpenROAD] 一个可执行程序，里面装了布局规划、布局、时钟树、布线、时序分析等几乎全部物理实现步骤。它的时序分析引擎就是开源的 \textbf{OpenSTA}。
-  \item[KLayout] 开源的版图查看与编辑工具。ORFS 用它把各单元的 GDS 合并成最终的 \code{6\_final.gds}，也可以用它跑 DRC/LVS 规则，读者可以用它打开 GDS 看版图。
-  \item[ORFS] 串接上述工具链的自动化流程框架：由顶层 Makefile、分阶段 Tcl 脚本、各工艺平台配置与基准测试设计组成。
-\end{description}
+\begin{itemize}
+  \item \textbf{Yosys}：开源的逻辑综合工具。它读入 Verilog/SystemVerilog，做《逻辑综合原理》一章讲的那些事：翻译、优化、映射到标准单元，输出门级网表。ORFS 默认用 Yosys 做综合（其中的工艺映射交给内嵌的 ABC）。另外，OpenROAD 新近内置了一个实验性的综合工具 \code{syn}，ORFS 用变量 \code{SYNTH\_USE\_SYN=1} 切换过去，后面讲 asap7 的 gcd 配置时会碰到它。
+  \item \textbf{OpenROAD}：一个可执行程序，里面装了布局规划、布局、时钟树、布线、时序分析等几乎全部物理实现步骤。它的时序分析引擎就是开源的 \textbf{OpenSTA}。
+  \item \textbf{KLayout}：开源的版图查看与编辑工具。ORFS 用它把各单元的 GDS 合并成最终的 \code{6\_final.gds}，也可以用它跑 DRC/LVS 规则，读者可以用它打开 GDS 看版图。
+  \item \textbf{ORFS}：串接上述工具链的自动化流程框架：由顶层 Makefile、分阶段 Tcl 脚本、各工艺平台配置与基准测试设计组成。
+\end{itemize}
 
 \subsection{OpenROAD 内部：一个数据库，很多模块}
 
@@ -493,12 +493,12 @@ export REBUFFER_SIZE_DRIVER = 1
 
 \subsection{第一组：设计是谁、用什么工艺}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{PLATFORM = asap7}] 用哪个平台，也就是 \code{flow/platforms/} 下的哪个子目录。ORFS 会去读那个平台自己的 \code{config.mk}，拿到单元库、工艺 LEF、布线层范围等。
-  \item[\code{DESIGN\_NAME = gcd}] 顶层模块名，必须和 Verilog 里的 \code{module gcd} 一致。它也决定了输出目录名（除非另设 \code{DESIGN\_NICKNAME}）。
-  \item[\code{VERILOG\_FILES = ...}] RTL 源文件列表。这里用 Makefile 函数 \code{wildcard} 找出 \code{src/gcd/} 下所有 \code{.v} 文件，再 \code{sort} 排个序。\code{DESIGN\_HOME} 默认指向 \code{flow/designs}。
-  \item[\code{SDC\_FILE = ...}] 时序约束文件，也就是《SDC 时序约束》一章讲的那种文件。
-\end{description}
+\begin{itemize}
+  \item \code{PLATFORM = asap7}：用哪个平台，也就是 \code{flow/platforms/} 下的哪个子目录。ORFS 会去读那个平台自己的 \code{config.mk}，拿到单元库、工艺 LEF、布线层范围等。
+  \item \code{DESIGN\_NAME = gcd}：顶层模块名，必须和 Verilog 里的 \code{module gcd} 一致。它也决定了输出目录名（除非另设 \code{DESIGN\_NICKNAME}）。
+  \item \code{VERILOG\_FILES = ...}：RTL 源文件列表。这里用 Makefile 函数 \code{wildcard} 找出 \code{src/gcd/} 下所有 \code{.v} 文件，再 \code{sort} 排个序。\code{DESIGN\_HOME} 默认指向 \code{flow/designs}。
+  \item \code{SDC\_FILE = ...}：时序约束文件，也就是《SDC 时序约束》一章讲的那种文件。
+\end{itemize}
 
 asap7 的 gcd 约束文件内容如下（同样取自 master 分支）：
 
@@ -569,11 +569,11 @@ set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_o
 \label{s8-01:fig-core}
 \end{figure}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{CORE\_UTILIZATION = 65}] 核心利用率，单位是百分比（0--100）。ORFS 按综合后单元总面积除以利用率计算 core 面积，65 表示标准单元占 core 面积的 65\%。
-  \item[\code{CORE\_ASPECT\_RATIO = 1}] core 的高宽比（高 $\div$ 宽），1 就是正方形。只在设了 \code{CORE\_UTILIZATION} 时才用。
-  \item[\code{CORE\_MARGIN = 0.5}] core 边界到 die 边界的距离，单位 \textmu m。可指定单一数值（四边等距），或按底、顶、左、右顺序分别指定四个数值。
-\end{description}
+\begin{itemize}
+  \item \code{CORE\_UTILIZATION = 65}：核心利用率，单位是百分比（0--100）。ORFS 按综合后单元总面积除以利用率计算 core 面积，65 表示标准单元占 core 面积的 65\%。
+  \item \code{CORE\_ASPECT\_RATIO = 1}：core 的高宽比（高 $\div$ 宽），1 就是正方形。只在设了 \code{CORE\_UTILIZATION} 时才用。
+  \item \code{CORE\_MARGIN = 0.5}：core 边界到 die 边界的距离，单位 \textmu m。可指定单一数值（四边等距），或按底、顶、左、右顺序分别指定四个数值。
+\end{itemize}
 
 \textbf{算例}：假设综合后 gcd 的单元总面积是 $A_\text{cell} = 52\,\mu\text{m}^2$（示意数字），利用率 65\%，高宽比 1，边距 0.5\,\textmu m。那么：
 \[
@@ -587,10 +587,10 @@ W = H = \sqrt{80} \approx 8.94\,\mu\text{m}
 
 \subsection{第三组：单元摆多密——布局}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{PLACE\_DENSITY = 0.35}] 全局布局的目标密度，0 到 1 之间：1.0 表示挤得很紧，0.0 表示摊得很开。官方说明里提醒：太低时布局器可能放不下所有单元（日志里会给出建议的最小值）；太高则可能运行时间过长，甚至导致之后的 CTS、全局布线中时序修复失败。
-  \item[\code{GPL\_PLACE\_IOS = 1}] 让全局布局把 IO 引脚和单元一起摆（对应 gpl 的 \code{-place\_ios} 选项），不预先固定引脚位置。
-\end{description}
+\begin{itemize}
+  \item \code{PLACE\_DENSITY = 0.35}：全局布局的目标密度，0 到 1 之间：1.0 表示挤得很紧，0.0 表示摊得很开。官方说明里提醒：太低时布局器可能放不下所有单元（日志里会给出建议的最小值）；太高则可能运行时间过长，甚至导致之后的 CTS、全局布线中时序修复失败。
+  \item \code{GPL\_PLACE\_IOS = 1}：让全局布局把 IO 引脚和单元一起摆（对应 gpl 的 \code{-place\_ios} 选项），不预先固定引脚位置。
+\end{itemize}
 
 注意 \code{CORE\_UTILIZATION} 与 \code{PLACE\_DENSITY} 的物理含义差异（图~\ref{s8-01:fig-density}）：前者决定 core 区域总面积基准（$A_\text{core} = A_\text{cell}/U_\text{core}$），后者控制全局布局（RePlAce）求解静电势场时的局部单元密度上限目标。在 \code{gcd} 配置中，\code{CORE\_UTILIZATION = 65} 设定了总面积基准，而 \code{PLACE\_DENSITY = 0.35} 引导全局布局器将单元尽可能均匀分散以预留布线通道（受局部拥塞或逻辑聚集约束的区域密度仍会高于 0.35，但总面积不变）。
 
@@ -613,12 +613,12 @@ W = H = \sqrt{80} \approx 8.94\,\mu\text{m}
 
 \subsection{第四组：优化选项}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{SKIP\_LAST\_GASP ?= 1}] 跳过最后阶段高强度时序修复（last gasp）迭代。默认开启；gcd 作为冒烟测试（smoketest）为缩短运行时间将其跳过。注意这里用的是 \code{?=}：只有在你没在命令行或环境变量里设它时，才取 1。
-  \item[\code{SYNTH\_USE\_SYN = 1}] 综合改用 OpenROAD 内置的 \code{syn} 工具，而不是默认的 Yosys 流程。这是 asap7 gcd 配置特有的；sky130hd 和 nangate45 的 gcd 都没设，仍用 Yosys。
-  \item[\code{SETUP\_REPAIR\_PHASES = PARALLEL\_EVAL}] 传给 \code{repair\_timing} 的 \code{-phases} 选项，启用实验性的并行评估（parallel evaluation）模式修 setup 违例。
-  \item[\code{REBUFFER\_SIZE\_DRIVER = 1}] 在时序驱动的全局布局中，重新插缓冲器时连驱动单元的尺寸一起调整。
-\end{description}
+\begin{itemize}
+  \item \code{SKIP\_LAST\_GASP ?= 1}：跳过最后阶段高强度时序修复（last gasp）迭代。默认开启；gcd 作为冒烟测试（smoketest）为缩短运行时间将其跳过。注意这里用的是 \code{?=}：只有在你没在命令行或环境变量里设它时，才取 1。
+  \item \code{SYNTH\_USE\_SYN = 1}：综合改用 OpenROAD 内置的 \code{syn} 工具，而不是默认的 Yosys 流程。这是 asap7 gcd 配置特有的；sky130hd 和 nangate45 的 gcd 都没设，仍用 Yosys。
+  \item \code{SETUP\_REPAIR\_PHASES = PARALLEL\_EVAL}：传给 \code{repair\_timing} 的 \code{-phases} 选项，启用实验性的并行评估（parallel evaluation）模式修 setup 违例。
+  \item \code{REBUFFER\_SIZE\_DRIVER = 1}：在时序驱动的全局布局中，重新插缓冲器时连驱动单元的尺寸一起调整。
+\end{itemize}
 
 \begin{keypoint}
 未在 \code{config.mk} 中显式声明的变量，ORFS 按以下优先级解析：\textbf{命令行 $>$ 设计的 config.mk $>$ 平台的 config.mk $>$ 默认值}。默认值与说明均定义于 \code{flow/scripts/variables.yaml}，官方文档的 Flow Variables 页面亦由其自动生成。见图~\ref{s8-01:fig-vars}。

@@ -2,25 +2,31 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 知道物理验证要回答的几个问题：能不能造（DRC）、造出来的是不是想要的电路（LVS）、电气上有没有低级错误（ERC）
-  \item 能看图识别 LVS 的三类典型错误：短路、开路、器件不匹配
-  \item 理解天线检查、金属密度与填充（fill）为什么也要签核
-  \item 理解形式等价性检查（LEC）：不跑仿真，如何证明两份电路功能一样
-  \item 了解流片前的检查清单和 GDS 交付；认识 Calibre、ICV、KLayout、Magic、Netgen 等工具
+  \item 区分 DRC（几何可制造性）、LVS（版图与网表拓扑图同构）、ERC（电气约束）与 LEC（逻辑功能等价）的验证边界；
+  \item 掌握 LVS 提取与图同构比对流程，能依据报告中的网表/器件计数差定位短路、开路与器件参数失配；
+  \item 理解签核天线检查及 CMP 金属密度（侵蚀与碟形凹陷）与 dummy fill 的物理机理及寄生影响；
+  \item 掌握基于比较点配对与 Miter/SAT 的组合及时序 LEC 原理，熟悉流片前检查清单与 GDSII/OASIS、XOR 交付流程。
 \end{itemize}
 \end{goal}
 
-上一章的签核 STA 回答了“够不够快”。但是一颗芯片要能交给工厂，还有几个同样要命的问题：版图能不能被造出来？造出来的电路，和我们设计的网表是不是同一个东西？网表本身，和最初写的 RTL 功能一致吗？回答这些问题的检查，统称为\textbf{物理验证}（physical verification）和\textbf{形式验证}（formal verification）。它们没有“差一点也行”的说法：任何一项不过，都不能流片。
+签核 STA 仅验证电路的时序裕量；流片交付前还必须通过物理验证（physical verification）与形式验证（formal verification），以保证版图满足晶圆厂工艺几何制造约束、提取出的器件与连接拓扑与门级网表完全同构，且最终网表与参考 RTL 在全输入空间功能严格等价。任何一项未通过均构成流片阻塞。
 
-\section{打个比方：盖楼前的三次审查}
+\section{物理验证与形式验证的验证边界}
 
-还是盖楼。
-
-\begin{itemize}
-  \item \textbf{DRC}（design rule check，设计规则检查）像\textbf{施工规范审查}：墙够不够厚，两栋楼间距够不够，消防通道够不够宽。它只看图纸的几何形状，不关心这栋楼是干什么用的。
-  \item \textbf{LVS}（layout versus schematic，版图与原理图一致性检查）像\textbf{竣工图和设计图对账}：设计图上有 3 个卧室 2 个卫生间，水管从厨房接到 2 楼；竣工图上是不是一模一样？有没有哪根水管接错了、漏接了、两根管子接到一起了？
-  \item \textbf{LEC}（logic equivalence check，逻辑等价性检查）像\textbf{设计方案和施工图对账}：建筑师的方案说“这是一栋三层住宅”，施工图画出来的是不是真的满足这个方案？
-\end{itemize}
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lXXX}
+\toprule
+验证项目 & 验证对象 & 判定模型与原理 & 典型失效类型 \\
+\midrule
+DRC & 最终 GDS 版图几何图形 & 多边形宽度、间距、覆盖、面积等工艺规则 & 断线、桥连、光刻失效 \\
+天线 / 密度 & 版图布线及各层金属占比 & 栅氧面积比（充电效应）与滑窗面积占比（CMP） & 栅氧击穿、散焦与 $R/C$ 漂移 \\
+LVS & GDS 提取网表 vs. 门级/SPICE 源网表 & 器件识别、连通图提取与图同构（isomorphism） & 短路、开路、器件类型/$W/L$ 失配 \\
+ERC & 版图提取网表与供电拓扑 & 电气连接合理性规则（浮空、阱偏置、多驱动） & 栅极悬空、闩锁风险、输出冲突 \\
+LEC & 参考 RTL vs. 网表（或网表 vs. 网表） & 比较点配对、逻辑锥分解与 Miter/SAT 求解 & 综合/ECO/扫描链引入的逻辑错误 \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
 \begin{figure}[htbp]
 \centering
@@ -106,41 +112,59 @@ klayout -b -r m1_check.drc -rd input=top.gds -rd report=m1.lyrdb
 
 \subsection{豁免（waiver）}
 
-有时某些“违例”是已知安全的，比如晶圆厂自己提供的 SRAM 宏单元内部，用了经过特别验证的更紧凑的图形，通用规则会报错。这类情况由晶圆厂或 IP 提供方确认后，可以\textbf{豁免}（waive）。但豁免必须有书面依据，不能自己觉得“应该没事”就跳过。
+部分特定 IP（如晶圆厂自研 SRAM 宏单元内部紧凑图形）可能触发通用 DRC 规则报错。此类违例仅在由晶圆厂或 IP 提供方经硅片验证并出具正式书面批准后方可\textbf{豁免}（waive），严禁未经书面授权自行忽略。
 
-\section{LVS：版图和网表是同一个电路吗}
+\section{LVS：版图提取与网表图同构比对}
 
-\subsection{原理}
+\subsection{原理：版图提取与图同构比较}
 
-LVS 分两步：
+LVS 分为两个核心阶段（图~\ref{s7-02:fig-lvs-flow}）：
 
 \begin{enumerate}
-  \item \textbf{提取}（extraction）：从版图里认出所有器件（晶体管、电阻、二极管……）以及它们之间的连接关系，生成一个\textbf{版图网表}。比如“多晶硅跨过有源区”就认作一个晶体管，金属图形相互接触或者通过通孔相连就认作同一个线网。
-  \item \textbf{比较}（comparison）：把版图网表和\textbf{源网表}（布局布线前的门级网表，展开到晶体管级）当作两张图，比较它们的结构是否相同：器件一一对应、器件的类型和尺寸相同、连接关系相同。
+  \item \textbf{版图器件与连通性提取}（extraction）：通过规则文件中的层间布尔运算识别器件（例如 \code{Poly} $\cap$ \code{Active} 形成 MOSFET 沟道并计算其 $W$、$L$，结合 N/P 注入层区分 NMOS 与 PMOS），并沿金属图形与通孔交叠关系执行连通性追踪（connectivity tracing），构建版图网表图 $G_L(V_L, E_L)$。
+  \item \textbf{网表化简与图同构比对}（comparison）：将门级 Verilog 结合标准单元 CDL/SPICE 子电路展开为源网表并完成串联/并联器件合并等化简，构建源网表图 $G_S(V_S, E_S)$。随后通过节点度与器件签名迭代细分（signature refinement）及可交换引脚（pin swapping）等价判定，验证 $G_L$ 与 $G_S$ 是否一一对应（图同构）。
 \end{enumerate}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.6cm,minimum height=0.9cm,align=center,font=\small},
+  box/.style={draw,rounded corners=2pt,fill=blue!6,minimum width=2.85cm,minimum height=1.05cm,align=center,font=\footnotesize,text width=2.75cm},
+  eng/.style={draw,rounded corners=2pt,fill=orange!14,minimum width=3.1cm,minimum height=2.2cm,align=center,font=\footnotesize,text width=3.0cm},
+  outb/.style={draw,rounded corners=2pt,fill=green!10,minimum width=2.75cm,minimum height=0.68cm,align=center,font=\scriptsize,text width=2.65cm},
   >=Stealth]
-  \node[box] (gds) at (0,1.2) {版图 GDS};
-  \node[box] (ext) at (3.8,1.2) {提取：认器件、\\认连接};
-  \node[box] (ln) at (7.6,1.2) {版图网表};
-  \node[box] (vn) at (0,-0.6) {门级网表\\（Verilog）};
-  \node[box] (cdl) at (3.8,-0.6) {展开成晶体管级\\（借助单元的 CDL/SPICE）};
-  \node[box] (sn) at (7.6,-0.6) {源网表};
-  \node[box,fill=orange!15,minimum width=2.2cm] (cmp) at (11.0,0.3) {图比较};
-  \draw[->] (gds) -- (ext); \draw[->] (ext) -- (ln);
-  \draw[->] (vn) -- (cdl); \draw[->] (cdl) -- (sn);
-  \draw[->] (ln) -- (cmp); \draw[->] (sn) -- (cmp);
-  \node[font=\small,align=center] at (11.0,-0.9) {一致 / 不一致\\+ 差异报告};
+  % Top branch: Layout extraction
+  \node[box] (gds) at (0,1.4) {\textbf{GDSII / OASIS}\\最终物理版图};
+  \node[box] (ext) at (3.45,1.4) {\textbf{层布尔运算与提取}\\识别器件 ($W,L$)\\通孔/金属连通追踪};
+  \node[box,fill=cyan!10] (ln) at (6.9,1.4) {\textbf{版图网表图}\\$G_L(V_L, E_L)$};
+
+  % Bottom branch: Schematic expansion
+  \node[box] (vn) at (0,-1.4) {\textbf{门级网表 + CDL}\\Verilog 与单元 SPICE};
+  \node[box] (cdl) at (3.45,-1.4) {\textbf{展平与拓扑化简}\\晶体管级展开\\串/并联器件合并};
+  \node[box,fill=cyan!10] (sn) at (6.9,-1.4) {\textbf{源网表图}\\$G_S(V_S, E_S)$};
+
+  % Graph Isomorphism block
+  \node[eng] (cmp) at (10.55,0) {\textbf{图同构比对}\\(Graph Isomorphism)\\[2pt] \scriptsize 节点签名迭代细分\\可交换引脚等价判定};
+
+  % Diagnosis outputs (stacked below/right or clean right? Wait width: 10.55+1.55=12.1, plenty of room to 15.5? Let's place outputs below or right? Let's check: 10.55+1.55=12.1, if outputs at x=14.1 with width 2.5 -> 15.35, tight. Better stack 3 diagnosis boxes below cmp or to the right at 13.8 with width 2.3!)
+  \node[outb,fill=green!12] (ok) at (10.55,-2.0) {\ok\ 图同构（LVS Clean）};
+  \node[outb,fill=red!10] (err) at (6.9,-2.7) {\bad\ 线网数失配：\\短路合并 / 开路裂解};
+  \node[outb,fill=red!10] (mis) at (10.55,-3.25) {\bad\ 器件失配：\\类型 / 数量 / $W,L$};
+
+  \draw[->] (gds) -- (ext);
+  \draw[->] (ext) -- (ln);
+  \draw[->] (vn) -- (cdl);
+  \draw[->] (cdl) -- (sn);
+  \draw[->] (ln.east) -- ([yshift=0.35cm]cmp.west);
+  \draw[->] (sn.east) -- ([yshift=-0.35cm]cmp.west);
+  \draw[->] (cmp.south) -- (ok.north);
+  \draw[->] (cmp.south west) |- (err.east);
+  \draw[->] (cmp.south east) -- ++(0,-1.8) |- (mis.east);
 \end{tikzpicture}
-\caption{LVS 的两步：从版图提取网表，再和源网表比较}
+\caption{LVS 版图提取与原理图网表图同构比对流程}
 \label{s7-02:fig-lvs-flow}
 \end{figure}
 
-在数字后端里，标准单元内部的晶体管通常已经由单元库厂商验证过，所以很多流程把每个标准单元当作一个“黑盒器件”来比较：只要单元的种类、位置上的连接一致就行。但单元的电源、阱连接，以及全部的金属连线，都要逐一核对。
+在数字后端中，标准单元内部晶体管已由单元库厂商预先完成签核验证，因此常规数字 LVS 流程可将每个标准单元作为黑盒器件（black-box cell）比对，仅核查单元类型与端口拓扑连接一致性；但各单元的电源/地轨、阱连接及所有顶层互连仍须逐一核对。
 
 \subsection{错误一：短路}
 
@@ -169,7 +193,7 @@ LVS 分两步：
 \label{s7-02:fig-short}
 \end{figure}
 
-LVS 报告会说：源网表里有两个线网 A 和 B，版图里只找到一个线网，它同时连着 A 和 B 应该连的引脚。短路往往会连带出很多“看起来不匹配”的报告，所以\textbf{先修短路}。
+LVS 报告会指出：源网表中有两个线网 A 和 B，版图中仅提取出一个线网，且同时连接本应分属 A 与 B 的引脚。单一短路往往会连带诱发大量表象上的拓扑不匹配报错，因此调试时务必\textbf{先修短路}。
 
 \subsection{错误二：开路}
 
@@ -198,7 +222,7 @@ LVS 报告会说：源网表里有两个线网 A 和 B，版图里只找到一�
 \label{s7-02:fig-open}
 \end{figure}
 
-注意：两层金属在俯视图上“重叠”不代表连通，它们之间隔着绝缘介质，必须有通孔才连通。这是新人看版图时最容易误会的一点。
+注意：不同金属层在二维俯视投影上交叠并不构成电气连接，层间被绝缘介质隔离，必须通过通孔（via）方可形成垂直导通。缺失通孔是版图开路的典型成因。
 
 \subsection{错误三：器件不匹配}
 
@@ -246,17 +270,17 @@ Nets:             61877     61878    MISMATCH
   -> layout net 'X3/net17' connects source nets {A_12, B_7}
 \end{lstlisting}
 
-这是一个手写的示意报告：版图线网比源网表少一个，并且有一个版图线网同时连着源网表的 A\_12 和 B\_7。这说明 A\_12 和 B\_7 在版图里\textbf{短路}了。修 LVS 的经验：\textbf{先看线网数量差几个，先修短路，再修开路，最后看器件}。
+以下示意报告片段展示了典型短路特征：版图线网数比源网表少 1 个，且版图线网 \code{X3/net17} 同时连接了源网表中的 \code{A\_12} 与 \code{B\_7}，表明这两条线网在版图上发生了\textbf{短路}。LVS 调试的标准顺序为：\textbf{核对线网与器件计数差 $\to$ 优先修复短路 $\to$ 其次修复开路 $\to$ 最后排查器件类型与尺寸失配}。
 
 \section{ERC：电气规则检查}
 
-\textbf{ERC}（electrical rule check，电气规则检查）检查一些“连接关系上没错，但电气上不合理”的问题。它通常和 LVS 一起跑，用 LVS 提取出的连接信息。常见项目：
+\textbf{ERC}（electrical rule check，电气规则检查）基于 LVS 提取出的连通拓扑，排查连通关系合法但违反电气约束的缺陷，常见检查项包括：
 
 \begin{itemize}
-  \item \textbf{浮空的输入}（floating gate）：某个晶体管的栅极没有接任何驱动，电压不确定，可能半开半关，漏电甚至振荡。
-  \item \textbf{阱没有接电源}：N 阱必须接 VDD、P 衬底（或 P 阱）必须接 VSS。标准单元行里有专门的接阱单元（tap cell）做这件事，漏放了就会报错，严重时导致闩锁（latch-up）。
-  \item \textbf{电源和地直接短接}、\textbf{输出和输出相连}（两个驱动器互相打架）。
-  \item \textbf{多电压域}之间直接相连，缺了电平转换器。
+  \item \textbf{浮空栅极}（floating gate）：晶体管栅极未接有效驱动，电位不定，可能处于亚阈值半导通状态引发静态直通漏电或逻辑振荡。
+  \item \textbf{衬底/阱悬空}：N 阱未接 VDD 或 P 衬底/P 阱未接 VSS。标准单元行需按规则间距插入阱接触单元（tap cell），缺失会导致体效应失控并诱发闩锁（latch-up）。
+  \item \textbf{电源地短接}与\textbf{多驱动输出冲突}：VDD 与 VSS 直接短接，或两个输出端口直接相连导致电平竞争与大电流直通通路。
+  \item \textbf{跨电压域直连}：不同供电电压域信号未经过电平转换器（level shifter）直接互连。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -281,7 +305,7 @@ Nets:             61877     61878    MISMATCH
     \draw (a.out) -- ++(0.5,0) coordinate(c1) -- ($(b.out)+(0.5,0)$) -- (b.out);
     \node[circ] at ($(c1)+(0,-0.55)$) {};
     \draw ($(c1)+(0,-0.55)$) -- ++(0.6,0) node[right,font=\scriptsize]{Y};
-    \node[font=\small,align=center] at (0.2,-1.6) {两个输出接在一起：\\互相打架 \bad};
+    \node[font=\small,align=center] at (0.2,-1.6) {多驱动输出短接：\\电平竞争与直通电流 \bad};
   \end{scope}
 \end{tikzpicture}
 \caption{几种典型的 ERC 错误}
@@ -294,17 +318,17 @@ Nets:             61877     61878    MISMATCH
 
 \section{金属密度与填充}
 
-\subsection{为什么金属不能太稀也不能太密}
+\subsection{CMP 平坦化机理与金属密度窗口约束}
 
-每做完一层金属，工厂要用\textbf{化学机械抛光}（CMP，chemical mechanical polishing）把表面磨平，才能做下一层。打个比方：拖地时，地上有的地方铺了很多小砖（金属多），有的地方是大片软泥（介质多），拖完以后软泥会被磨下去一个坑。
+每完成一层金属淀积与刻蚀后，晶圆厂必须采用\textbf{化学机械抛光}（CMP，chemical mechanical polishing）平坦化晶圆表面，以保证后续光刻焦面一致。由于金属导体（如铜）与层间介质（ILD，如 $\mathrm{SiO}_2$ 或低 $k$ 介质）在化学腐蚀速率与机械硬度上存在显著差异，局部图形密度不均会引发表面形貌畸变：
 
 \begin{itemize}
-  \item 金属太稀的区域，周围介质被磨得多，表面凹下去；
-  \item 金属太密的大块区域，金属本身被磨出“碟形”凹陷（dishing）；
-  \item 表面不平，后面的光刻就对不准焦，导线厚度也不均匀，电阻电容都偏了。
+  \item \textbf{金属过稀区域（介质侵蚀，oxide erosion）}：大面积暴露的介质层研磨速率偏高，被过度减薄形成局部凹陷；
+  \item \textbf{金属过密或大面积实心金属块（碟形凹陷，copper dishing）}：较软的金属在抛光垫弹性形变下中心被过度磨蚀，形成碟状凹坑；
+  \item \textbf{电学与制造后果}：表面高度非平坦化会导致高层光刻超出景深（DOF）引起散焦断线，同时改变导线实际厚度与横截面积，导致方块电阻 $R_s$ 与层间电容 $C$ 偏离提取模型。
 \end{itemize}
 
-所以晶圆厂规定：在任何一个指定大小的窗口里，每层金属所占的面积比例（\textbf{密度}，density）必须在一个范围之内，比如“不低于某个百分比，不高于某个百分比”。具体的窗口大小和上下限看 PDK。
+因此，PDK 规定在任意指定尺寸的滑动检查窗口内，每层金属的面积占比（density）必须严格落入工艺允许的上下限区间 $[D_{\min}, D_{\max}]$（部分先进工艺还要求渐变梯度密度规则）。
 
 \subsection{填充（fill）}
 
@@ -350,7 +374,7 @@ Nets:             61877     61878    MISMATCH
 
 \begin{itemize}
   \item 填充要在\textbf{最终寄生参数提取之前}做，签核 STA 要包含填充的影响；
-  \item 时钟线、关键线附近可以设置“禁止填充”的区域，或者让填充离它们远一点；
+  \item 时钟线、关键信号线附近可设置禁止填充区域（fill blockage / keepout），或加大填充图形与关键线的最小间距；
   \item 填充之后，DRC 要再跑一遍（填充本身也要满足规则）。
 \end{itemize}
 
@@ -362,14 +386,14 @@ Nets:             61877     61878    MISMATCH
 
 最直接的办法是仿真：给两边同样的输入，比较输出。但一个 64 位加法器就有 $2^{128}$ 种输入组合，加上寄存器状态，仿真永远跑不完，只能抽样。\textbf{形式等价性检查}（LEC，logic equivalence check）用数学方法\textbf{证明}两份电路在所有可能的输入下都相同，不是抽样。
 
-\subsection{怎么做：对比较点逐一证明}
+\subsection{原理：比较点配对与组合逻辑锥证明}
 
-LEC 的基本思路是“分而治之”：
+LEC 采用基于逻辑锥分解（logic cone partitioning）的分治策略：
 
 \begin{enumerate}
-  \item \textbf{找比较点}（compare points / key points）：两边的主输出端口、每个寄存器的输入端、黑盒的输入端。
-  \item \textbf{配对}（mapping）：把参考设计（比如 RTL）的每个比较点和实现设计（网表）的对应点配对。综合一般会保留寄存器名字（可能加个后缀），工具靠名字和结构配对。
-  \item \textbf{逐对证明}：每个比较点前面的那片组合逻辑，输入是主输入和寄存器输出（两边已经配对好了），只要证明两边这片组合逻辑的函数相同即可。这是一个纯组合逻辑问题，用 SAT 求解器、BDD 等算法可以高效证明。
+  \item \textbf{提取比较点}（compare points / key points）：双方电路的主输出端口（PO）、各寄存器 D/置位/复位/使能输入端以及黑盒输入端口；
+  \item \textbf{状态点配对}（key-point mapping）：依据实例名映射与结构特征，将参考设计（RTL）与实现设计（门级网表）的寄存器及端口一一配对；
+  \item \textbf{逻辑锥数学证明}：对每对已配对比较点向前追踪至主输入或已配对寄存器输出端，提取对应的组合逻辑锥（cone of influence）。将其转化为与非图（AIG）后，借助布尔可满足性（SAT）求解器或有序二叉决策图（BDD）证明两函数在全输入空间等价。
 \end{enumerate}
 
 \begin{figure}[htbp]
@@ -405,12 +429,12 @@ LEC 的基本思路是“分而治之”：
 
 \begin{itemize}
   \item \textbf{RTL 对网表}（RTL vs netlist）：确认综合没有改错功能。
-  \item \textbf{网表对网表}（netlist vs netlist）：确认后端的每一步（插扫描链、CTS 插的缓冲器、优化时的换单元、ECO）都没改坏功能。比如功能 ECO 后，就要拿“新 RTL”或“新 RTL 综合出的网表”去和“手工 ECO 后的网表”比。
+  \item \textbf{网表对网表}（netlist vs netlist）：确认后端每一步（插扫描链、CTS 插缓冲器、物理优化换单元、ECO）未篡改功能。例如功能 ECO 完成后，须将新 RTL（或其综合网表）与手工 ECO 修改后的网表执行比对。
 \end{itemize}
 
 \subsection{要告诉工具的事}
 
-有些变化是“故意的”，要先告诉 LEC 工具，否则它会报不等价：
+以下预期性的结构变换须提前向 LEC 工具声明约束或映射规则，否则将误报不等价：
 
 \begin{itemize}
   \item \textbf{扫描链}：网表插了扫描链，多了扫描使能和扫描输入。LEC 时要把扫描使能约束为 0（功能模式），两边才能比较。
@@ -427,18 +451,18 @@ LEC 的基本思路是“分而治之”：
 项目的 \code{rtl/impl/asic/} 目录下有两个和本节直接相关的脚本（以下只描述读到的内容）：
 
 \begin{itemize}
-  \item \code{check\_hierarchy\_fanout.py}：在一个自动生成的小层次化设计上运行扇出缓冲插入，然后用 Yosys 读入插入前（\code{gold}）和插入后（\code{gate}）两份网表，执行 \code{equiv\_make gold gate equiv}、\code{equiv\_simple}、\code{equiv\_induct -seq 4}、\code{equiv\_status -assert}，证明插缓冲器没有改变功能。这正是“网表对网表”的 LEC：插缓冲器是后端的典型操作，插完必须证明等价。
+  \item \code{check\_hierarchy\_fanout.py}：在一个自动生成的小层次化设计上运行扇出缓冲插入，然后用 Yosys 读入插入前（\code{gold}）和插入后（\code{gate}）两份网表，执行 \code{equiv\_make gold gate equiv}、\code{equiv\_simple}、\code{equiv\_induct -seq 4}、\code{equiv\_status -assert}，证明插缓冲器没有改变功能。这正是网表对网表的 LEC：插缓冲器是后端典型修改，插完必须证明功能等价。
   \item \code{seq\_equiv.py}：比较某个 RTL 模块在两个版本（git 提交）之间是否\textbf{时序等价}：把两边各自用 Yosys 降成与门和触发器，组成一个 miter（两边输出不同时输出 1），再用 ABC 证明 miter 的输出在任何输入、任何周期下都是 0。结果打印 EQUIVALENT、NOT EQUIVALENT（并给出第一次出现差异的周期）或 UNDECIDED。
 \end{itemize}
 
-\code{seq\_equiv.py} 用的 miter 思路就是形式等价检查的标准做法：与其“证明两个电路一样”，不如构造一个“两边不一样时报警”的电路，然后证明这个报警永远不会响。
+\code{seq\_equiv.py} 所采用的 Miter 结构是形式等价性检查的标准数学归约方法：将参考电路与待测电路的对应输出接入异或门（XOR），再将所有异或输出相或（OR）；两电路功能等价当且仅当该 Miter 组合输出在全输入空间与可达状态空间内恒为逻辑 0（即 Miter 输出 $= 1$ 被 SAT 或模型检验器判定为不可满足 UNSAT）。
 \end{casestudy}
 
 \section{流片前检查清单与 GDS 交付}
 
 \subsection{GDS 是什么}
 
-交给晶圆厂的最终版图文件，传统上是 \textbf{GDSII} 格式（二进制，按层和多边形描述全部图形），较新的还有更紧凑的 \textbf{OASIS} 格式。“流片”的英文 tape-out 据说来自早年把版图数据写到磁带上寄给工厂的做法。
+交给晶圆厂的最终版图文件传统上采用 \textbf{GDSII} 格式（二进制分层多边形描述），先进节点亦广泛采用压缩率更高的 \textbf{OASIS} 格式。流片（tape-out）一词源自早期将掩模图形数据写入磁带交付晶圆厂的工艺流程。
 
 把布局布线数据库转成 GDS 的过程叫 \textbf{stream out}。此时要把标准单元、SRAM、IO 等单元的真实版图（之前在布局布线工具里只是 LEF 抽象）合并进来，加上金属填充、密封环、芯片标识等，得到完整的版图。
 
@@ -460,13 +484,13 @@ LEC 的基本思路是“分而治之”：
     {与上一版 GDS 做 XOR，确认只有预期的改动}}
     \node[item] at (0,-0.72*\i) {\ok\ \t};
   \draw[->,very thick,gray] (4.9,-0.72) -- (4.9,-5.76);
-  \node[font=\small,align=left,anchor=west] at (5.1,-3.2) {全部打勾\\才能交付\\晶圆厂};
+  \node[font=\small,align=left,anchor=west] at (5.1,-3.2) {全部签署通过\\方可流片交付};
 \end{tikzpicture}
 \caption{流片前检查清单（示意，各公司和晶圆厂的清单会更长）}
 \label{s7-02:fig-checklist}
 \end{figure}
 
-最后一项 \textbf{XOR} 检查值得一提：把这次的 GDS 和上一个已知正确的版本逐层做“异或”运算，结果里只剩下两个版本不同的地方。如果做了一个小 ECO，XOR 结果应该只出现在改动的那一小片；如果别处也冒出差异，说明有意料之外的改动。
+最后一项 \textbf{XOR} 检查极为关键：将当前 GDS 与上一版已验证 GDS 逐层执行图形异或运算，输出结果仅保留两版之间的几何差异。对于局部 ECO 修改，XOR 差异图形应严格局限于改动区域内部；若非改动区出现差异，则表明存在非预期版图篡改。
 
 \begin{casestudy}[：Efabless Caravel 开放流片的 MPW 预检查]
 Efabless 曾组织基于 sky130 的开放多项目晶圆（MPW）流片，用户的设计放在 Caravel 芯片框架里的用户区域。提交之前，必须通过开源的 \code{mpw\_precheck} 工具。按其 GitHub 仓库说明，检查项包括：
@@ -522,7 +546,7 @@ netgen -batch lvs "top_extracted.spice top" "top.v top" \
 第一个引号里是版图提取出的网表和顶层名，第二个是源网表，后面是 PDK 提供的设置文件和输出报告。
 
 \begin{backend}
-物理验证和形式验证是“能不能流片”的硬门槛。每次 ECO（见《签核时序与 ECO》）之后，DRC、LVS、LEC 都要重跑。下一章《功耗、IR/EM 与可靠性签核》讲最后一类签核：芯片会不会因为电源问题、发热或老化而出错。
+物理验证和形式验证是流片放行的硬性门禁。每次 ECO（见《签核时序与 ECO》）之后，DRC、LVS、LEC 均须重跑。下一章《功耗、IR/EM 与可靠性签核》将阐述电源完整性、电迁移、热效应与器件老化可靠性签核。
 \end{backend}
 
 \begin{tryit}
@@ -535,23 +559,21 @@ netgen -batch lvs "top_extracted.spice top" "top.v top" \
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{以为俯视图上重叠就是连通}。不同层之间必须有通孔才连通，这是 LVS 开路的常见原因。
-  \item \textbf{LVS 报告一大堆，从第一条开始逐条修}。应该先看线网总数差多少，先修短路，短路修好后很多“不匹配”会自动消失。
-  \item \textbf{用了一个版本的网表做 LVS，另一个版本做 STA}。所有签核必须针对\textbf{同一个最终版本}。
-  \item \textbf{填充后没有重新提取寄生}。填充会增加耦合电容，签核 STA 必须包含它。
-  \item \textbf{LEC 不过，就加约束把比较点屏蔽掉}。每一个被屏蔽或豁免的比较点，都要有站得住的理由。
+  \item \textbf{误将二维投影交叠等同于电气连通}：不同金属层之间必须通过通孔（via）连接，漏孔将直接导致 LVS 开路。
+  \item \textbf{盲目按 LVS 报告行号逐条修复}：应先统计线网与器件总数差并优先修复短路，短路消除后大量连带拓扑失配会自动消失。
+  \item \textbf{签核数据源版本不一致}：DRC、LVS、LEC 与签核 STA 必须严格针对同一冻结版本的最终 GDS 与网表。
+  \item \textbf{金属填充后未重新提取寄生参数}：dummy fill 会引入额外层间与耦合电容，签核提取与 STA 必须在填充之后执行。
+  \item \textbf{无依据地屏蔽或豁免 LEC 比较点}：任何被屏蔽或豁免的比较点均须具备可追溯的设计依据与正式书面审批。
 \end{itemize}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item DRC 只看版图几何，检查能不能造；签核用晶圆厂完整规则和认证工具，以它为准。
-  \item LVS 从版图提取网表，和源网表做图比较；典型错误是短路、开路、器件不匹配，先修短路。
-  \item ERC 检查悬空输入、阱未接电源、输出互连等电气错误。
-  \item 天线规则在签核时要用完整规则再查一遍。
-  \item CMP 要求每个窗口的金属密度在范围内；稀的地方加 dummy fill，fill 会增加耦合电容，必须在最终提取前加入。
-  \item LEC 用数学证明代替仿真：配对比较点，逐点证明组合逻辑等价；分 RTL 对网表、网表对网表；扫描、时钟门控等要告诉工具。
-  \item 流片前对照清单逐项确认，交付 GDS/OASIS，并用 XOR 确认改动范围。
+  \item DRC 依据晶圆厂完整规则文件核查最终 GDS 的几何可制造性、天线效应与 CMP 金属密度；仅官方书面豁免的特定 IP 报错可放行。
+  \item LVS 通过层布尔提取版图网表图 $G_L$，与展平化简后的源网表图 $G_S$ 执行图同构比对，排查短路、开路与器件参数失配；ERC 检查浮空栅、衬底/阱接电与多驱动冲突。
+  \item CMP 要求金属密度落入窗口上下限以避免介质侵蚀与铜碟形凹陷；dummy fill 必须在最终寄生提取与 DRC 之前完成。
+  \item LEC 通过比较点配对与 Miter/SAT 证明逻辑锥功能等价（RTL vs. 网表或网表 vs. 网表），需正确约束扫描使能与时钟门控。
+  \item 流片前需逐项签署签核清单，合并交付完整 GDSII/OASIS，并通过版图 XOR 确认改动严格局限于预期区域。
 \end{enumerate}
 \end{summary}
 
@@ -577,12 +599,12 @@ DRC 干净、LVS 不过：比如两根本该相连的线之间少了一个通孔
 
 LVS 干净、DRC 不过：比如两根线连接全对，但它们离旁边一根无关的线只有最小间距的一半。没有碰上，所以没有短路，LVS 通过；但违反了间距规则，DRC 报错。或者某块金属面积太小、密度不够，都和连接关系无关。
 
-两种检查看的是不同的东西：DRC 看“形状合不合规”，LVS 看“连接对不对”，缺一不可。
+两种检查覆盖不同的物理与逻辑维度：DRC 核查几何与制造规则合规性，LVS 核查拓扑连接与器件参数一致性，两者缺一不可。
 
 \textbf{第 2 题。}
 版图比源网表少了 2 个线网，器件数一致，最可能是\textbf{短路}：版图里有两处（或一处三根线）把本应分开的线网连在了一起，提取后它们合并成一个线网，总数就少了。
 
-下一步：在 LVS 报告里找“一个版图线网对应多个源网表线网”的条目，找出是哪两个线网被短接；然后在版图查看工具里高亮这个线网，沿着它找到两根线接触的位置。常见位置是 ECO 改动处、手工修改过的地方、电源网络和信号线交界处。修好短路后重跑 LVS，再看是否还有别的问题。
+下一步：在 LVS 报告中检索单个版图线网对应多个源网表线网的条目，定位被短接的线网名；随后在版图查看工具中高亮该线网并沿拓扑追踪交汇处。常见短路点位于 ECO 修改区、手工修版位置以及电源网络与信号线交界处。修复短路后重跑 LVS，再排查剩余差异。
 
 \textbf{第 3 题。}
 窗口面积 $= 50 \times 50 = 2500\,\mu\text{m}^2$。M3 面积 $= 0.2 \times 50 = 10\,\mu\text{m}^2$。密度 $= 10/2500 = 0.4\%$，远低于 20\%。
@@ -603,7 +625,7 @@ LVS 干净、DRC 不过：比如两根线连接全对，但它们离旁边一根
   \item \textbf{LVS 和 ERC}：版图要和 ECO 后的网表一致；
   \item \textbf{IR/EM} 等，如果改动影响电源或大电流路径。
 \end{itemize}
-XOR 特别有用：金属层 ECO 的前提是\textbf{底层一张掩模都不变}。和上一版 GDS 做 XOR，可以确认：（1）FEOL 和不打算改的低层金属上的差异为 0，否则就要重做那些掩模，“只改金属”的前提被破坏；（2）有差异的金属层上，差异只出现在 ECO 改动的位置附近，没有意外改动。
+XOR 特别有用：金属层 ECO 的前提是\textbf{底层一张掩模都不变}。和上一版 GDS 做 XOR，可以确认：（1）FEOL 和不打算改的低层金属上的差异为 0，否则就需要重制对应掩模，违背仅改金属层的前提；（2）有差异的金属层上，差异只出现在 ECO 改动的位置附近，没有意外改动。
 
 \textbf{第 6 题。}
 原因：

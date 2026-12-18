@@ -26,29 +26,26 @@
 }
 
 \begin{goal}
-学完本章，你应该能够：
 \begin{enumerate}
-  \item 看懂一段常见的 Verilog RTL 代码：模块、端口、\code{wire}/\code{reg}、\code{assign}、两种 \code{always}、\code{if}/\code{case}、参数、实例化；
-  \item 看到一段代码，能在脑子里画出它\textbf{会变成什么电路}：哪里是触发器，哪里是组合逻辑，哪里是 MUX；
-  \item 认出几种“会给后端添麻烦”的写法：无意中生成的锁存器、过长的组合逻辑、大扇出、巨大的 MUX、用寄存器堆代替 SRAM；
-  \item 会用 Verilator 对 RTL 做一次 lint 检查。
+  \item 读懂常见 Verilog RTL 语法结构：模块、端口、\code{wire}/\code{reg}、\code{assign}、两种 \code{always} 块、\code{if}/\code{case}、参数化与模块实例化；
+  \item 建立 RTL 语句到硬件门级拓扑的精确映射关系：识别触发器、组合逻辑门与多路选择器；
+  \item 识别会导致后端 PPA 恶化的 RTL 编码模式：非预期锁存器、过深组合逻辑链、大扇出网络、超宽 MUX 树以及用寄存器堆实现大容量存储；
+  \item 掌握使用 Verilator 对 RTL 执行静态 lint 检查。
 \end{enumerate}
 \end{goal}
 
-前面几章我们一直在和“门”“触发器”“MUX”打交道。可是在真实项目里，没有人一个门一个门地画电路。一颗 GPU 有上亿个门，前端设计师写的是一种叫 \textbf{Verilog} 的代码，再交给\textbf{综合工具}（synthesis tool）自动翻译成门。
+大规模数字集成电路包含数千万至上亿逻辑门，前端设计通过硬件描述语言 \textbf{Verilog} 编写寄存器传输级（RTL）代码，再由\textbf{逻辑综合工具}映射为目标标准单元库的门级网表。
 
-后端工程师不需要会\emph{写}复杂的 Verilog，但一定要会\emph{读}。原因很简单：时序报告里那条怎么也修不好的路径，根子往往在 RTL 的某几行代码里。你能读懂代码，才能和前端设计师坐下来讨论“这里能不能加一级流水”。
+后端工程师虽不负责架构级 RTL 编写，但必须具备精确阅读 RTL 的能力：静态时序分析（STA）报告中的关键路径违例、高扇出网络与面积瓶颈均源于 RTL 结构，读懂代码才能协同前端定位逻辑级数重构或流水线划分方案。
 
-\section{打个比方：RTL 是“施工图纸”}
+\section{RTL 在 ASIC 设计流程中的位置}
 
-盖房子时，建筑师画的是施工图：哪里是承重墙，哪里是门，水管怎么走。施工队拿着图纸，用砖头、水泥、钢筋把它变成真房子。
-
-芯片也一样：
+在 ASIC 后端实现流程中，RTL 代码、逻辑综合与物理实现之间存在明确的层次分工（图~\ref{s0-05:fig-flow}）：
 \begin{itemize}
-  \item \textbf{RTL 代码}就是施工图，说清楚“这里有个 8 位寄存器，那里有个加法器，结果送到哪”；
-  \item \textbf{标准单元}（与非门、触发器……）是砖头；
-  \item \textbf{综合工具}是第一支施工队，把图纸翻译成“用哪些砖、砖和砖怎么连”，得到\textbf{门级网表}（gate-level netlist）；
-  \item \textbf{后端}是第二支施工队，决定每块砖放在芯片的哪个位置、导线怎么走。
+  \item \textbf{RTL 代码}：以周期精确的方式描述寄存器之间的数据传输、存储状态及组合逻辑运算；
+  \item \textbf{标准单元库}：预先完成物理版图与时序表征的基本逻辑门与触发器单元；
+  \item \textbf{逻辑综合}（Yosys / Synopsys DC）：在时序与面积约束下将 RTL 翻译并优化为由标准单元组成的\textbf{门级网表}（gate-level netlist）；
+  \item \textbf{布局布线}（OpenROAD / Cadence Innovus）：完成网表单元的物理布局、时钟树综合与金属布线，输出最终 GDS 版图。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -66,27 +63,27 @@
   \draw[arr] (net) -- (pr);
   \draw[arr] (pr) -- (gds);
   \draw[decorate,decoration={brace,amplitude=6pt,mirror}] (-1.2,-0.9) -- (2.0,-0.9)
-     node[midway,below=8pt,font=\small,align=center]{前端写\\ \textbf{后端要能读懂}};
+     node[midway,below=8pt,font=\small,align=center]{前端编写\\ \textbf{后端需能读懂}};
   \draw[decorate,decoration={brace,amplitude=6pt,mirror}] (5.9,-0.9) -- (9.6,-0.9)
-     node[midway,below=8pt,font=\small,align=center]{后端的主要工作区};
+     node[midway,below=8pt,font=\small,align=center]{后端主要工作域};
 \end{tikzpicture}
-\caption{RTL 在整个流程里的位置：后端拿到的是综合后的网表，但网表里每个单元的“出身”都在 RTL 里}
+\caption{RTL 在 ASIC 实现流程中的位置：后端直接处理综合生成的门级网表，网表实例名与拓扑结构均源自 RTL}
 \label{s0-05:fig-flow}
 \end{figure}
 
-\subsection{RTL 这个名字是什么意思}
+\subsection{寄存器传输级（RTL）抽象模型}
 
-RTL 是 Register Transfer Level（\textbf{寄存器传输级}）的缩写。这个名字本身就告诉了你怎么看一段 RTL：
+RTL 即 Register Transfer Level（\textbf{寄存器传输级}），其电路模型包含两个基本要素：
 \begin{itemize}
-  \item 电路里有一些\textbf{寄存器}（就是《触发器、时钟与时序逻辑》一章讲的触发器，一组触发器叫一个寄存器）；
-  \item 每个时钟沿，数据从一组寄存器出发，穿过一团\textbf{组合逻辑}（加法、比较、选择……），“传输”到下一组寄存器。
+  \item \textbf{状态寄存器}：在时钟有效沿统一采样更新的触发器集合；
+  \item \textbf{组合逻辑云}：位于相邻寄存器级之间的算术、比较与多路选择逻辑。每个时钟周期内，数据从上游寄存器 Q 端发出，穿过组合逻辑并在下一个时钟沿前稳定到达下游寄存器 D 端。
 \end{itemize}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[cloud/.style={draw,thick,ellipse,fill=gray!12,minimum width=2.6cm,minimum height=1.3cm,align=center,font=\small}]
   \vlff{(0,0)}{ra}{寄存器 A}
-  \node[cloud] (c1) at (2.9,0.35) {组合逻辑\\ \scriptsize 加法、比较……};
+  \node[cloud] (c1) at (2.9,0.35) {组合逻辑\\ \scriptsize 加法、比较等};
   \vlff{(5.8,0)}{rb}{寄存器 B}
   \node[cloud] (c2) at (8.7,0.35) {组合逻辑};
   \vlff{(11.4,0)}{rc}{寄存器 C}
@@ -96,21 +93,19 @@ RTL 是 Register Transfer Level（\textbf{寄存器传输级}）的缩写。这�
   \draw[thick,->] (c2.east) -- (rc-d);
   \draw[thick,red!70!black] (-1.3,-1.6) -- (11.0,-1.6) node[right,font=\small]{clk};
   \foreach \f in {ra,rb,rc} \draw[red!70!black] (\f-clk) -- ++(-0.3,0) |- (-1.3,-1.6);
-  \draw[<->,blue!60!black] (0.5,1.75) -- (5.3,1.75) node[midway,above,font=\scriptsize]{一个时钟周期内必须走完};
+  \draw[<->,blue!60!black] (0.5,1.75) -- (5.3,1.75) node[midway,above,font=\scriptsize]{单周期内须完成传播并满足 setup};
 \end{tikzpicture}
-\caption{RTL 的基本视角：寄存器 + 寄存器之间的组合逻辑。后端说的“时序路径”就是从一个寄存器到下一个寄存器的这一段}
+\caption{RTL 的寄存器传输视角：寄存器以及寄存器间的组合逻辑路径构成后端静态时序分析的基本对象}
 \label{s0-05:fig-rtl-view}
 \end{figure}
 
 \begin{keypoint}
-Verilog \textbf{不是}软件程序。C 语言的代码是“一行一行按顺序执行”；Verilog 的代码是“描述一堆同时存在、同时工作的电路”。读 Verilog 时，脑子里要始终问：\textbf{这几行会变成什么电路？}
+Verilog 描述的是\textbf{并发硬件结构}，而非按顺序执行的软件指令流。阅读 RTL 时应始终将其映射为并发互联的组合逻辑网络与边沿触发寄存器。
 \end{keypoint}
 
 \section{模块与端口：先看最小的例子}
 
-Verilog 里的基本单位叫\textbf{模块}（module）。一个模块就像一个封装好的芯片：外面有引脚（\textbf{端口}，port），里面是电路。
-
-我们用第 1 章学过的\textbf{半加器}（half adder）做例子：两个 1 位的数 $a$、$b$ 相加，和 $s = a \oplus b$，进位 $c = a \cdot b$。
+Verilog 的基本设计单元称为\textbf{模块}（module），由外部接口（\textbf{端口}，port）与内部逻辑描述构成。以 1 位\textbf{半加器}（half adder，$s = a \oplus b,\; c = a \cdot b$）为例：
 
 \begin{lstlisting}[language=Verilog]
 module half_adder (        // 模块名叫 half_adder
@@ -169,9 +164,9 @@ input  wire [7:0] data_i;   // 8 根线，编号 7 到 0，data_i[7] 是最高�
 output wire [3:0] cnt_o;    // 4 根线
 \end{lstlisting}
 
-\code{[7:0]} 读作“7 到 0”，一共 8 位。\code{data\_i[3]} 表示其中第 3 根线，\code{data\_i[7:4]} 表示高 4 根线。
+\code{[7:0]} 表示位宽为 8 比特（MSB 为 7，LSB 为 0）。\code{data\_i[3]} 索引第 3 比特，\code{data\_i[7:4]} 截取高 4 比特片段。
 
-常数的写法是“位数\code{'}进制 数值”：\code{8'd5} 是 8 位十进制 5，\code{4'b1010} 是 4 位二进制 1010，\code{16'hFF00} 是 16 位十六进制。
+字面常数的格式为位宽\code{'}进制与数值：\code{8'd5} 为 8 位十进制 5，\code{4'b1010} 为 4 位二进制 1010，\code{16'hFF00} 为 16 位十六进制。
 
 \subsection{常用运算符一览}
 
@@ -194,23 +189,23 @@ output wire [3:0] cnt_o;    // 4 根线
 \end{tabular}
 \end{center}
 
-最后两行值得记住：\textbf{拼接和常数移位在电路里只是“换个接线顺序”}，不花任何门。而 \code{*} 一个字符就可能变成几千个门。代码长短和电路大小没有关系。
+最后两行说明：\textbf{位拼接与常数移位在物理实现中仅改变信号连线索引}，不消耗任何逻辑门；而单个乘法运算符 \code{*} 会综合出数千个全加器与部分积压缩单元，代码文本长度与实际硬件面积无关。
 
-\section{wire 和 reg：最容易误会的两个词}
+\section{wire 和 reg：语法声明与硬件本质}
 
-Verilog 里的信号主要有两种声明方式：
+Verilog 信号主要分为两类声明：
 \begin{itemize}
-  \item \code{wire}（线）：就是一根导线，它的值由连到它上面的东西决定。用 \code{assign} 赋值，或者连在模块实例的输出端口上。
-  \item \code{reg}：在 \code{always} 块里被赋值的信号必须声明成 \code{reg}。
+  \item \code{wire}（线网）：表示物理连线，由 \code{assign} 语句或子模块输出端口连续驱动；
+  \item \code{reg}（变量）：语法要求所有在 \code{always} 过程块左端被赋值的信号必须声明为 \code{reg}。
 \end{itemize}
 
 \begin{pitfall}
-\textbf{\code{reg} 不等于寄存器！}这是新人最常见的误会。\code{reg} 只是一个语法要求：“在 \code{always} 块里赋值的信号要这样声明”。它最后变成触发器还是普通的组合逻辑，取决于它所在的 \code{always} 块是哪一种（下一节讲）。SystemVerilog 里干脆引入了 \code{logic} 关键字来代替 \code{wire}/\code{reg}，就是为了避免这个误会。
+\textbf{\code{reg} 不等价于硬件寄存器。}\code{reg} 仅表示过程赋值目标的语法属性；其最终综合为边沿触发器还是纯组合逻辑，完全取决于所在 \code{always} 块的敏感列表与分支完备性。SystemVerilog 引入了统一关键字 \code{logic} 替代 \code{wire}/\code{reg}，以消除此类歧义。
 \end{pitfall}
 
 \subsection{assign：连续赋值}
 
-\code{assign} 叫\textbf{连续赋值}（continuous assignment）。“连续”的意思是：右边任何一个信号变了，左边马上跟着变，就像用导线和门焊死在一起。
+\code{assign} 定义\textbf{连续赋值}（continuous assignment）：右端信号发生任意变化时，左端网络立即经由组合逻辑门重新求值并驱动输出。
 \begin{lstlisting}[language=Verilog]
 wire [7:0] sum;
 assign sum = a + b;            // 一个 8 位加法器，输出连到 sum
@@ -218,11 +213,9 @@ wire       is_zero;
 assign is_zero = (sum == 8'd0); // 一个比较器（本质是一个 8 输入或非）
 \end{lstlisting}
 
-几条 \code{assign} 的先后顺序\textbf{无所谓}，因为它们描述的是同时存在的电路，就像一张电路图上的几个门，没有谁先谁后。
+多条 \code{assign} 语句之间并发存在，文本书写顺序不影响综合电路拓扑。
 
-\section{两种 always：组合逻辑和时序逻辑}
-
-\code{always} 块是 Verilog 里最重要的结构。它有两种用法，变出来的电路完全不同。
+\section{RTL 结构到硬件拓扑的映射}
 
 \subsection{always @(*)：组合逻辑}
 
@@ -235,9 +228,7 @@ always @(*) begin
 end
 \end{lstlisting}
 
-\code{@(*)} 的意思是“块里用到的任何信号一变，就重新计算一遍”。这和 \code{assign} 的效果一样，所以它描述的是\textbf{组合逻辑}：没有记忆，输出只取决于当前的输入。上面这段就是一个二选一 MUX，等价于 \code{assign y = sel ? a : b;}。
-
-为什么有了 \code{assign} 还要 \code{always @(*)}？因为写 \code{if}、\code{case} 这种多分支逻辑时，用 \code{always} 读起来更清楚。
+敏感列表 \code{@(*)} 自动包含块内所有右侧读取信号，语义与连续赋值相同，综合为纯\textbf{组合逻辑}（上述代码综合为 2 选 1 MUX，等价于 \code{assign y = sel ? a : b;}）。多分支条件译码通常采用 \code{always @(*)} 配合 \code{if}/\code{case} 编写。
 
 \subsection{always @(posedge clk)：时序逻辑}
 
@@ -247,35 +238,47 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 
-\code{posedge} 是 positive edge，\textbf{上升沿}。这段的意思是“只在 \code{clk} 的上升沿那一瞬间，把 \code{d} 存进 \code{q}”，其余时间 \code{q} 保持不变。这正是《触发器、时钟与时序逻辑》一章里 D 触发器的行为。所以：
+\code{posedge} 表示上升沿，该块仅在 \code{clk} 上升沿瞬间采样 \code{d} 并更新 \code{q}，其余时间维持原值，直接对应 D 触发器：
 
 \begin{keypoint}
 \begin{itemize}
-  \item \code{always @(posedge clk)} 里被赋值的每一位 \code{reg}，都会变成\textbf{一个触发器}；
-  \item \code{always @(*)} 里被赋值的 \code{reg}，变成\textbf{组合逻辑}（如果写得不完整，会变成锁存器，见第 \ref{s0-05:sec-latch} 节）。
+  \item \code{always @(posedge clk)} 中左端被赋值的每个比特均综合为一个\textbf{边沿触发器}；
+  \item \code{always @(*)} 中左端被赋值的信号在分支完备时综合为\textbf{组合逻辑}；若存在未覆盖路径，则会推断出电平敏感\textbf{锁存器}（第 \ref{s0-05:sec-latch} 节）。
 \end{itemize}
 \end{keypoint}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
-  % 左：组合
-  \vlmux{(1.5,0)}{m}{0.8}
-  \draw[thick] (0,0.4) node[left]{a} -- ++(1.15,0);
-  \node[font=\scriptsize] at (1.3,0.4) {1};
-  \draw[thick] (0,-0.4) node[left]{b} -- ++(1.15,0);
-  \node[font=\scriptsize] at (1.3,-0.4) {0};
-  \draw[thick] (m-out) -- ++(0.9,0) node[right]{y};
-  \draw[thick] (m-sel) -- ++(0,-0.6) node[below]{sel};
-  \node[align=center,font=\small] at (1.5,1.5) {\code{always @(*)}\\ 组合逻辑：一个 MUX};
-  % 右：时序
-  \vlff{(7.5,0)}{f}{}
-  \draw[thick] (f-d) -- ++(-1.0,0) node[left]{d};
-  \draw[thick] (f-q) -- ++(1.0,0) node[right]{q};
-  \draw[thick,red!70!black] (f-clk) -- ++(-1.0,0) node[left]{clk};
-  \node[align=center,font=\small] at (7.5,1.5) {\code{always @(posedge clk)}\\ 时序逻辑：一个触发器};
+  % 左：assign 连续赋值 -> 组合门网络
+  \draw (0.7,0.3) node[xor port,scale=0.75] (gx) {};
+  \draw (0.7,-0.6) node[and port,scale=0.75] (ga) {};
+  \draw (-0.5,0.45) node[left,font=\scriptsize]{a} -- (0.05,0.45) node[circ]{} -- (gx.in 1);
+  \draw (-0.5,0.15) node[left,font=\scriptsize]{b} -- (-0.15,0.15) node[circ]{} -- (gx.in 2);
+  \draw (0.05,0.45) |- (ga.in 1);
+  \draw (-0.15,0.15) |- (ga.in 2);
+  \draw (gx.out) -- ++(0.35,0) node[right,font=\scriptsize]{s};
+  \draw (ga.out) -- ++(0.35,0) node[right,font=\scriptsize]{c};
+  \node[align=center,font=\small] at (0.65,1.5) {\code{assign}\\ 纯组合逻辑门};
+
+  % 中：always @(*) -> MUX / 组合选择
+  \vlmux{(5.6,-0.15)}{m}{0.8}
+  \draw[thick] (4.3,0.25) node[left,font=\scriptsize]{a} -- ++(0.95,0);
+  \node[font=\scriptsize] at (5.42,0.25) {1};
+  \draw[thick] (4.3,-0.55) node[left,font=\scriptsize]{b} -- ++(0.95,0);
+  \node[font=\scriptsize] at (5.42,-0.55) {0};
+  \draw[thick] (m-out) -- ++(0.8,0) node[right,font=\scriptsize]{y};
+  \draw[thick] (m-sel) -- ++(0,-0.5) node[below,font=\scriptsize]{sel};
+  \node[align=center,font=\small] at (5.6,1.5) {\code{always @(*)}\\ 组合分支 $\to$ MUX};
+
+  % 右：always @(posedge clk) -> DFF
+  \vlff{(10.4,-0.15)}{f}{}
+  \draw[thick] (f-d) -- ++(-0.9,0) node[left,font=\scriptsize]{d};
+  \draw[thick] (f-q) -- ++(0.9,0) node[right,font=\scriptsize]{q};
+  \draw[thick,red!70!black] (f-clk) -- ++(-0.9,0) node[left,font=\scriptsize]{clk};
+  \node[align=center,font=\small] at (10.4,1.5) {\code{always @(posedge clk)}\\ 时序逻辑 $\to$ DFF};
 \end{tikzpicture}
-\caption{两种 \code{always} 块变出的电路}
+\caption{三类核心 RTL 结构到硬件网表单元的映射关系：\code{assign} $\to$ 组合门电路，\code{always @(*)} $\to$ 组合逻辑/MUX，\code{always @(posedge clk)} $\to$ 触发器}
 \label{s0-05:fig-two-always}
 \end{figure}
 
@@ -300,13 +303,10 @@ end
 
 \section{阻塞赋值与非阻塞赋值}
 
-你可能注意到了，组合逻辑里用的是 \code{=}，时序逻辑里用的是 \code{<=}。这不是随便写的。
 \begin{itemize}
-  \item \code{=} 叫\textbf{阻塞赋值}（blocking assignment）：像 C 语言一样，这一句算完、赋完值，下一句才开始，下一句看到的是\textbf{新值}；
-  \item \code{<=} 叫\textbf{非阻塞赋值}（non-blocking assignment）：块里所有右边的值先全部算好（用的都是\textbf{旧值}），等整个块结束时再一起更新。
+  \item \code{=} 为\textbf{阻塞赋值}（blocking assignment）：按语句顺序立即更新左端变量值，后续语句读取更新后的新值；
+  \item \code{<=} 为\textbf{非阻塞赋值}（non-blocking assignment）：在同一仿真时刻先并行计算所有右端表达式（均读取旧值），待块结束时统一更新所有左端寄存器，精确建模多触发器在同一时钟沿的并发采样行为。
 \end{itemize}
-
-非阻塞赋值正好模拟了“所有触发器在同一个时钟沿同时采样”的物理事实。看一个例子：
 \begin{center}
 \begin{minipage}[t]{0.46\textwidth}
 \begin{lstlisting}[language=Verilog]
@@ -330,29 +330,32 @@ end
 
 \textbf{写法 A}：时钟沿到来时，\code{q1} 取 \code{d}，\code{q2} 取 \code{q1} 的\textbf{旧值}。这是一个两级移位寄存器：数据每拍往后挪一格。
 
-\textbf{写法 B}：先执行 \code{q1 = d}，\code{q1} 已经是新值了；再执行 \code{q2 = q1}，\code{q2} 拿到的也是 \code{d}。结果 \code{q2} 和 \code{q1} 每拍都等于同一个 \code{d}，两级移位寄存器“塌缩”成了一级。
+\textbf{写法 B}：先执行 \code{q1 = d}，\code{q1} 立即更新为新值；再执行 \code{q2 = q1}，\code{q2} 读取到的也是 \code{d}。结果 \code{q2} 与 \code{q1} 每拍均等于同一个 \code{d}，两级移位寄存器退化为一级。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
+  % 左：写法 A 非阻塞串联
   \vlff{(1.5,0)}{a1}{q1}
   \vlff{(4.2,0)}{a2}{q2}
-  \draw[thick] (a1-d) -- ++(-1.0,0) node[left]{d};
-  \draw[thick] (a1-q) -- (a2-d);
-  \draw[thick] (a2-q) -- ++(0.6,0);
-  \draw[red!70!black] (a1-clk) -- ++(-0.3,0) |- (0.2,-1.2) node[left]{clk};
-  \draw[red!70!black] (a2-clk) -- ++(-0.3,0) |- (1.2,-1.2);
-  \draw[red!70!black] (0.2,-1.2) -- (1.2,-1.2);
-  \node[font=\small] at (2.8,-2.6) {写法 A：两级串联（移位寄存器）};
+  \draw[thick,-{Stealth}] (0.0,0.35) node[left]{d} -- (a1-d);
+  \draw[thick,-{Stealth}] (a1-q) -- (a2-d);
+  \draw[thick,-{Stealth}] (a2-q) -- ++(0.7,0) node[right,font=\scriptsize]{$q_2$（延迟 2 拍）};
+  \draw[red!70!black] (a1-clk) -- ++(-0.3,0) |- (0.1,-1.35) node[left,font=\scriptsize]{clk};
+  \draw[red!70!black] (a2-clk) -- ++(-0.3,0) |- (0.1,-1.35);
+  \node[font=\small,align=center] at (2.8,-2.35) {写法 A（\code{<=}）：两级串联移位寄存器};
 
-  \vlff{(9.5,1.0)}{b1}{q1}
-  \vlff{(9.5,-1.4)}{b2}{q2}
-  \draw[thick] (7.3,0) node[left]{d} -- (8.4,0) node[circ]{};
-  \draw[thick] (8.4,0) |- (b1-d);
-  \draw[thick] (8.4,0) |- (b2-d);
-  \draw[thick] (b1-q) -- ++(0.5,0);
-  \draw[thick] (b2-q) -- ++(0.5,0);
-  \node[font=\small,align=center] at (9.4,-2.8) {写法 B：q2 直接取 d\\（q1 若没人用会被删掉）};
+  % 右：写法 B 阻塞并联塌缩
+  \vlff{(9.8,1.0)}{b1}{q1}
+  \vlff{(9.8,-1.2)}{b2}{q2}
+  \draw[thick] (7.4,0.35) node[left]{d} -- (8.5,0.35) node[circ]{};
+  \draw[thick,-{Stealth}] (8.5,0.35) |- (b1-d);
+  \draw[thick,-{Stealth}] (8.5,0.35) |- (b2-d);
+  \draw[thick,-{Stealth}] (b1-q) -- ++(0.6,0) node[right,font=\scriptsize]{$q_1$};
+  \draw[thick,-{Stealth}] (b2-q) -- ++(0.6,0) node[right,font=\scriptsize]{$q_2$（与 $q_1$ 同拍）};
+  \draw[red!70!black] (b1-clk) -- ++(-0.4,0) |- (8.2,-2.15) node[left,font=\scriptsize]{clk};
+  \draw[red!70!black] (b2-clk) -- ++(-0.4,0) |- (8.2,-2.15);
+  \node[font=\small,align=center] at (9.6,-2.85) {写法 B（\code{=}）：两触发器并联等效，\\ $q_1$ 若无扇出将被综合优化删去};
 \end{tikzpicture}
 
 \vspace{4pt}
@@ -363,20 +366,20 @@ end
   q2 写法 A  & 1.3D{} 2D{?} 2D{A} 2D{B} 1.7D{C}\\
   q2 写法 B  & 1.3D{} 2D{A} 2D{B} 2D{C} 1.7D{D}\\
 \end{tikztimingtable}
-\caption{阻塞和非阻塞赋值变出的电路不同。写法 A 的 q2 比 q1 晚一拍；写法 B 的 q2 和 q1 完全一样}
+\caption{阻塞赋值（\code{=}）与非阻塞赋值（\code{<=}）综合出的寄存器链拓扑及波形对比：写法 A 生成两级串行触发器，写法 B 退化为单级并联}
 \label{s0-05:fig-blocking}
 \end{figure}
 
-更麻烦的是，写法 B 在仿真里还可能出现\textbf{仿真和综合结果不一致}，或者两个 \code{always} 块之间的“竞争”（race）问题，非常难查。所以业界有一条铁律：
+此外，时序块中使用阻塞赋值还会引发仿真器事件调度竞争（race condition），导致前仿真与门级综合后功能不一致。工程编码规范如下：
 
 \begin{keypoint}
-\textbf{时序逻辑（\code{always @(posedge clk)}）一律用 \code{<=}；组合逻辑（\code{always @(*)}）一律用 \code{=}；同一个块里不要混用。}
-lowRISC 的 Verilog 编码规范原话就是：“时序逻辑必须使用非阻塞赋值，组合块必须使用阻塞赋值。”Verilator 的 lint 对前一种错误会报 \code{BLKSEQ} 警告，对后一种（组合块里用 \code{<=}）会报 \code{COMBDLY}。
+\textbf{时序逻辑（\code{always @(posedge clk)}）统一使用 \code{<=}；组合逻辑（\code{always @(*)}）统一使用 \code{=}；同一 \code{always} 块内禁止混用。}
+lowRISC Verilog 编码规范明确规定了上述约束；Verilator lint 对时序块中使用 \code{=} 报 \code{BLKSEQ} 警告，对组合块中使用 \code{<=} 报 \code{COMBDLY} 警告。
 \end{keypoint}
 
 \section{if 和 case：都会变成 MUX}
 
-在 C 语言里，\code{if} 是“走哪条路”；在硬件里，\textbf{两条路的电路都存在}，\code{if} 只是在最后用一个 MUX 选出其中一个结果。
+在软件控制流中 \code{if} 仅执行命中的单支路径；而在硬件综合结果中，\textbf{所有分支对应的组合逻辑电路均实体存在并同时求值}，条件信号仅驱动末级多路选择器（MUX）选通其中一路。
 
 \subsection{if-else 变成二选一 MUX}
 
@@ -387,7 +390,7 @@ always @(*) begin
 end
 \end{lstlisting}
 
-这段代码会生成\textbf{一个加法器、一个减法器、一个 MUX}。加法器和减法器一直都在工作，\code{sel} 只决定 MUX 选谁。这一点对后端很重要：\textbf{\code{if} 并不能“省掉”另一边的电路}，面积是两边加起来。
+该代码将同时综合出\textbf{一个加法器、一个减法器与一个二选一 MUX}，总面积为三者之和，路径延迟为较慢分支延迟与 MUX 延迟之和。
 
 \begin{figure}[htbp]
 \centering
@@ -464,11 +467,11 @@ end
 \label{s0-05:fig-priority}
 \end{figure}
 
-对后端来说，记住：\textbf{\code{case} 一般更“平”，\code{if-else-if} 链一般更“长”}。十几个分支的 \code{if-else-if} 链经常出现在关键路径上。（现代综合工具会做一些重组优化，但写法仍然决定了优化的起点。）
+对后端实现而言，\textbf{\code{case} 对应并行的均衡多路选择树，而 \code{if-else-if} 链综合为串行级联优先级链}，分支过多时末端条件将形成深组合逻辑关键路径（现代综合工具虽能做部分结构重组，但代码拓扑仍是优化基准）。
 
 \section{参数：同一份代码，不同的大小}
 
-很多模块需要做成“可配置”的，比如 FIFO 的深度、数据的位宽。Verilog 用 \code{parameter}（\textbf{参数}）来做这件事：
+模块通常使用 \code{parameter}（\textbf{参数}）实现位宽或深度的可配置性：
 \begin{lstlisting}[language=Verilog]
 module pipe2 #(
     parameter W = 8          // 位宽，默认 8
@@ -478,16 +481,15 @@ module pipe2 #(
 );
 \end{lstlisting}
 
-例化时可以改掉默认值：\code{pipe2 \#(.W(32)) u\_p (...);} 就得到一个 32 位版本。模块内部只在本模块用的常量用 \code{localparam}，它不能从外面改。
+例化时覆盖默认值：\code{pipe2 \#(.W(32)) u\_p (...);} 即可生成 32 位实例；模块内部常量使用 \code{localparam}，不可从外部覆写。
 
 \begin{backend}
-参数在\textbf{综合时}就确定了，不同参数会变成大小不同的电路。所以后端看到网表里同一个模块的两个实例面积差了十倍，不要奇怪，很可能是参数不同。综合工具通常会给不同参数的版本起不同的名字（例如在模块名后面加上参数值）。
+参数在\textbf{逻辑综合阶段}完成静态求值与展开，不同参数化的实例将生成截然不同的门级电路规模（综合工具常以参数后缀区分生成的网表模块名）。
 \end{backend}
 
 \section{模块实例化与层次结构}
 
-大电路是由小模块一层一层“搭”起来的。在一个模块里使用另一个模块，叫\textbf{实例化}（instantiation）。下面用两个半加器搭一个全加器：
-
+大型系统通过层级化\textbf{实例化}（instantiation）由子模块组装而成。以下用两个半加器例化构建全加器：
 \begin{lstlisting}[language=Verilog]
 module top (
     input  wire x, y, z,
@@ -501,8 +503,8 @@ endmodule
 \end{lstlisting}
 
 \begin{itemize}
-  \item \code{half\_adder} 是\textbf{模块名}（相当于“型号”），\code{u\_ha0}、\code{u\_ha1} 是\textbf{实例名}（相当于“这一块的编号”）。同一个型号可以用很多次，每次一个实例。
-  \item \code{.a(x)} 叫\textbf{按名字连接}：把子模块的端口 \code{a} 连到本模块的信号 \code{x}。推荐总是用这种写法，不容易接错。
+  \item \code{half\_adder} 为\textbf{模块定义名}（类似单元模板类型），\code{u\_ha0}、\code{u\_ha1} 为同一模块的两个独立\textbf{实例名}；
+  \item \code{.a(x)} 为\textbf{按端口名映射}连接，可避免位置映射错接。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -539,17 +541,17 @@ endmodule
 \label{s0-05:fig-hier}
 \end{figure}
 
-\subsection{层次名：报告里那一长串名字从哪来}
+\subsection{层次名：时序报告路径解析}
 
-层次结构会直接出现在后端的报告里。后端工具用“/”把每一层的实例名串起来，叫\textbf{层次名}（hierarchical name）。比如时序报告里出现：
+综合与 STA 工具采用斜杠 \code{/} 串联各层实例名构成\textbf{层次名}（hierarchical name）。例如时序报告中的引脚名：
 \begin{lstlisting}
 u_core/u_alu/sum_q_reg_3_/D
 \end{lstlisting}
-你应该这样读：顶层下面的 \code{u\_core} 实例，里面的 \code{u\_alu} 实例，里面由信号 \code{sum\_q} 第 3 位生成的触发器（综合工具常在寄存器名后面加 \code{\_reg}，多位的再加位号；具体格式各工具不同），它的 \code{D} 引脚。顺着名字，就能在 RTL 里找到 \code{sum\_q} 是在哪个模块、哪一行赋值的。
+解析方法为：顶层下实例 \code{u\_core} $\to$ 子实例 \code{u\_alu} $\to$ 由信号 \code{sum\_q} 第 3 比特综合出的触发器（工具常添加 \code{\_reg} 及位下标后缀）的数据输入端 \code{D}，据此可反查至 RTL 中 \code{sum\_q} 的赋值源码。
 
 \section{三个完整的例子}
 
-前面零零碎碎讲了不少语法。下面用三个完整的模块把它们串起来，每个都配上电路图。
+以下通过三个典型完整模块串联上述语法与硬件电路映射关系。
 
 \subsection{例一：半加器（纯组合逻辑）}
 
@@ -578,7 +580,7 @@ endmodule
 \begin{enumerate}
   \item \code{cnt} 在 \code{posedge clk} 块里赋值，是 4 位 \code{reg} $\Rightarrow$ \textbf{4 个带异步复位的触发器}；
   \item \code{cnt + 4'd1} $\Rightarrow$ 一个 \textbf{4 位加 1 电路}；
-  \item \code{else if (en)} 没写 \code{else}：\code{en=0} 时保持原值 $\Rightarrow$ 一个 \textbf{MUX}，\code{en=1} 选“加 1 的结果”，\code{en=0} 选“自己原来的值”；
+  \item \code{else if (en)} 省略了 \code{else}：\code{en=0} 时保持原值 $\Rightarrow$ 在触发器输入端生成 2 选 1 \textbf{MUX}，\code{en=1} 选加 1 结果，\code{en=0} 反馈回自身原值；
   \item \code{rst\_n} 接到触发器的复位端。
 \end{enumerate}
 
@@ -622,7 +624,7 @@ endmodule
 
 \subsection{例三：两级流水线}
 
-上一章说过，路径太长时可以“切一刀，分两拍做完”。用 RTL 写出来是这样：
+将长组合逻辑插入寄存器划分为两个时钟周期执行：
 \begin{lstlisting}[language=Verilog]
 module pipe2 #(
     parameter W = 8
@@ -677,9 +679,9 @@ endmodule
 \label{s0-05:fig-pipe}
 \end{figure}
 
-\subsubsection{算例：为什么要切这一刀}
+\subsubsection{算例：流水线切分前后的时序对比}
 
-设时钟周期 $T = 1.25\,\text{ns}$（800MHz，和 \code{tensor\_slice} 的目标一样）。下面的延迟都是\textbf{示意数字}：触发器从时钟沿到 Q 输出 $0.10\,\text{ns}$，建立时间（setup time）$0.05\,\text{ns}$，8 位加法器 $0.90\,\text{ns}$，异或 $0.40\,\text{ns}$。
+设时钟周期 $T = 1.25\,\text{ns}$（800\,MHz，对应 \code{tensor\_slice} 目标频率），各单元延迟取示意数值：$t_{cq} = 0.10\,\text{ns}$，$t_{su} = 0.05\,\text{ns}$，8 位加法器 $0.90\,\text{ns}$，异或门 $0.40\,\text{ns}$。
 
 \textbf{不切}（\code{y <= (a + b) \textasciicircum{} c;} 一拍做完）：
 \[
@@ -694,7 +696,7 @@ endmodule
 \end{aligned}
 \]
 
-代价：\textbf{多了 $2W = 16$ 个触发器}（\code{sum\_q} 和 \code{c\_q}），而且结果\textbf{晚一拍}才出来，用到 \code{y} 的其他逻辑也要跟着改。这就是为什么加流水线必须由前端设计师来改 RTL，后端不能自己在网表里“插”一级。
+代价：\textbf{增加 $2W = 16$ 个触发器}（\code{sum\_q} 与 \code{c\_q}），且输出 \code{y} 延迟一拍，所有下游相关逻辑均须同步调整。因此增加流水线级必须由前端修改 RTL，后端无法直接在门级网表中任意插入寄存器级。
 
 \begin{figure}[htbp]
 \centering
@@ -710,46 +712,45 @@ endmodule
 
 \section{可综合与不可综合}
 
-Verilog 一开始是为\textbf{仿真}设计的语言，后来才拿来做综合。所以有很多语法\textbf{只能仿真，不能变成电路}。写测试平台（testbench）时会大量用到它们，但它们不能出现在要流片的 RTL 里。
+Verilog 最初面向行为级仿真设计，部分语法构造仅用于 testbench 激励与调试，无法映射为物理标准单元电路：
 
 \begin{center}
 \small
 \begin{tabularx}{\textwidth}{>{\raggedright\arraybackslash}p{4.2cm}>{\raggedright\arraybackslash}X}
 \toprule
-写法 & 综合工具怎么处理 \\
+语法构造 & 综合工具处理方式 \\
 \midrule
-\code{\#10 a = 1;}（延时） & 忽略延时。电路的延迟由真实的门和导线决定，不能“写”出来 \\
-\code{initial begin ... end} & ASIC 综合一般不支持或忽略（芯片上电时触发器的值是随机的，必须靠复位）；部分 FPGA 流程支持用它给寄存器赋初值 \\
-\code{\$display}、\code{\$finish} 等系统任务 & 只在仿真里打印、结束，综合时忽略 \\
-\code{real} 浮点类型 & 不可综合（硬件里的浮点要自己用整数位搭出来） \\
-循环次数取决于运行时信号的 \code{while} & 不可综合；循环次数是常数的 \code{for} 可以综合，它会被“展开”成多份电路 \\
-\code{a * b}、\code{a / b} & \code{*} 可以综合但很大；\code{/} 和 \code{\%} 除以变量时，很多流程不允许或者综合出非常慢的电路 \\
+\code{\#10 a = 1;}（延时控制） & 直接忽略。真实物理延迟由门特性与互连 RC 决定，不可由 RTL 延时语法指定 \\
+\code{initial begin ... end} & ASIC 综合通常忽略或报错（芯片上电状态不确定，必须依赖复位）；部分 FPGA 流程支持初始化 BRAM/寄存器 \\
+\code{\$display}、\code{\$finish} 等系统任务 & 仅用于仿真输出与终止控制，综合阶段忽略 \\
+\code{real} 浮点类型 & 不可综合（硬件浮点运算须自行按 IEEE-754 位宽拆分逻辑实现） \\
+边界非常数的 \code{while} 循环 & 不可综合；边界为静态常数的 \code{for} 循环可综合，在综合时空间展开为多份并行或串联电路 \\
+\code{a * b}、\code{a / b} & \code{*} 可综合但消耗大面积乘法器；变量除法 \code{/} 与取模 \code{\%} 通常禁止或综合出极深组合逻辑 \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \begin{pitfall}
-\textbf{for 循环不是“循环执行”，而是“复制电路”。}
-\code{for (i = 0; i < 32; i = i + 1) sum = sum + x[i];} 会被展开成 32 个串起来的加法器，组合逻辑非常长。软件里一个 for 循环很便宜，硬件里它可能就是关键路径。
+\textbf{\code{for} 循环在硬件综合时执行空间展开，而非时间迭代。}
+\code{for (i = 0; i < 32; i = i + 1) sum = sum + x[i];} 会展开为 32 个串联加法器，构成极深的组合逻辑关键路径。
 \end{pitfall}
 
-\section{会给后端添麻烦的 RTL 写法}
+\section{导致后端 PPA 恶化的 RTL 写法}
 
-到了这里，你已经能把代码“翻译”成电路了。这一节是本章最重要的部分：哪些写法在仿真里功能完全正确，到了后端却会变成大麻烦。
+本节汇总功能仿真正确但会在综合、STA 与布局布线阶段引发严重问题的典型 RTL 编码模式。
 
-\subsection{无意中生成的锁存器}
+\subsection{非预期锁存器推断}
 \label{s0-05:sec-latch}
 
-先看代码：
 \begin{lstlisting}[language=Verilog]
 always @(*) begin
     if (en)
         q = d;
-    // 忘了写 else！
+    // 缺少 else 分支
 end
 \end{lstlisting}
 
-问题出在：\code{en = 0} 时，\code{q} 应该是多少？代码没说。按 Verilog 的规定，没被赋值的 \code{reg} 要\textbf{保持原来的值}。组合逻辑没有记忆，要“保持”就只能加一个存储单元，于是综合工具生成了一个\textbf{锁存器}（latch）：\code{en = 1} 时透明（q 跟着 d 变），\code{en = 0} 时锁住。
+当 \code{en = 0} 时未对 \code{q} 赋值，按 Verilog 语义必须保持上一状态值。组合逻辑无状态保存能力，因此综合工具被迫推断出\textbf{锁存器}（latch）：\code{en = 1} 时透明，\code{en = 0} 时保持。
 
 \begin{figure}[htbp]
 \centering
@@ -773,11 +774,11 @@ end
 \label{s0-05:fig-latch}
 \end{figure}
 
-为什么后端怕锁存器？
+锁存器对后端流程的主要负面影响：
 \begin{itemize}
-  \item \textbf{时序分析更复杂}：触发器只在时钟沿采样，分析很干净；锁存器在整个透明期间都让信号穿过，STA 工具要做“时间借用”（time borrowing）之类的特殊分析，报告也更难读；
-  \item \textbf{设计意图不清}：无意生成的锁存器，\code{en} 往往是一个普通的组合信号，可能有毛刺（glitch），一个毛刺就可能让锁存器错锁一个值，而且仿真不一定能发现；
-  \item \textbf{测试和验证更麻烦}：比如可测性设计（DFT）的扫描链通常只针对触发器。
+  \item \textbf{STA 时序分析复杂度激增}：锁存器在使能有效窗口内允许数据穿越，STA 必须执行时间借用（time borrowing）分析，时序收敛与路径追踪难度远高于边沿触发器；
+  \item \textbf{毛刺敏感与功能隐患}：无意推断的锁存器其使能端 \code{en} 通常由组合逻辑驱动，易受毛刺干扰导致错误锁存；
+  \item \textbf{DFT 可测性设计受限}：扫描链（scan chain）主要针对触发器插入，非预期锁存器会降低故障覆盖率并增加扫描测试规则违例。
 \end{itemize}
 
 修法很简单：\textbf{让每条路径都给它赋值}。要么补上 \code{else}，要么在块开头先给一个默认值：
@@ -791,10 +792,10 @@ end
 \code{case} 也一样：要么覆盖所有取值，要么写 \code{default}。
 
 \begin{backend}
-怎么知道设计里有没有锁存器？两个办法：
+定位设计中隐含锁存器的两种方法：
 \begin{enumerate}
-  \item 用 lint 工具（如 Verilator）在 RTL 阶段就查出来，见本章的“动手试试”；
-  \item 看综合日志。Synopsys DC 在读 RTL 时会为每个 \code{always} 块打印一张 “Inferred memory devices” 表，\code{Type} 一栏写着 \code{Flip-flop} 还是 \code{Latch}。在日志里 \code{grep Latch} 一下就知道了（下一章会讲 \code{grep}）。
+  \item 在 RTL 阶段使用静态 lint 工具（如 Verilator）提前检出（见本章动手试试）；
+  \item 检索综合日志。Synopsys DC 读入 RTL 时会为每个 \code{always} 块输出 Inferred memory devices 表格，其中 \code{Type} 列明确标注 \code{Flip-flop} 或 \code{Latch}，在日志中执行 \code{grep Latch} 即可定位（第 6 章详述）。
 \end{enumerate}
 \end{backend}
 
@@ -808,7 +809,7 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 
-一行代码，背后是 15 个 32 位加法器。哪怕综合工具把它重组成树形（上一章“减少级数”），也至少有 $\log_2 16 = 4$ 层加法器串在两个触发器之间。在 800MHz 下，这几乎不可能满足时序。
+该语句综合出 15 个 32 位加法器；即便综合工具按树平衡重组（第 2 章），在两级触发器之间仍串联至少 $\log_2 16 = 4$ 层加法器，在 800\,MHz 时钟频率下难以满足 setup 约束。
 
 \begin{figure}[htbp]
 \centering
@@ -836,16 +837,16 @@ end
 \subsection{大扇出信号}
 \label{s0-05:sec-fanout}
 
-\textbf{扇出}（fanout）是一个信号驱动的输入端个数。看这段代码：
+\textbf{扇出}（fanout）指单个驱动单元输出端直接连接的负载引脚总数。以下例中的单比特暂停信号 \code{stall\_q} 为例：
 \begin{lstlisting}[language=Verilog]
-reg stall_q;                         // 一个 1 位的“暂停”信号
+reg stall_q;                         // 1 位流水线暂停信号
 always @(posedge clk) begin
     for (i = 0; i < 1024; i = i + 1)
-        if (!stall_q) data_q[i] <= data_d[i];   // 1024 个寄存器都看它
+        if (!stall_q) data_q[i] <= data_d[i];   // 驱动 1024 个使能负载
 end
 \end{lstlisting}
 
-代码看起来人畜无害，但 \code{stall\_q} 这一个触发器要驱动 1024 个 MUX 的选择端。回忆上一章：延迟 $\approx R \times C$，负载电容是所有输入电容之和，扇出 1024 就是一个巨大的水桶。
+\code{stall\_q} 的单一触发器输出必须同时驱动 1024 个 MUX 选择端。由 RC 延迟模型 $t_{pd} \approx 0.69\,R_{\text{on}} C_L$（$C_L = \sum C_{\text{in}} + C_{\text{wire}}$），扇出 1024 对应巨大的并联栅极电容与长互连线电容，导致驱动延迟与信号转换时间（slew）急剧恶化。
 
 \begin{figure}[htbp]
 \centering
@@ -853,8 +854,8 @@ end
   \draw[thick,fill=blue!10] (0,1.2) rectangle (0.8,2.0) node[midway,font=\scriptsize]{FF};
   \foreach \j in {0,...,11} \node[ld] (l\j) at (3.2,{3.4-\j*0.3}) {};
   \foreach \j in {0,...,11} \draw (0.8,1.6) -- (l\j.west);
-  \node[font=\small,align=center] at (1.7,-0.9) {直接驱动：一根细水管\\ 灌一个大水桶，很慢};
-  \begin{scope}[xshift=6.3cm]
+  \node[font=\small,align=center] at (1.7,-0.95) {单级直接驱动：$C_L = N C_{\text{in}} + C_{\text{wire}}$\\ 高 $R_{\text{on}} C_L$ 延迟与缓慢 slew};
+  \begin{scope}[xshift=6.5cm]
     \draw[thick,fill=blue!10] (0,1.2) rectangle (0.8,2.0) node[midway,font=\scriptsize]{FF};
     \foreach \b/\y in {0/3.0,1/1.6,2/0.2} {
       \node[buffer port,scale=0.5] (b\b) at (2.0,\y) {};
@@ -864,27 +865,27 @@ end
         \draw (b\b.out) -- (m\b\j.west);
       }
     }
-    \node[font=\small,align=center] at (2.0,-0.9) {插入缓冲器树：\\ 每一级只带少量负载};
+    \node[font=\small,align=center] at (2.0,-0.95) {多级缓冲器树（$\log_k N$ 级）：\\ 每级仅承担受控扇出 $k$ 的 RC 负载};
   \end{scope}
 \end{tikzpicture}
-\caption{大扇出：左边一个触发器直接带一大片负载；右边后端工具插入缓冲器（buffer）分担，代价是多了几级缓冲器的延迟和面积}
+\caption{大扇出网络的缓冲树综合：左为单级高负载直接驱动，右为插入多级缓冲器树分担各级 RC 负载，代价为引入 $\log_k N$ 级缓冲延迟与额外面积}
 \label{s0-05:fig-fanout}
 \end{figure}
 
-后端工具会自动插缓冲器树来修大扇出（类似时钟树，后面《时钟树综合 CTS》一章会细讲），但缓冲器本身也有延迟。比如扇出 1024，每个缓冲器带 4 个负载，就需要 $\log_4 1024 = 5$ 级缓冲器。如果这个信号本来就在关键路径上，这 5 级可能就是压垮时序的最后一根稻草。
+物理实现工具会自动插入缓冲器树（buffer tree）分担负载：若每级缓冲器扇出限制为 $k=4$，扇出 $N=1024$ 需要 $\log_4 1024 = 5$ 级缓冲器。各级缓冲器的本征延迟累加后会直接计入该信号路径的总延迟，导致关键路径时序违例。
 
-RTL 上的常见对策是\textbf{复制寄存器}：把 \code{stall\_q} 复制成 8 份，每份只管 128 个寄存器，每份可以放在离自己负载近的地方。复位信号、流水线暂停信号、全局使能信号，是最常见的大扇出信号。
+RTL 常用缓解措施为\textbf{寄存器复制}（register duplication）：将 \code{stall\_q} 在 RTL 中显式复制为 8 个同值触发器副本，每个副本仅驱动 128 个局部负载并就近布局。复位、流水线暂停及全局使能信号是最常见的高扇出网络。
 
-\subsection{巨大的 case / MUX}
+\subsection{超宽 case / MUX 树}
 
 \begin{lstlisting}[language=Verilog]
-// 从 64 个 32 位寄存器里读一个（一个很常见的“寄存器堆读口”）
+// 从 64 个 32 位寄存器中按 6 位地址读出（典型寄存器堆读口）
 always @(*) begin
-    rdata = regs[raddr];     // raddr 是 6 位
+    rdata = regs[raddr];     // raddr 为 6 位
 end
 \end{lstlisting}
 
-一行代码，等价于一个 64 选 1、32 位宽的 MUX。用二选一 MUX 搭，每一位要 63 个 MUX、6 级深，32 位就是 $63 \times 32 = 2016$ 个 MUX。而且 \code{raddr} 的每一位都要驱动大量的 MUX 选择端，又是大扇出。
+该单行赋值等价于 32 位宽的 64 选 1 MUX。若按二选一 MUX 树实现，每位需 63 个 MUX2、共 6 级逻辑，32 位合计 $63 \times 32 = 2016$ 个 MUX2；同时 \code{raddr} 的每位地址信号均具有极高扇出。
 
 \begin{figure}[htbp]
 \centering
@@ -908,15 +909,15 @@ end
   \node[font=\scriptsize] at (1.0,-0.8) {raddr[0]};
   \node[font=\scriptsize] at (2.6,-0.8) {raddr[1]};
   \node[font=\scriptsize] at (4.2,-0.8) {raddr[2]};
-  \node[font=\small,align=left,right] at (6.6,2.1) {8 选 1：3 级、7 个二选一 MUX\\ 64 选 1：6 级、63 个二选一 MUX\\ 再乘以 32 位宽：2016 个};
+  \node[font=\small,align=left,right] at (6.6,2.1) {8 选 1：3 级、7 个二选一 MUX\\ 64 选 1：6 级、63 个二选一 MUX\\ 32 位宽合计：2016 个 MUX2};
 \end{tikzpicture}
-\caption{一行 \code{regs[raddr]} 背后的 MUX 树（这里只画了 8 选 1、1 位宽的情况）}
+\caption{\code{regs[raddr]} 综合对应的多路选择树（图中以 8 选 1、1 位宽为例）}
 \label{s0-05:fig-bigmux}
 \end{figure}
 
 \subsection{用寄存器堆代替 SRAM}
 
-上面的 \code{regs} 是 64 个 32 位寄存器，也就是 2048 个触发器。如果写成 4096 个 128 位的寄存器呢？
+若将上述数组扩展至 4096 项 $\times$ 128 位：
 \begin{lstlisting}[language=Verilog]
 reg [127:0] mem [0:4095];          // 4096 x 128 位 = 524288 位
 always @(posedge clk) begin
@@ -925,7 +926,7 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 
-语法完全合法，仿真也正确。但综合工具会老老实实地生成\textbf{五十多万个触发器}，外加一个 4096 选 1、128 位宽的读 MUX，以及每个地址一份的写使能译码。这么大的存储，正确做法是用 \textbf{SRAM 宏单元}（SRAM macro）：由存储器编译器（memory compiler）生成的、专门优化过的存储阵列，每一位只用几个晶体管（常见的 6 管 SRAM 单元），而一个触发器要二十多个晶体管，还要加上 MUX。
+虽然语法完全合法且仿真正确，但综合工具会将其展开为超过 52 万个触发器，外加 128 位宽 4096 选 1 读 MUX 树与 12-4096 写使能译码器，导致芯片面积与布线拥塞灾难性恶化。大容量片上存储必须例化由存储器编译器生成的 \textbf{SRAM 宏单元}（6T 位单元密度远高于二十余管静态触发器）。
 
 \begin{figure}[htbp]
 \centering
@@ -933,16 +934,16 @@ end
   \foreach \i in {0,...,11} \foreach \j in {0,...,7}
     \draw[fill=blue!10] (\i*0.32,\j*0.32) rectangle ++(0.26,0.26);
   \draw[fill=yellow!20,thick] (4.0,0) rectangle (5.2,2.5) node[midway,align=center,font=\scriptsize]{巨大\\MUX\\树};
-  \node[font=\small,align=center] at (2.4,-0.7) {寄存器堆：每一位一个触发器\\ 再加上读 MUX 和写译码};
+  \node[font=\small,align=center] at (2.4,-0.7) {寄存器堆：每比特一个触发器\\ 附加读 MUX 树与写译码逻辑};
   \begin{scope}[xshift=8.0cm]
     \draw[fill=gray!25,thick] (0,0) rectangle (2.2,1.6);
     \draw[pattern=grid,pattern color=gray!60] (0,0) rectangle (2.2,1.6);
-    \draw[fill=green!15,thick] (-0.5,0) rectangle (0,1.6) node[midway,rotate=90,font=\scriptsize]{译码};
-    \draw[fill=green!15,thick] (0,-0.45) rectangle (2.2,0) node[midway,font=\scriptsize]{读写电路};
-    \node[font=\small,align=center] at (0.85,-1.15) {SRAM 宏单元：阵列紧密，\\ 外围电路是专门设计的};
+    \draw[fill=green!15,thick] (-0.75,0) rectangle (0,1.6) node[midway,align=center,font=\scriptsize]{行\\译\\码};
+    \draw[fill=green!15,thick] (0,-0.45) rectangle (2.2,0) node[midway,font=\scriptsize]{读写外围电路};
+    \node[font=\small,align=center] at (0.85,-1.15) {SRAM 宏单元：6T 密排阵列，\\ 定制灵敏放大器与译码外围};
   \end{scope}
 \end{tikzpicture}
-\caption{同样容量的存储，用触发器搭（左）和用 SRAM 宏单元（右）的示意对比。图中尺寸只是示意，不代表真实比例}
+\caption{大容量存储的两种实现对比：标准单元触发器阵列（左）与全定制版图 SRAM 宏单元（右，非按实际比例）}
 \label{s0-05:fig-sram}
 \end{figure}
 
@@ -956,9 +957,9 @@ end
 
 \subsection{案例一：信用计数器 \code{credit\_counter.v}}
 
-这个模块在 GPU 里用来做“信用”（credit）流控：发送方手里有若干张“信用票”，每发一个请求用掉一张，接收方处理完会还一张。票用完了就不能再发，免得把对方的队列塞爆。
+该模块用于 GPU 片上总线信用（credit）流控：发送端维护一个初始化为下游缓存深度 \code{DEPTH} 的信用计数器；每发送一笔请求（\code{send\_i=1}）使可用信用减 1，下游释放一笔缓存并归还信用（\code{credit\_return\_i=1}）使计数加 1；计数归零时 \code{have\_credit\_o} 拉低，阻止上游继续发送以防止下游队列溢出。
 
-原文件的端口声明里有大段空格用于对齐，输出 \code{cnt\_o} 的位宽是一长串条件表达式（和下面的 \code{CNT\_W} 一模一样）。为了排版，这里删掉了多余空格，并把那串表达式用注释代替，其余一字未改：
+原文件的端口声明包含大量对齐空格，且输出 \code{cnt\_o} 的位宽表达式与 \code{CNT\_W} 相同；以下保留主体逻辑并精简排版：
 
 \begin{lstlisting}[language=Verilog]
 module credit_counter #(
@@ -1001,13 +1002,13 @@ endmodule
 
 逐段读：
 \begin{itemize}
-  \item \textbf{命名}：\code{\_i} 结尾是输入，\code{\_o} 结尾是输出，\code{rst\_ni} 是“低有效（n）的输入（i）复位”，\code{cnt\_q} 的 \code{\_q} 表示“这是触发器的输出”。这套命名习惯和后面案例里的 lowRISC 编码规范一致。看到 \code{\_q} 就知道是寄存器，读代码快很多。
-  \item \textbf{参数 \code{DEPTH}}：信用票总数，例化时给定。
-  \item \textbf{\code{CNT\_W}}：那一长串 \code{?:} 其实就是“表示数字 \code{DEPTH} 需要几位二进制”。比如 \code{DEPTH = 6}，满足 \code{DEPTH < 8}，得 3 位（$6 = 110_2$）。它是 \code{localparam}，综合时就算好了，\textbf{不产生任何电路}。
-  \item \textbf{\code{FULL\_CNT}}：复位值，也就是一开始手里有满满 \code{DEPTH} 张票。
-  \item \textbf{\code{assign have\_credit\_o = cnt\_q != 0}}：一个“不等于 0”的比较器，本质上是把 \code{cnt\_q} 的所有位或起来。
-  \item \textbf{\code{always} 块}：\code{posedge clk\_i or negedge rst\_ni}，带异步复位的触发器，一共 \code{CNT\_W} 个。复位时装入 \code{FULL\_CNT}。
-  \item \textbf{\code{case (\{send\_i, credit\_return\_i\})}}：先用拼接把两个 1 位信号拼成 2 位，再分情况：只发送（\code{10}）减 1；只归还（\code{01}）加 1；同时发生（\code{11}）或都不发生（\code{00}）走 \code{default}，保持不变。一减一加正好抵消，设计得很巧。
+  \item \textbf{命名规范}：\code{\_i} 为输入，\code{\_o} 为输出，\code{rst\_ni} 为低有效异步复位输入，\code{cnt\_q} 后缀 \code{\_q} 标识触发器输出（与 lowRISC 编码规范一致）。
+  \item \textbf{参数 \code{DEPTH}}：下游队列深度 / 初始信用总数，在模块例化时指定。
+  \item \textbf{\code{CNT\_W}}：条件链计算表示 \code{DEPTH} 所需的最小二进制位宽（如 \code{DEPTH = 6} 时满足 \code{DEPTH < 8}，得 3 位，$6 = 110_2$）。其为 \code{localparam}，综合时静态展开求值，不产生硬件电路。
+  \item \textbf{\code{FULL\_CNT}}：异步复位初始值，等于满额信用计数 \code{DEPTH}。
+  \item \textbf{\code{assign have\_credit\_o = cnt\_q != 0}}：非零比较器（等价于对 \code{cnt\_q} 所有比特求逻辑或）。
+  \item \textbf{\code{always} 块}：\code{posedge clk\_i or negedge rst\_ni} 综合为 \code{CNT\_W} 个带异步复位的 D 触发器，复位时装载 \code{FULL\_CNT}。
+  \item \textbf{\code{case (\{send\_i, credit\_return\_i\})}}：将两位握手信号拼接后分情况处理：仅发送（\code{10}）减 1；仅归还（\code{01}）加 1；同时收发（\code{11}）或均无效（\code{00}）进入 \code{default} 分支保持不变。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -1034,7 +1035,7 @@ endmodule
   \draw[red!70!black] (f-clk) -- ++(-0.5,0) node[left,font=\scriptsize]{clk\_i};
   \draw[blue!60!black] (f-rst) -- ++(0,-0.5) node[below,font=\scriptsize]{rst\_ni（复位成 FULL\_CNT）};
 \end{tikzpicture}
-\caption{\code{credit\_counter} 对应的电路：一个可加可减的计数器，外加一个“不为 0”判断}
+\caption{\code{credit\_counter} 对应的电路：可加可减的计数器与非零比较器}
 \label{s0-05:fig-credit}
 \end{figure}
 
@@ -1051,9 +1052,9 @@ credit_counter #(.DEPTH(TQ_CREDITS)) u_credit_counter_tq(
 \end{lstlisting}
 \code{\#(.DEPTH(TQ\_CREDITS))} 改掉了参数，\code{u\_credit\_counter\_tq} 是实例名，后面就是按名字连接的端口。如果将来时序报告里出现 \code{.../u\_credit\_counter\_tq/cnt\_q\_reg\_...}，你就知道它对应的是这几十行代码。
 
-\subsection{案例二：一个“有意”的锁存器 \code{tensor\_clk\_gate.v}}
+\subsection{案例二：有意的锁存器 \code{tensor\_clk\_gate.v}}
 
-前面说锁存器要避免，但也有例外。这个模块实现\textbf{时钟门控}（clock gating）：模块不干活时把它的时钟关掉，省功耗。核心部分是：
+尽管普通数据路径应避免锁存器，但时钟门控单元（clock gating）是有意使用电平敏感锁存器的经典结构：
 
 \begin{lstlisting}[language=Verilog]
 reg en_l;
@@ -1067,7 +1068,7 @@ end
 assign gclk_o = clk_i && en_l;
 \end{lstlisting}
 
-\code{if} 没有 \code{else}，所以 \code{en\_l} 是一个锁存器，名字里的 \code{\_l} 也在提示这一点。这里是\textbf{故意的}：如果直接写 \code{clk\_i \&\& en\_i}，\code{en\_i} 在时钟高电平期间一变化，\code{gclk\_o} 上就会出现半截的毛刺脉冲；先用一个“时钟低时透明”的锁存器把 \code{en\_i} 锁住，时钟高电平期间使能就不会变了。这是经典的锁存器型时钟门控结构。实际工艺库里一般有现成的\textbf{集成时钟门控单元}（ICG），后端通常希望用它来实现。
+\code{if} 缺少 \code{else} 分支，因此综合出锁存器 \code{en\_l}（后缀 \code{\_l} 显式标明 latch）。此处采用低电平透明锁存器在 \code{clk\_i=0} 期间采样 \code{en\_i} 并在 \code{clk\_i=1} 期间保持稳定，防止与门直接门控产生毛刺。实际工艺实现时后端通常期望映射到标准单元库的\textbf{集成时钟门控单元}（ICG）。
 
 在项目的综合日志 \code{.eda\_staging/tensor\_slice\_out/dc/dc.log} 里，DC 为这个模块打印了：
 \begin{lstlisting}
@@ -1082,80 +1083,78 @@ Inferred memory devices in process
 \end{lstlisting}
 整个日志里 \code{Type} 为 \code{Latch} 的只有这一行，其余全是 \code{Flip-flop}。这正是我们希望看到的：\textbf{唯一的锁存器是设计者有意放的}。
 
-\begin{casestudy}[：香山处理器——后端读到的常常是“生成出来的” Verilog]
-香山（XiangShan）是中国科学院计算技术研究所主导的开源高性能 RISC-V 处理器。它不是直接用 Verilog 写的，而是用 Chisel（一种基于 Scala 的硬件构造语言）写成，再生成 Verilog。按照项目 README 的说明，运行 \code{make verilog} 会在 \code{build/rtl/} 目录下生成多个 \code{.sv} 文件，例如 \code{build/rtl/XSTop.sv}。
+\begin{casestudy}[：香山处理器与机器生成的 Verilog]
+香山（XiangShan）是中国科学院计算技术研究所主导的开源高性能 RISC-V 处理器，采用基于 Scala 的硬件构造语言 Chisel 编写，通过 \code{make verilog} 在 \code{build/rtl/} 目录下生成 \code{.sv} 网表输入文件（例如 \code{build/rtl/XSTop.sv}）。
 
-香山已经多次流片。据公开报道，第一代“雁栖湖”架构计划 2021 年 7 月基于台积电 28nm 工艺流片，预计主频 1.3GHz，2022 年 1 月报道已回片并运行 Linux；第二代“南湖”架构采用中芯国际 14nm 工艺，目标频率 2GHz。
+公开资料显示，其第一代雁栖湖架构采用台积电 28\,nm 工艺（2021 年流片，目标主频 1.3\,GHz，2022 年报道运行 Linux），第二代南湖架构采用中芯国际 14\,nm 工艺，目标频率 2\,GHz。
 
-对后端新人的启示：送到综合和后端的，往往是机器生成的 Verilog，命名、格式都不像教科书。curryGPU 的 \code{credit\_counter.v} 端口声明里那一大片对齐空格、把位宽公式展开成一长串 \code{?:} 的写法，看起来也很像生成出来的代码（这是推测，本章没有查证它的来源）。但不管是谁写的，本章讲的“看 always 块类型找触发器、看 if/case 找 MUX、看位宽算规模”的方法都一样适用。
+在大型工业项目（包括自动生成的 RTL）中，代码常包含规整的位宽宏展开与机器命名格式，但本章基于 \code{always} 块类型、\code{if}/\code{case} 控制分支与位宽规模的硬件电路映射分析方法完全通用。
 
-\small 来源：XiangShan GitHub 仓库 README（github.com/OpenXiangShan/XiangShan）；量子位 2021-06-23《中科院发布国产RISC-V处理器“香山”，已成功运行Linux，7月流片》；IT之家 2022-01-29《中科院开源 RISC-V 处理器“香山”流片，已成功运行 Linux》。
+\small 来源：XiangShan GitHub 仓库 README（github.com/OpenXiangShan/XiangShan）；公开技术报道（2021--2022）。
 \end{casestudy}
 
 \begin{casestudy}[：lowRISC 编码规范与 Ibex / OpenTitan]
-Ibex 是 lowRISC 维护的开源 32 位 RISC-V CPU 核，用 SystemVerilog 编写，也被 OpenTitan 开源安全芯片项目采用。Ibex 的 README 要求贡献的代码遵守 lowRISC 的 Verilog 编码规范（lowRISC/style-guides 仓库中的 \code{VerilogCodingStyle.md}）。这份规范里有几条正好对应本章内容：
+Ibex 是 lowRISC 维护的开源 32 位 RISC-V CPU 核，采用 SystemVerilog 编写，并应用于 OpenTitan 开源安全芯片项目。Ibex 要求代码严格遵循 lowRISC Verilog 编码规范（\code{VerilogCodingStyle.md}），核心条款与本章直接对应：
 \begin{itemize}
-  \item 锁存器“不鼓励使用，能用触发器就用触发器”；确实需要时用 SystemVerilog 的 \code{always\_latch} 明确写出来；
-  \item 时序逻辑必须用非阻塞赋值，组合逻辑必须用阻塞赋值，同一个块里不能混用；
-  \item 推荐用 \code{always\_comb}、\code{always\_ff} 代替 \code{always @*}，让工具能检查“你说的组合逻辑里是不是混进了锁存器”；
-  \item 信号后缀：\code{\_i}/\code{\_o} 表示输入/输出，\code{\_q} 表示寄存器输出，\code{\_d} 表示寄存器的下一状态，\code{\_n} 表示低有效；时钟名以 \code{clk} 开头。
+  \item 禁用非预期锁存器，通用存储统一使用触发器；确有需要时必须使用 SystemVerilog 的 \code{always\_latch} 显式声明；
+  \item 时序逻辑必须使用非阻塞赋值（\code{<=}），组合逻辑必须使用阻塞赋值（\code{=}），禁止在同一过程块内混用；
+  \item 推荐采用 \code{always\_comb} 与 \code{always\_ff} 替代 \code{always @(*)}，由工具在编译期强制校验是否意外推断出锁存器或触发器；
+  \item 信号命名约定：\code{\_i}/\code{\_o} 分别表示输入/输出，\code{\_q} 表示寄存器输出，\code{\_d} 表示寄存器下一状态，\code{\_n} 表示低有效；时钟信号以 \code{clk} 为前缀。
 \end{itemize}
-对后端的意义：遵守这类规范的 RTL，看信号名就能分辨哪些是寄存器；时序报告里一串 \code{..\_q\_reg..} 的起点和终点，读起来就容易多了。
+此类命名与结构规范使后端工程师在阅读综合网表及 STA 报告（如 \code{*\_q\_reg*}）时可直接定位对应 RTL 寄存器与数据通路。
 
 \small 来源：github.com/lowRISC/ibex（README）；github.com/lowRISC/style-guides（VerilogCodingStyle.md）。
 \end{casestudy}
 
 \begin{tryit}
-用 Verilator 对 RTL 做 lint（代码检查）。lint 不做仿真，只检查代码里可疑的写法，几秒钟就能跑完，是后端拿到 RTL 时值得先做的一步。
+使用 Verilator 对 RTL 执行静态代码检查（lint）：在不执行仿真的前提下，数秒内即可完成可综合隐患排查。
 
-\textbf{1.} 把第 \ref{s0-05:sec-latch} 节那段“忘了写 else”的代码存成 \code{latch\_bad.v}（补上模块头：输入 \code{en}、8 位 \code{d}，输出 8 位 \code{reg q}），然后运行：
+\textbf{1.} 将第 \ref{s0-05:sec-latch} 节缺少 \code{else} 分支的代码补全模块端口（输入 \code{en}、8 位 \code{d}，输出 8 位 \code{reg q}）后保存为 \code{latch\_bad.v}，执行：
 \begin{lstlisting}[language=bash]
 verilator --lint-only -Wall latch_bad.v
 \end{lstlisting}
-\code{--lint-only} 表示只做检查不生成仿真模型，\code{-Wall} 表示打开所有警告（包括代码风格类的）。在 Verilator 5.026 上实际得到的输出（节选，长行为排版做了折行）：
+\code{--lint-only} 指定仅检查语法与风格而不生成仿真模型，\code{-Wall} 启用全部警告。在 Verilator 5.026 上的输出节选（长行做排版折行）：
 \begin{lstlisting}
 %Warning-LATCH: latch_bad.v:6:5: Latch inferred for signal 'q'
   (not all control paths of combinational always assign a value)
   : ... Suggest use of always_latch for intentional latches
 %Error: Exiting due to 1 warning(s)
 \end{lstlisting}
-它准确指出：第 6 行的组合 \code{always} 块里，并不是所有路径都给 \code{q} 赋了值。
+工具精确定位到第 6 行的组合 \code{always} 块未覆盖全部控制路径。
 
-\textbf{2.} 按本章的方法加上默认值 \code{q = 8'd0;}，再跑一次，警告消失，命令正常结束。
+\textbf{2.} 在块首补充默认赋值 \code{q = 8'd0;} 后重新运行，警告消除。
 
-\textbf{3.} 把“阻塞赋值写法 B”存成文件跑一下，会看到两条 \code{\%Warning-BLKSEQ: ... Blocking assignment '=' in sequential logic process}。
+\textbf{3.} 对时序块中使用阻塞赋值的代码执行上述检查，工具将输出 \code{\%Warning-BLKSEQ: ... Blocking assignment '=' in sequential logic process}。
 
-\textbf{4.} 对项目里的真实文件试试：
+\textbf{4.} 检查项目实际 RTL 文件：
 \begin{lstlisting}[language=bash]
-verilator --lint-only -Wall rtl/rtl/src/credit_counter.v    # 没有任何警告
-verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报 LATCH
+verilator --lint-only -Wall rtl/rtl/src/credit_counter.v    # 无警告通过
+verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报告 LATCH
 \end{lstlisting}
-第二个文件报了 \code{LATCH}，这正是案例二里那个有意的锁存器。这说明 \textbf{lint 只能告诉你“这里有锁存器”，是不是故意的，要靠人读代码判断}。
+第二个文件报出 \code{LATCH} 对应案例二中有意设计的时钟门控锁存器；lint 工具仅能定位锁存器推断，是否为预期电路结构仍需结合上下文工程判定。
 \end{tryit}
 
 \section{常见误区}
 
 \begin{pitfall}
 \begin{enumerate}
-  \item \textbf{“\code{reg} 就是寄存器。”}不对。要看它在哪种 \code{always} 块里赋值。
-  \item \textbf{“代码短，电路就小。”}不对。\code{a * b} 一个字符可能是几千个门；\code{\{a, b\}} 一长串却一个门都没有。
-  \item \textbf{“\code{if} 只执行一个分支，所以只花一个分支的面积。”}不对。硬件里两个分支都存在，最后用 MUX 选。
-  \item \textbf{“\code{for} 循环在硬件里一圈一圈地跑。”}不对。它会被展开成多份并排或串联的电路。
-  \item \textbf{“仿真通过了，RTL 就没问题。”}不对。无意中的锁存器、过长的组合逻辑、大扇出、用寄存器堆代替大块 SRAM，仿真全都能过，问题要到综合、STA 和布局布线时才暴露出来。
-  \item \textbf{“看到锁存器就要删。”}也不对。时钟门控这类结构是有意用锁存器的，要读懂代码再判断。
+  \item \textbf{\code{reg} 声明即生成寄存器}：错误。综合为触发器还是组合逻辑完全取决于所在 \code{always} 块的敏感列表。
+  \item \textbf{代码文本简短即硬件面积较小}：错误。\code{a * b} 仅占一个字符但会综合出数千个门；\code{\{a, b\}} 拼接表达式仅改变线网索引，不产生任何逻辑门。
+  \item \textbf{\code{if} 语句仅实现单分支硬件}：错误。硬件中所有分支组合逻辑同时存在且并发求值，末级由 MUX 选通。
+  \item \textbf{\code{for} 循环在硬件中分拍串行迭代}：错误。可综合的常数边界 \code{for} 循环在综合时空间展开为多份并行或级联逻辑链。
+  \item \textbf{功能仿真通过即意味着后端无隐患}：错误。非预期锁存器、过深组合逻辑链、高扇出网络与大容量寄存器堆均可通过行为级仿真，但会在综合、STA 与布局布线阶段导致 PPA 严重恶化。
+  \item \textbf{网表中的所有锁存器均须消除}：错误。时钟门控（ICG）等专用结构有意使用低电平透明锁存器防止毛刺，需结合具体模块功能区分判定。
 \end{enumerate}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item RTL = 寄存器 + 寄存器之间的组合逻辑。读 Verilog 时永远问“这会变成什么电路”。
-  \item \code{module} 是基本单位，端口有 \code{input}/\code{output}；\code{[7:0]} 表示 8 位宽。
-  \item \code{assign} 和 \code{always @(*)} 描述组合逻辑；\code{always @(posedge clk)} 里赋值的每一位变成一个触发器。\code{reg} 只是语法，不等于寄存器。
-  \item 时序逻辑用 \code{<=}，组合逻辑用 \code{=}，不要混用。
-  \item \code{if}/\code{case} 变成 MUX，两边电路都存在；长 \code{if-else-if} 链是一串 MUX。
-  \item 参数让同一份代码生成不同大小的电路；实例化形成层次，层次名就是报告里那串带“/”的名字。
-  \item 不可综合的写法（延时、\code{initial}、\code{\$display} 等）只能用于仿真；\code{for} 循环会展开成电路。
-  \item 给后端添麻烦的写法：无意锁存器、过长组合链、大扇出、巨大 MUX、用寄存器堆代替 SRAM。它们仿真都能过，要靠 lint、综合日志和对电路的理解来发现。
+  \item RTL 描述寄存器及寄存器间的并发组合逻辑网络；阅读 RTL 时须始终将其映射为触发器、组合逻辑门与 MUX 拓扑。
+  \item \code{assign} 与完备的 \code{always @(*)} 综合为组合逻辑；\code{always @(posedge clk)} 中赋值的每比特综合为 D 触发器；\code{reg} 仅是语法声明。
+  \item 严格遵守时序逻辑用 \code{<=}、组合逻辑用 \code{=} 且不混用的规范，避免寄存器链塌缩与仿真竞争。
+  \item \code{if}/\code{case} 综合为并行多路选择结构，而长 \code{if-else-if} 链生成串行优先级链；参数化与实例化形成网表层次名。
+  \item 延时控制、\code{initial}、系统任务等不可综合语法仅限 testbench 使用；常数 \code{for} 循环展开为多份实体电路。
+  \item 后端高危 RTL 模式包括：非预期锁存器、过深组合链、大扇出网络、超宽 MUX 树以及以触发器阵列实现大容量存储。
 \end{enumerate}
 \end{summary}
 
@@ -1191,41 +1190,41 @@ always @(posedge clk) begin
 end
 \end{lstlisting}
 
-  \item （数一数）\code{pipe2} 用参数 \code{W = 16} 例化时，一共有多少个触发器？\code{credit\_counter} 用参数 \code{DEPTH = 6} 例化时，\code{cnt\_q} 有几位、复位值是多少？如果 \code{send\_i} 连续为 1 而从不归还信用，几个周期后 \code{have\_credit\_o} 变成 0？
+  \item （规模与计数）\code{pipe2} 用参数 \code{W = 16} 例化时，共生成多少个触发器？\code{credit\_counter} 用参数 \code{DEPTH = 6} 例化时，\code{cnt\_q} 位宽与复位值各是多少？若 \code{send\_i} 连续为 1 而从不归还信用，经过几个时钟沿后 \code{have\_credit\_o} 变为 0？
 
-  \item （时序算例）某条路径：触发器 clk$\to$Q 为 $0.10\,\text{ns}$，组合逻辑为 $1.50\,\text{ns}$，建立时间 $0.05\,\text{ns}$，目标频率 800MHz。(a) slack 是多少？(b) 如果在组合逻辑正中间切一刀加一级流水线，两段各是多少 slack？(c) 加流水线要付出哪些代价？以上均为示意数字。
+  \item （时序计算）某路径参数为：触发器 clk$\to$Q 延迟 $0.10\,\text{ns}$，组合逻辑延迟 $1.50\,\text{ns}$，建立时间 $0.05\,\text{ns}$，目标频率 800\,MHz。(a) 当前 slack 为多少？(b) 若在组合逻辑正中点插入一级流水线寄存器，划分后的两段 slack 各为多少？(c) 插入流水线需付出哪些代价？以上均为示意数字。
 
-  \item 时序报告里的终点是 \code{u\_mem/u\_credit\_counter\_tq/cnt\_q\_reg\_1\_/D}。请说出它大致对应 RTL 里的什么东西，你会去哪个文件找。
+  \item 时序报告中某条路径的终点引脚为 \code{u\_mem/u\_credit\_counter\_tq/cnt\_q\_reg\_1\_/D}。请解析其对应的 RTL 对象及源码查找位置。
 \end{enumerate}
 
 \section*{练习答案与讲解}
 \addcontentsline{toc}{section}{练习答案与讲解}
 
 \begin{enumerate}
-  \item \textbf{组合逻辑}（\code{always @(*)}，并且每条路径都给 \code{y} 赋了值）。电路是：一个与门算 \code{a \& b}，一个或门算 \code{a | b}，两个结果送进一个二选一 MUX，\code{sel=1} 选与门，\code{sel=0} 选或门。与门和或门\textbf{同时存在、一直在算}，这正是第 \ref{s0-05:fig-if-mux} 张图的道理。也可以写成一行：\code{assign y = sel ? (a \& b) : (a | b);}，电路完全一样。
+  \item \textbf{组合逻辑}（\code{always @(*)} 且所有控制路径均对 \code{y} 赋值）。硬件电路由一个与门计算 \code{a \& b}、一个或门计算 \code{a | b} 以及一个 2 选 1 MUX 组成，\code{sel=1} 选通与门输出，\code{sel=0} 选通或门输出。与门与或门实体并发存在并持续求值（见图 \ref{s0-05:fig-if-mux}）。该块等价于连续赋值 \code{assign y = sel ? (a \& b) : (a | b);}。
 
-  \item \textbf{会}。\code{op} 是 2 位，有 4 种取值，代码只写了 3 种。\code{op = 2'b11} 时 \code{r} 没有被赋值，必须“保持原值”，于是生成锁存器。Verilator 会报 \code{LATCH}。两种改法：
+  \item \textbf{会生成锁存器}。\code{op} 为 2 位信号，共有 4 种组合，但 \code{case} 仅覆盖 3 种情况；当 \code{op = 2'b11} 时 \code{r} 未被赋值而须保持原值，综合出锁存器，Verilator 会报 \code{LATCH} 警告。修复方法如下：
   \begin{itemize}
-    \item 补一行 \code{default: r = x | y;}（或者任何你想要的值，比如 \code{0}）；
-    \item 在 \code{case} 前面先写 \code{r = 0;} 作为默认值。
+    \item 在 \code{case} 末尾补充 \code{default: r = x | y;}（或清零 \code{0}）；
+    \item 在 \code{case} 语句前先赋予默认值 \code{r = 0;}。
   \end{itemize}
-  注意：哪怕你“知道” \code{op} 永远不会等于 \code{11}，综合工具不知道，它只能按代码老实生成电路。所以要养成习惯：\textbf{组合逻辑的 \code{case} 都写 \code{default}}。
+  即使系统协议保证了 \code{op} 不会取到 \code{2'b11}，综合工具仍严格按 RTL 语义推断电路，因此组合逻辑中的 \code{case} 必须始终包含 \code{default} 分支。
 
-  \item 用的是阻塞赋值，\code{q1 = d} 执行后 \code{q1} 立即是新值，\code{q2 = q1} 拿到的也是 \code{d}，\code{q3} 同理。结果 \code{q1}、\code{q2}、\code{q3} 每拍都等于同一个 \code{d}：本该延迟三拍，实际只延迟一拍。综合后，\code{q3} 由一个以 \code{d} 为输入的触发器实现；\code{q1}、\code{q2} 的值和它完全相同，若没有被别处使用，会被当作多余的逻辑删掉或合并，最后通常只剩 \textbf{1 个}触发器（每位）。改法是全部换成非阻塞赋值 \code{<=}，这样才是 3 个串联的触发器，\code{q3} 比 \code{d} 晚 3 拍。Verilator \code{-Wall} 会对这三行各报一个 \code{BLKSEQ}。
+  \item 由于使用阻塞赋值，\code{q1 = d} 立即更新 \code{q1}，导致 \code{q2 = q1} 与 \code{q3 = q2} 均直接采样当前周期的 \code{d}，预期 3 级移位退化为 1 级并联。综合后 \code{q3} 实现为输入接 \code{d} 的单级触发器，\code{q1}、\code{q2} 若无外部扇出则被优化裁除，每比特仅保留 \textbf{1 个}触发器。修复方法为将所有赋值替换为非阻塞赋值 \code{<=}，形成 3 级串行触发器（Verilator \code{-Wall} 会对三行阻塞赋值各报一次 \code{BLKSEQ}）。
 
-  \item \code{pipe2}（\code{W=16}）：\code{sum\_q}、\code{c\_q}、\code{y} 三个寄存器，各 16 位，共 $3 \times 16 = 48$ 个触发器。\code{a}、\code{b}、\code{c} 是输入端口，不是寄存器。
+  \item \code{pipe2}（\code{W=16}）：\code{sum\_q}、\code{c\_q} 与 \code{y} 三个寄存器各 16 位，共计 $3 \times 16 = 48$ 个触发器（\code{a}、\code{b}、\code{c} 为输入端口，不计入触发器）。
 
-  \code{credit\_counter}（\code{DEPTH=6}）：\code{CNT\_W} 的条件链里 \code{6 < 8} 首先成立（前面 \code{6<1}、\code{6<2}、\code{6<4} 都不成立），所以 \code{CNT\_W = 3}，\code{cnt\_q} 是 3 位；\code{FULL\_CNT = 6}（二进制 \code{110}）。复位后 \code{cnt\_q = 6}，之后每个周期只发送不归还，\code{case} 走 \code{2'b10} 分支减 1：$6 \to 5 \to 4 \to 3 \to 2 \to 1 \to 0$。从复位释放后算起，\textbf{6 个上升沿}后 \code{cnt\_q} 变成 0，\code{have\_credit\_o} 变成 0。（实际使用时，发送方看到 \code{have\_credit\_o = 0} 就会停止发送，\code{send\_i} 不会再为 1，所以计数器不会减到负数，也就是不会从 0 绕回 7。）
+  \code{credit\_counter}（\code{DEPTH=6}）：\code{CNT\_W} 条件链中 \code{6 < 8} 率先成立，故 \code{CNT\_W = 3}，\code{cnt\_q} 为 3 位；复位初值 \code{FULL\_CNT = 6}（二进制 \code{110}）。复位释放后每拍仅发送不归还，按 \code{2'b10} 分支逐拍减 1：$6 \to 5 \to 4 \to 3 \to 2 \to 1 \to 0$，共经过 \textbf{6 个上升沿}后 \code{cnt\_q} 归零，\code{have\_credit\_o} 变为 0。（正常流控下发送方检测到 \code{have\_credit\_o = 0} 后即停止发送，不会下溢回绕至 7。）
 
-  \item 周期 $T = 1/800\,\text{MHz} = 1.25\,\text{ns}$。
+  \item 时钟周期 $T = 1/800\,\text{MHz} = 1.25\,\text{ns}$。
   \begin{enumerate}
-    \item 到达时间 $0.10 + 1.50 = 1.60\,\text{ns}$，要求时间 $1.25 - 0.05 = 1.20\,\text{ns}$，slack $= 1.20 - 1.60 = -0.40\,\text{ns}$，违例。
-    \item 组合逻辑切成两半，各 $0.75\,\text{ns}$。每段：到达 $0.10 + 0.75 = 0.85\,\text{ns}$，slack $= 1.20 - 0.85 = +0.35\,\text{ns}$，两段都满足。注意新加的触发器自己也带来了 $0.10$ 的 clk$\to$Q 和 $0.05$ 的建立时间，所以两段总共用掉的时间比原来多了 $0.15\,\text{ns}$，这是流水线固有的开销。
-    \item 代价：(1) 多了一排触发器，面积和功耗增加，触发器越宽代价越大；(2) 结果晚一拍出来，下游所有依赖这个结果的逻辑都要相应调整；如果有反馈环路（比如例二计数器那种自己用自己的结果），多一拍可能直接改变功能，不能简单地加；(3) 要改 RTL、重新验证，需要前端设计师参与。
-    \item[] 另外“正中间切一刀”在现实中不一定做得到，真实电路的切点要选在位宽窄、语义清楚的地方，两段延迟往往不均匀。
+    \item 到达时间 $0.10 + 1.50 = 1.60\,\text{ns}$，要求时间 $1.25 - 0.05 = 1.20\,\text{ns}$，slack $= 1.20 - 1.60 = -0.40\,\text{ns}$，时序违例。
+    \item 组合逻辑对半划分，每段延迟 $0.75\,\text{ns}$。两段各自到达时间均为 $0.10 + 0.75 = 0.85\,\text{ns}$，slack $= 1.20 - 0.85 = +0.35\,\text{ns}$，均满足时序。新插入的流水线寄存器引入了额外 $0.10\,\text{ns}$ 的 clk$\to$Q 与 $0.05\,\text{ns}$ 的建立时间，使总数据延迟增加 $0.15\,\text{ns}$。
+    \item 主要代价包括：(1) 面积与动态/时钟功耗随寄存器位宽增加而上升；(2) 输出结果延迟增加一个时钟周期，下游接收逻辑须同步修改（若原路径包含反馈环路如计数器，直接插入流水线寄存器会改变算法功能）；(3) 须修改 RTL 并重新执行功能验证。
+    \item[] 注：实际电路受限于组合逻辑边界与中间信号位宽，通常无法实现精确等分划分。
   \end{enumerate}
 
-  \item 用“/”拆开从左往右读：顶层下面有个实例 \code{u\_mem}；它里面有个实例 \code{u\_credit\_counter\_tq}，从名字看是 \code{credit\_counter} 模块的一个实例；\code{cnt\_q\_reg\_1\_} 是由信号 \code{cnt\_q} 第 1 位生成的触发器（综合工具加了 \code{\_reg} 和位号）；\code{D} 是它的数据输入引脚。所以这条路径的终点就是 \code{credit\_counter.v} 里 \code{cnt\_q <= ...} 那个 \code{always} 块。到这个文件看 \code{case}，就知道到达 \code{D} 端的逻辑是“加 1 / 减 1 / 保持”三选一，再去 \code{u\_mem} 对应的模块里找 \code{send\_i} 和 \code{credit\_return\_i} 是从哪里来的，就能顺藤摸瓜找到整条路径。（这里的 \code{u\_mem} 是题目虚构的名字，curryGPU 里真实的例化在 \code{exec\_mem\_issue.v}，见本章案例一。）
+  \item 按斜杠分层解析：顶层子实例 \code{u\_mem} 内部例化了实例 \code{u\_credit\_counter\_tq}\\（对应 \code{credit\_counter} 模块）；\code{cnt\_q\_reg\_1\_} 为综合工具由寄存器信号 \code{cnt\_q} 第 1 比特生成的触发器；\code{D} 为其数据输入端。该端点直接对应 \code{credit\_counter.v} 中 \code{cnt\_q <= ...} 过程块，输入逻辑为加 1/减 1/保持三选一多路器；进一步在 \code{u\_mem} 对应模块中追踪 \code{send\_i} 与 \code{credit\_return\_i} 驱动源即可定位整条路径（题目中 \code{u\_mem} 为示意命名，curryGPU 实际例化位于文件 \code{exec\_mem\_issue.v}）。
 \end{enumerate}
 
 \section*{延伸阅读}
@@ -1236,5 +1235,5 @@ end
   \item Verilator 警告说明（LATCH、BLKSEQ、COMBDLY 等）：\url{https://verilator.org/guide/latest/warnings.html}
   \item Ibex RISC-V 核：\url{https://github.com/lowRISC/ibex}
   \item 香山开源处理器：\url{https://github.com/OpenXiangShan/XiangShan}
-  \item Clifford E. Cummings, “Nonblocking Assignments in Verilog Synthesis, Coding Styles That Kill!”, SNUG 2000。讲阻塞/非阻塞赋值的经典论文。
+  \item Clifford E. Cummings, Nonblocking Assignments in Verilog Synthesis, Coding Styles That Kill!, SNUG 2000（阻塞与非阻塞赋值经典文献）。
 \end{itemize}

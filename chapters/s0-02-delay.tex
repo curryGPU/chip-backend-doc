@@ -1,123 +1,177 @@
 \chapter{延迟从哪来，时序违例怎么修}
 
 \begin{goal}
-理解门的延迟从哪里来（$R \times C$），并用它看懂四种修时序的方法，以及为什么单元不是越大越好。
+掌握基于等效 RC 模型的 CMOS 门延迟与转换时间公式，理解四种时序优化方法的物理机制与 PPA 代价，以及晶体管尺寸放大对前级负载的耦合影响。
 \end{goal}
 
-上一章说到，时序违例可以用“换大单元、减少级数、降频、提电压”来修，也说到“不能全换成 X4”。要真正理解这些，得先知道\textbf{门的延迟到底从哪里来}。理解了这一点，后面的内容就都顺理成章了。
+门级路径的时序收敛需要围绕驱动能力、负载电容、逻辑深度与工作条件展开。为此必须先建立门延迟的物理 RC 模型。
 
-\section{延迟的本质：往水桶里灌水}
+\section{CMOS 延迟的物理模型：RC 充放电}
 
-打个比方：一个门的输出“从 0 变成 1”，就像\textbf{用水管往水桶里灌水}。
+CMOS 门输出发生 $0 \to 1$ 或 $1 \to 0$ 跳变时，导通的 PMOS 上拉网络或 NMOS 下拉网络可视为等效导通电阻 $R_{\text{on}}$，对输出端总负载电容 $C_L$ 进行充电或放电（图~\ref{s0-02:fig-rc-model}）。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
-  % 比喻图
-  \draw[fill=gray!20] (-0.6,4) rectangle (0.6,4.6) node[midway]{\small 水龙头};
-  \draw[thick] (-0.12,4) -- (-0.12,2.3);
-  \draw[thick] ( 0.12,4) -- ( 0.12,2.3);
-  \node[right,align=left] at (0.3,3.2) {\small 水管 = 导通的晶体管\\ \small 有阻力：电阻 $R$};
-  \fill[blue!25] (-1,0) rectangle (1,1);
-  \draw[thick] (-1,2) -- (-1,0) -- (1,0) -- (1,2);
-  \draw[->,blue!60,thick] (0,2.3) -- (0,1.2);
-  \draw[dashed,red] (-1.3,1) -- (1.3,1) node[right,align=left]{\small 水位到一半：\\ \small 下一级认为“变成 1 了”};
-  \node[left,align=right] at (-1.1,0.3) {\small 水桶 = 负载\\ \small 电容 $C$};
-  \node at (0,-0.6) {比喻};
-  % 对应电路
-  \begin{scope}[xshift=8.5cm]
-    \draw (0,4.4) node[vcc]{VDD} to[R,l_=$R$\ (导通的 PMOS)] (0,1.8) coordinate(y)
-          to[C,l_=$C$\ (负载)] (0,0) node[ground]{};
-    \draw (y) to[short,*-o] ++(1.2,0) node[right]{Y};
-    \node at (0,-0.6) {对应的电路};
+  % 左：等效 RC 电路
+  \begin{scope}[xshift=0cm, yshift=0.4cm]
+    \draw (0,3.8) node[vcc]{$V_{DD}$} to[R,l=$R_p$] (0,2.1) coordinate(sw1);
+    \draw (0,2.1) -- (0.8,2.1) coordinate(ynode);
+    \draw (0.8,2.1) -- (0.8,1.5) to[R,l_=$R_n$] (0.8,0.3) node[ground]{};
+    \draw[dashed,gray] (-0.6,1.8) rectangle (1.6,3.3);
+    \node[left,font=\scriptsize,align=right] at (-0.65,2.7) {PMOS\\上拉};
+    \draw[dashed,gray] (-0.6,0.5) rectangle (1.6,1.65);
+    \node[left,font=\scriptsize,align=right] at (-0.65,1.05) {NMOS\\下拉};
+    \draw (0.8,2.1) to[short,*-] (2.4,2.1) coordinate(outc);
+    \draw (outc) to[C,l=$C_L$] (2.4,0.3) node[ground]{};
+    \draw (outc) to[short,*-o] (3.3,2.1) node[right]{$V_{\text{out}}$};
+    \node[font=\small,align=center] at (1.3,-0.45) {CMOS 开关等效 RC 网络};
+  \end{scope}
+  % 右：指数充电曲线
+  \begin{scope}[xshift=5.8cm]
+    \begin{axis}[
+      width=8.2cm, height=5.0cm,
+      xlabel={$t / (RC_L)$}, ylabel={$V_{\text{out}}(t) / V_{DD}$},
+      xmin=0, xmax=4.2, ymin=0, ymax=1.12,
+      xtick={0,0.693,2.303,3.5}, xticklabels={$0$,$0.69$,$2.30$,$3.5$},
+      ytick={0,0.1,0.5,0.9,1.0}, yticklabels={$0$,$0.1$,$0.5$,$0.9$,$1.0$},
+      tick label style={font=\scriptsize},
+      label style={font=\small},
+      axis lines=left, grid=none,
+      clip=false
+    ]
+      \addplot[blue!75!black, very thick, domain=0:4.0, samples=80] {1 - exp(-x)};
+      \draw[dashed, gray] (axis cs:0,0.1) -- (axis cs:0.105,0.1) -- (axis cs:0.105,0);
+      \draw[dashed, red!70!black] (axis cs:0,0.5) -- (axis cs:0.693,0.5) -- (axis cs:0.693,0);
+      \draw[dashed, gray] (axis cs:0,0.9) -- (axis cs:2.303,0.9) -- (axis cs:2.303,0);
+      \draw[{Stealth}-{Stealth}, red!70!black, thick] (axis cs:0,0.28) -- (axis cs:0.693,0.28);
+      \node[red!70!black, font=\scriptsize, anchor=west] at (axis cs:0.75,0.28) {$t_{pd} \approx 0.69\,RC_L$};
+      \draw[{Stealth}-{Stealth}, green!50!black, thick] (axis cs:0.105,0.72) -- (axis cs:2.303,0.72);
+      \node[green!50!black, font=\scriptsize, anchor=west] at (axis cs:2.35,0.72) {$t_r \approx 2.2\,RC_L$};
+    \end{axis}
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\caption{CMOS RC 等效充放电模型与阶跃响应曲线 $V_{\text{out}}(t) = V_{DD}(1 - e^{-t/(RC_L)})$：50\% 阈值处为传播延迟 $t_{pd}$，10\%--90\% 为上升转换时间 $t_r$}
+\label{s0-02:fig-rc-model}
+\end{figure}
 
-\begin{itemize}
-  \item \textbf{水管越细（电阻 $R$ 越大）}，灌得越慢
-  \item \textbf{水桶越大（电容 $C$ 越大）}，灌满越慢
-\end{itemize}
-
-由此得到一条非常重要的近似关系：
+对于理想阶跃输入下的 RC 充电过程 $V_{\text{out}}(t) = V_{DD}(1 - e^{-t/(R_{\text{on}} C_L)})$，输出达到 $0.5\,V_{DD}$ 时的 50\% 传播延迟以及从 $0.1\,V_{DD}$ 上升至 $0.9\,V_{DD}$ 的转换时间（transition / slew）分别为：
 
 \begin{keypoint}
 \[
-\text{延迟} \;\approx\; R \times C \qquad\text{（驱动的阻力} \times \text{负载的大小）}
+t_{pd} = (\ln 2)\, R_{\text{on}} C_L \approx 0.69\, R_{\text{on}} C_L, \qquad
+t_r = (\ln 9)\, R_{\text{on}} C_L \approx 2.2\, R_{\text{on}} C_L
 \]
 \end{keypoint}
 
-变回 0 也是同样的道理，只不过是通过 NMOS 把水“放掉”。
+下拉放电过程 $V_{\text{out}}(t) = V_{DD} e^{-t/(R_n C_L)}$ 对称地给出相同系数。因此，门延迟正比于驱动管的等效导通电阻 $R_{\text{on}}$ 与输出端总负载电容 $C_L$ 之积。
 
-\subsection{水桶（负载电容）从哪来}
+\subsection{负载电容 $C_L$ 的组成}
 
-一个门的输出连着什么，什么就是它的水桶：
+任何逻辑门输出节点的等效负载电容由三部分并联构成：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{circuitikz}
   \draw (0,0) node[not port] (a) {};
-  \node[below] at (a.south) {门A};
-  \draw (4,1.5) node[not port] (b) {};
+  \node[below] at (a.south) {门 A};
+  \draw (4,1.4) node[not port] (b) {};
   \draw (4,0)   node[not port] (c) {};
-  \draw (4,-1.5) node[not port] (d) {};
-  \node[right] at (b.out) {门B};
-  \node[right] at (c.out) {门C};
-  \node[right] at (d.out) {门D};
+  \draw (4,-1.4) node[not port] (d) {};
+  \node[right] at (b.out) {门 B ($C_{\text{in},B}$)};
+  \node[right] at (c.out) {门 C ($C_{\text{in},C}$)};
+  \node[right] at (d.out) {门 D ($C_{\text{in},D}$)};
   \draw (a.out) -- (2,0) node[circ]{} -- (c.in);
   \draw (2,0) |- (b.in);
   \draw (2,0) |- (d.in);
-  \node[align=center] at (3,-2.8) {\small 每个输入端都有电容（晶体管的栅极）\\[2pt] \small 导线本身也有电容，线越长电容越大};
+  \node[align=center,font=\small] at (2.8,-2.4) {输出节点总电容包括本级扩散电容 $C_{\text{self}}$、金属互连电容 $C_{\text{wire}}$ 与各扇出栅电容 $C_{\text{in}}$};
 \end{circuitikz}
-\end{center}
+\end{figure}
 
 \[
-\text{负载电容} = \text{后面所有门的输入电容之和} + \text{导线电容}
+C_L = C_{\text{self}} + C_{\text{wire}} + \sum_{k} C_{\text{in},k}
 \]
-（长导线本身也有电阻，阶段 2 和阶段 6 会展开。）
+其中 $C_{\text{self}}$ 为驱动管自身的漏极扩散电容，$C_{\text{wire}}$ 为互连金属线电容，$\sum C_{\text{in},k}$ 为后级所有扇出单元的栅极输入电容之和。（长互连线的分布电阻效应将在阶段 2 和阶段 6 展开。）
 
-后面接的门越多、越大，导线越长，桶就越大。
-
-\subsection{一句话记住}
+\subsection{延迟优化的两个基本维度}
 
 \begin{center}
 \begin{tabular}{ll}
 \toprule
-想让门变快 & 怎么做 \\
+优化目标 & 物理实现途径 \\
 \midrule
-让 $R$ 变小（水管变粗） & 用更大的晶体管；提高电压 \\
-让 $C$ 变小（水桶变小） & 后面少接点东西、接小一点的门、导线短一点 \\
+减小等效电阻 $R_{\text{on}}$ & 增大晶体管沟道宽度 $W$（换大驱动单元）；提高工作电压 $V_{DD}$ \\
+减小负载电容 $C_L$ & 降低扇出、缩小后级单元尺寸、缩短互连线长度 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-下面四种修复方法，全都是在 $R$、$C$ 或者“允许的时间”上做文章。
+工程中常用的四种时序修复方法均围绕调整 $R_{\text{on}}$、$C_L$、逻辑级数或可用时钟周期 $T$ 展开。
 
-\section{方法一：换大单元（upsize）}
+\section{方法一：增大驱动强度（Upsize）}
 
-\subsection{原理}
+\subsection{晶体管并联与参数缩放}
 
-X4 单元可以理解为\textbf{把 4 个晶体管并排放在一起}，相当于 4 根水管同时灌水，阻力 $R$ 大约变成原来的 1/4。桶还是那个桶，水管粗了，自然灌得快。
+标准单元库中的 X4 单元在版图上通常采用\textbf{多指（multi-finger）并联}结构，即等效将 4 个 X1 单元的晶体管沟道宽度并联（$W \to 4W$）。如图~\ref{s0-02:fig-upsize-fingers} 所示，并联 4 条相同沟道使导通电阻降至 $R_{\text{on}}/4$，从而加快对外部固定负载 $C_L$ 的充放电；但同时栅极总面积与漏极扩散面积均扩大为 4 倍，导致输入电容增至 $4C_g$、本征自载电容增至 $4C_{\text{self}}$。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
-  \foreach \x/\n/\lab in {0/1/X1：一根水管, 5/4/X4：四根水管并联} {
-    \begin{scope}[xshift=\x cm]
-      \foreach \i in {1,...,\n} {
-        \draw[thick] ({(\i-1)*0.4-0.1},2.5) -- ({(\i-1)*0.4-0.1},1.2);
-        \draw[thick] ({(\i-1)*0.4+0.1},2.5) -- ({(\i-1)*0.4+0.1},1.2);
-      }
-      \fill[blue!25] (-0.6,0) rectangle (1.8,0.5);
-      \draw[thick] (-0.6,1) -- (-0.6,0) -- (1.8,0) -- (1.8,1);
-      \node at (0.6,-0.4) {\small\lab};
-    \end{scope}
-  }
+  % 左：X1 单指
+  \begin{scope}[xshift=0cm]
+    \node[font=\small\bfseries] at (0.8,4.95) {X1 单元（单指：$W$）};
+    \draw (0.8,2.4) node[pmos,emptycircle] (p1) {};
+    \draw (0.8,0.4) node[nmos] (n1) {};
+    \draw (p1.S) -- ++(0,0.25) node[vcc]{$V_{DD}$};
+    \draw (n1.S) -- ++(0,-0.25) node[ground]{};
+    \draw (p1.D) -- (n1.D);
+    \draw (p1.G) -- ++(-0.4,0) coordinate(g1a);
+    \draw (n1.G) -- ++(-0.4,0) coordinate(g1b);
+    \draw (g1a) -- (g1b);
+    \draw ($(g1a)!0.5!(g1b)$) to[short,*-o] ++(-0.6,0) node[left]{$A$};
+    \draw ($(p1.D)!0.5!(n1.D)$) to[short,*-o] ++(0.9,0) node[right]{$Y$};
+    \node[font=\scriptsize,align=center,draw,fill=blue!6,rounded corners=2pt,inner sep=3pt] at (0.8,-1.1)
+      {$W_{\text{eff}} = W_0$\\ $R_{\text{on}} = R_0,\; C_{\text{in}} = C_0$};
+  \end{scope}
+  % 右：X4 四指并联
+  \begin{scope}[xshift=5.6cm]
+    \node[font=\small\bfseries] at (2.4,4.95) {X4 单元（4 指并联：$4W$）};
+    \foreach \i in {0,1,2,3} {
+      \pgfmathsetmacro{\xp}{\i*1.6}
+      \draw (\xp,2.4) node[pmos,emptycircle,scale=0.82] (px\i) {};
+      \draw (\xp,0.4) node[nmos,scale=0.82] (nx\i) {};
+      \draw (px\i.S) -- (\xp,3.15);
+      \draw (nx\i.S) -- (\xp,-0.35);
+      \draw (px\i.D) -- (nx\i.D);
+      \draw (px\i.G) -- ++(-0.22,0) coordinate(ga\i) -- (nx\i.G -| ga\i) -- (nx\i.G);
+      \draw ($(px\i.D)!0.5!(nx\i.D)$) node[circ]{} -- ++(0.45,0) -- ++(0,-0.45) coordinate(yb\i);
+    }
+    % 电源与地总线
+    \draw (-0.3,3.15) -- (5.1,3.15);
+    \node[vcc] at (2.4,3.15) {$V_{DD}$};
+    \draw (-0.3,-0.35) -- (5.1,-0.35);
+    \node[ground] at (2.4,-0.35) {};
+    % 输入总线 A
+    \draw (-1.0,1.4) node[left]{$A$} -- (4.35,1.4);
+    \foreach \i in {0,1,2,3} {
+      \draw (ga\i |- 0,1.4) node[circ]{};
+    }
+    % 输出汇总 Y
+    \draw (yb0) -- (yb3) -- ++(0.7,0) node[right]{$Y$};
+    \node[font=\scriptsize,align=center,draw,fill=orange!10,rounded corners=2pt,inner sep=3pt] at (2.4,-1.1)
+      {$W_{\text{eff}} = 4W_0 \;\Rightarrow\; R_{\text{on}} = R_0/4,\;\; C_{\text{in}} = 4C_0,\;\; C_{\text{self}} = 4C_{\text{self},0}$};
+  \end{scope}
 \end{tikzpicture}
-\end{center}
+\caption{单元驱动强度放大（X1 $\to$ X4）：通过 4 倍并联沟道宽度将导通电阻降至 $R_0/4$，代价是输入栅电容与自载电容同步增至 4 倍}
+\label{s0-02:fig-upsize-fingers}
+\end{figure}
 
 \subsection{例子}
 
 上一章第 3 题，路径总延迟 105ps，周期 100ps，差 5ps。把最慢的 XOR 换大一号：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[x=0.09cm]
   \foreach \a/\b/\n/\c in {0/15/INV/blue!20, 15/40/NAND2/green!20, 40/80/XOR X1/orange!25, 80/105/NAND2/green!20}
     \draw[fill=\c] (\a,1.4) rectangle (\b,2.2) node[midway]{\small\n};
@@ -129,21 +183,21 @@ X4 单元可以理解为\textbf{把 4 个晶体管并排放在一起}，相当�
   \node[right] at (107,0.4) {\small 95ps，slack $=+5$ \ok};
   \draw[red,thick,dashed] (100,-0.3) -- (100,2.6) node[above]{\small 周期 100ps};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，不会严格减半，因为门本身还有一部分固定延迟。
+由于门延迟 $t_{pd} \propto R_{\text{on}}(C_{\text{self}} + C_{\text{ext}})$，当单元放大 4 倍时，外部负载项 $R_{\text{on}} C_{\text{ext}}$ 降至 1/4，但本征寄生项 $(R_0/4)(4C_{\text{self},0}) = R_0 C_{\text{self},0}$ 基本保持不变，因此总延迟不会严格减半，实际数值需查阅标准单元库特征化表（\code{.lib}）。
 
-为什么挑 XOR？因为它在这条路径上\textbf{最慢}，改它收益最大。
+优先放大路径上延迟最大的单元（此处为 XOR），边际延迟收益最高。
 
 \subsection{代价与适用场合}
 
 \begin{itemize}
-  \item 面积变大：晶体管多了
-  \item 功耗变大：原因见第 \ref{sec:why-not-x4} 节
-  \item \textbf{前一级可能变慢}：原因也见第 \ref{sec:why-not-x4} 节，这是最容易忽略的一点
+  \item \textbf{面积增加}：有源区与多晶硅栅极尺寸增大；
+  \item \textbf{功耗增加}：自载电容、后级视角输入电容与静态漏电均成比例增长（第 \ref{sec:why-not-x4} 节）；
+  \item \textbf{前级负载加重}：输入电容增大直接拖慢驱动它的前一级门（第 \ref{sec:why-not-x4} 节）。
 \end{itemize}
 
-这是\textbf{最常用的修复方法}。改动小，只换一个单元，不改电路功能。综合工具和布局工具会自动大量地做这件事。
+在不改变逻辑功能的前提下局部替换单元尺寸（gate sizing）对网表扰动最小，是综合与布局布线工具最主要、自动执行频次最高的时序修复手段。
 
 \section{方法二：减少逻辑级数}
 
@@ -157,7 +211,8 @@ XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，�
 
 \textbf{写法一：排成一串（链式）}。最长路径上，A 要经过 7 个门：$7 \times 20\,\text{ps} = 140\,\text{ps}$。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{circuitikz}[scale=0.85, transform shape]
   \draw (0,0) node[and port] (g1) {};
   \draw (g1.in 1) -- ++(-0.5,0) node[left]{A};
@@ -169,11 +224,12 @@ XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，�
   }
   \draw (g7.out) -- ++(0.5,0) node[right]{Y};
 \end{circuitikz}
-\end{center}
+\end{figure}
 
 \textbf{写法二：两两配对（树形）}。任何输入都只经过 3 个门：$3 \times 20\,\text{ps} = 60\,\text{ps}$。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{circuitikz}[scale=0.62, transform shape]
   \foreach \i/\y/\a/\b in {1/4.5/A/B, 2/1.5/C/D, 3/-1.5/E/F, 4/-4.5/G/H} {
     \draw (0,\y) node[and port] (a\i) {};
@@ -194,7 +250,7 @@ XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，�
   \node at (3.5,-6) {第 2 级};
   \node at (7,-6) {第 3 级};
 \end{circuitikz}
-\end{center}
+\end{figure}
 
 \begin{center}
 \begin{tabular}{lccc}
@@ -207,79 +263,64 @@ XOR 从 40ps 变成 30ps 是示意数字。实际变快多少要查单元库，�
 \end{tabular}
 \end{center}
 
-\textbf{门一个没多，功能完全一样，速度快了一倍多。}这就是“减少级数”。
+\textbf{晶体管总量不变，逻辑功能等价，最大路径延迟减半。}这就是减少逻辑级数的优化效果。
 
-\subsection{更彻底的办法：流水线（预告）}
+\subsection{更彻底的结构重构：流水线（Pipeline）}
 
-如果一条路径实在太长，怎么改写都超时，还有一招：\textbf{把它拆成两段，分两个时钟周期完成}，中间用触发器存一下半成品。这叫\textbf{流水线}（pipeline），是改 RTL 时最常用的手段。需要先学触发器，后面再细讲。
+若组合逻辑深度过大，仅通过代数重组无法满足单周期约束，则需在组合链中插入寄存器将其拆分为多个时钟周期完成，即\textbf{流水线}（pipeline，第 3 章详述）。
 
 \subsection{代价}
 
 \begin{itemize}
-  \item 简单的重组，综合工具会自动做
-  \item 复杂的（比如加流水线）要\textbf{改 RTL}，需要和前端设计师商量，因为它会改变电路的行为（结果晚一个周期出来）
+  \item 布尔表达式重组（树平衡、逻辑化简）由综合工具自动完成；
+  \item 插入流水线级会改变输出延迟拍数（latency），必须修改 RTL 并由前端设计师同步调整下游控制逻辑。
 \end{itemize}
 
-\section{方法三：降频}
+\section{方法三：降低时钟频率}
 
-\subsection{原理}
+\subsection{原理与性能代价}
 
-前面两种方法是“让路径变快”，降频反过来：\textbf{给路径更多时间}。时钟周期和频率是倒数关系：
+与缩短路径延迟相反，降频通过放宽时钟周期 $T = 1/f$ 来增加可用时间窗口：
 
 \[
 f = \frac{1}{T}
 \qquad
 \begin{aligned}
-T = 1.25\,\text{ns} &\;\Rightarrow\; f = 800\,\text{MHz}\quad\text{（\code{tensor\_slice} 的目标）}\\
+T = 1.25\,\text{ns} &\;\Rightarrow\; f = 800\,\text{MHz}\quad\text{（\code{tensor\_slice} 目标频率）}\\
 T = 1.40\,\text{ns} &\;\Rightarrow\; f \approx 714\,\text{MHz}
 \end{aligned}
 \]
 
-上一章的例子里，路径要 105ps，那就把周期放宽到 105ps 以上，slack 就不再是负的了。
+将周期放宽至关键路径总需求时间以上，可使违例路径的 slack 转正。但降频直接降低了\textbf{整颗芯片（或整个时钟域）的吞吐性能}，且频率通常为架构与产品规格的硬性指标，仅在局部优化和架构改动均无法收敛时由系统层面决策放宽。
 
-\subsection{比方}
+\section{方法四：提高供电电压}
 
-工厂流水线每 100 秒传一个零件，有个工位要 105 秒才能做完，来不及。降频就是\textbf{把整条流水线放慢到 105 秒一个}。这个工位是赶上了，但整个工厂的产量也降了。
+\subsection{物理原理}
 
-\subsection{代价与适用场合}
+在短沟道 CMOS 器件中，饱和漏极电流大致满足 $I_{dsat} \propto (V_{DD} - V_{th})^\alpha$（速度饱和区 $\alpha \approx 1.2\text{--}1.5$），等效导通电阻近似为 $R_{\text{on}} \propto V_{DD} / I_{dsat}$。提高 $V_{DD}$ 会增大栅极过驱动电压 $(V_{DD} - V_{th})$，降低全芯片所有单元的 $R_{\text{on}}$，从而缩短全芯片门延迟。
 
-\begin{itemize}
-  \item \textbf{整颗芯片都变慢了}，不只是那一条路径
-  \item 频率往往是产品指标（“这颗 GPU 跑 800MHz”），不是后端工程师一个人能决定的
-\end{itemize}
+例如将工作角 \code{tt\_v0p9\_25c} 的电压从 $0.9\,\text{V}$ 提升至 $1.0\,\text{V}$，所有单元的延迟均会下降。
 
-这是\textbf{最后的手段}：前面的方法都试过了还修不完，才和架构、产品一起讨论降频。
+\subsection{代价：动态功耗的平方律增长}
 
-\section{方法四：提高电压}
-
-\subsection{原理}
-
-回到水管的比方：\textbf{电压就像水压}。水压越高，同样粗的水管灌水越快。电压越高，晶体管导通得越彻底，等效电阻 $R$ 越小，门就越快。整颗芯片所有门一起变快。
-
-工作区里的 \code{tt\_v0p9\_25c} 表示在 0.9V 下分析。改成 1.0V，所有门都会更快。
-
-\subsection{代价：功耗涨得很厉害}
-
-芯片翻转时的功耗大致满足：
+CMOS 动态翻转功耗满足：
 
 \begin{keypoint}
 \[
-P_{\text{动态}} \;\propto\; C \cdot V^2 \cdot f \qquad\text{（电容} \times \text{电压的平方} \times \text{频率）}
+P_{\text{动态}} = \alpha_{sw} \cdot C \cdot V_{DD}^2 \cdot f \qquad\text{（翻转活动因子} \times \text{总电容} \times \text{电压平方} \times \text{频率）}
 \]
 \end{keypoint}
 
-注意电压是\textbf{平方}关系：
+电压呈\textbf{平方关系}放大功耗（且伴随漏电指数级增加及器件热载流子/TDDB 老化加速）：
 
 \[
-0.9\,\text{V} \to 1.0\,\text{V}:\quad \text{电压只升了 } 11\%,\quad
-\text{功耗变成 } \left(\frac{1.0}{0.9}\right)^2 \approx 1.23 \text{ 倍，多了 } 23\%
+0.9\,\text{V} \to 1.0\,\text{V}:\quad \text{电压增幅 } +11.1\%,\quad
+\text{同频动态功耗变为 } \left(\frac{1.0}{0.9}\right)^2 \approx 1.23 \text{ 倍（}+23\%\text{）}
 \]
-
-功耗高了，发热更多，需要更好的散热；电压太高还会影响芯片寿命。
 
 \subsection{适用场合}
 
-电压一般是\textbf{整颗芯片（或者一大块区域）一起定}的，不能只给某一条路径加压。所以它是芯片级的决策，不是修某条路径的日常手段。
+电压域覆盖整颗芯片或大型电源域，无法针对单条关键路径单独加压，属于芯片级电源规划（DVFS / 电压档位选型）决策。
 
 \section{四种方法对比}
 
@@ -297,99 +338,104 @@ P_{\text{动态}} \;\propto\; C \cdot V^2 \cdot f \qquad\text{（电容} \times 
 \end{tabular}
 \end{center}
 
-日常的后端工作，绝大部分是\textbf{前两种}。后两种属于“改指标”，一般不轻易动。
+日常后端时序收敛工作绝大多数采用\textbf{前两种}方法；后两种涉及芯片级规格变更，一般不轻易调整。
 
 \section{为什么不全部用 X4}
 \label{sec:why-not-x4}
 
-这是上一章第 4 题的完整解答。面积和功耗是主要原因，下面把三个原因都展开讲。
+对第 1 章第 4 题给出完整物理解析。全芯片盲目采用大尺寸单元会同时恶化面积、功耗与级联时序。
 
-\subsection{原因一：面积}
+\subsection{原因一：面积与互连线长膨胀}
 
-X4 里的晶体管比 X1 大得多，单元面积可能是好几倍。一颗芯片有几百万甚至上亿个单元：
-
-\begin{itemize}
-  \item 面积越大，一片晶圆能切出的芯片越少，\textbf{成本越高}
-  \item 连锁反应：单元都变大了，彼此离得更远，\textbf{导线变长，导线电容变大，电路反而变慢}
-\end{itemize}
-
-\subsection{原因二：功耗}
-
-用水桶的比方：每次信号翻转（0$\to$1 或 1$\to$0），都要把桶灌满或放空，\textbf{用掉的水就是耗掉的电}。
+X4 单元版图面积远大于 X1。大规模集成电路包含数百万至上亿个标准单元：
 
 \begin{itemize}
-  \item \textbf{动态功耗}：大单元内部的桶更大，它的输入端也是给前一级的一个更大的桶，每翻转一次充放的电更多
-  \item \textbf{漏电功耗}：晶体管就算“关着”，也会漏一点点电，像关不严的水龙头。晶体管越大漏得越多，而且\textbf{一直在漏}，不管电路有没有在工作
+  \item \textbf{芯片成本上升}：总硅片面积增大直接降低单张晶圆的裸片产出数（die per wafer）并降低良率；
+  \item \textbf{互连电容反向恶化延迟}：所有单元体积膨胀导致物理间距拉大，互连线长度显著增加，线电容 $C_{\text{wire}}$ 与线电阻 $R_{\text{wire}}$ 同步上升，抵消甚至反超驱动电阻减小带来的收益。
 \end{itemize}
 
-几百万个单元都这样，加起来就很可观。
+\subsection{原因二：动态功耗与静态漏电}
 
-\subsection{原因三：会拖慢前一级（最反直觉的一点）}
+\begin{itemize}
+  \item \textbf{动态功耗增大}：单元放大后，内部扩散电容 $C_{\text{self}}$ 与输入栅电容 $C_{\text{in}}$ 同步放大，每次开关翻转需充放更多电荷（$P_{\text{dyn}} = \alpha_{sw} C V_{DD}^2 f$）；
+  \item \textbf{静态漏电成倍增长}：即使晶体管处于截止态（$V_{GS}=0$），依然存在亚阈值漏电流（$I_{\text{sub}} \propto W \cdot e^{-V_{th}/(n V_T)}$）及栅氧化层隧穿漏电。漏电流正比于沟道宽度 $W$ 且持续消耗静态功率。
+\end{itemize}
 
-X4 单元的\textbf{水管粗了}（输出能力强），但它的\textbf{输入端也变成了一个大水桶}（输入电容大约是 X1 的 4 倍）。
+\subsection{原因三：输入电容增大拖慢前级}
 
-\begin{center}
-\begin{circuitikz}
-  \draw (0,0) node[not port] (a1) {};
-  \draw (3,0) node[not port] (b1) {};
-  \draw (a1.out) -- (b1.in);
-  \node[below] at (a1.south) {门1 X1};
-  \node[below] at (b1.south) {门2 X1};
-  \node[right,align=left] at (4.5,0) {\small 门1 往一个小桶里灌水，很快};
+这是最易被忽视的级联耦合效应：将门 2 从 X1 放大到 X4，虽使其自身输出导通电阻降至 $R_0/4$，但其输入栅电容 $C_{\text{in},2}$ 也同时增至 $4C_0$，直接加在了前级门 1 的输出节点上（图~\ref{s0-02:fig-two-stage-rc}）。
 
-  \draw (0,-2.5) node[not port] (a2) {};
-  \draw (3.4,-2.5) node[not port, scale=1.6] (b2) {};
-  \draw (a2.out) -- (b2.in);
-  \node[below] at (a2.south) {门1 X1};
-  \node[below] at ($(b2.south)+(0,-0.1)$) {门2 X4};
-  \node[right,align=left] at (4.5,-2.5) {\small 门1 还是那根细水管，\\ \small 却要往一个大桶里灌水：门1 变慢了！};
-\end{circuitikz}
-\end{center}
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  % 上行：门2 = X1
+  \begin{scope}[yshift=3.1cm]
+    \node[font=\small\bfseries,anchor=west] at (-1.2,1.05) {基准：门1 (X1) $\to$ 门2 (X1)};
+    \draw (0,0) node[not port,scale=0.8] (g1a) {};
+    \node[below,font=\scriptsize] at (g1a.south) {门1 ($R_1=R_0$)};
+    \draw (g1a.out) -- (1.8,0) coordinate(n1a) to[C,l={$C_{\text{in},2}=C_0$}] (1.8,-1.3) node[ground]{};
+    \draw (n1a) node[circ]{} -- (5.1,0) node[not port,scale=0.8,anchor=in] (g2a) {};
+    \node[below,font=\scriptsize] at (g2a.south) {门2 ($R_2=R_0$)};
+    \draw (g2a.out) -- (7.0,0) coordinate(n2a) to[C,l=$C_L$] (7.0,-1.3) node[ground]{};
+    \node[right,align=left,font=\small] at (7.9,-0.2)
+      {$t_1 = 20\,\text{ps},\; t_2 = 20\,\text{ps}$\\ 合计 $= \mathbf{40\,\text{ps}}$};
+  \end{scope}
+  % 下行：门2 = X4
+  \begin{scope}[yshift=-0.6cm]
+    \node[font=\small\bfseries,anchor=west] at (-1.2,1.1) {仅放大门2：门1 (X1) $\to$ 门2 (X4)};
+    \draw (0,0) node[not port,scale=0.8] (g1b) {};
+    \node[below,font=\scriptsize] at (g1b.south) {门1 ($R_1=R_0$)};
+    \draw (g1b.out) -- (1.8,0) coordinate(n1b) to[C,l={$C_{\text{in},2}=4C_0$}] (1.8,-1.3) node[ground]{};
+    \draw (n1b) node[circ]{} -- (5.1,0) node[not port,scale=1.15,anchor=in] (g2b) {};
+    \node[below,font=\scriptsize] at (g2b.south) {门2 ($R_2=R_0/4$)};
+    \draw (g2b.out) -- (7.2,0) coordinate(n2b) to[C,l=$C_L$] (7.2,-1.3) node[ground]{};
+    \node[right,align=left,font=\small,red!70!black] at (7.9,-0.2)
+      {$t_1 = \mathbf{50\,\text{ps}}\ (\uparrow)$,\; $t_2 = 10\,\text{ps}\ (\downarrow)$\\ 合计 $= \mathbf{60\,\text{ps}}$（反而变慢）};
+  \end{scope}
+\end{tikzpicture}
+\caption{两级级联 RC 负载耦合：将第 $i$ 级放大为 X4 可减小 $R_i$，但同时使第 $i-1$ 级承受的负载电容 $C_{\text{in},i}$ 增至 4 倍，导致前级延迟显著恶化}
+\label{s0-02:fig-two-stage-rc}
+\end{figure}
 
-用数字感受一下（示意数字）：
+量化对比如下（示意数值）：
 
 \begin{center}
 \begin{tabular}{lccc}
 \toprule
- & 门1 延迟 & 门2 延迟 & 两级合计 \\
+配置 & 门 1 延迟（$R_1 C_{\text{in},2}$） & 门 2 延迟（$R_2 C_L$） & 两级总延迟 \\
 \midrule
-门2 用 X1 & 20ps & 20ps & 40ps \\
-门2 换成 X4 & \textbf{50ps}（桶变大了） & 10ps（水管变粗了） & \textbf{60ps，反而更慢} \\
+门 2 为 X1 & 20\,ps & 20\,ps & 40\,ps \\
+门 2 替换为 X4 & \textbf{50\,ps}（$C_{\text{in},2}$ 增至 $4C_0$） & 10\,ps（$R_2$ 降至 $R_0/4$） & \textbf{60\,ps（净增 20\,ps）} \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-门2 自己快了 10ps，却让门1 慢了 30ps，整体亏了。
+门 2 自身缩减 10\,ps，但门 1 恶化 30\,ps，净收益为负。若为消除前级恶化而将门 1 同步放大，则会逐级向更前级传递电容负载。在逻辑努力（Logical Effort）理论中，级间扇出放大比（stage effort）通常控制在 $3\text{--}4$ 左右才能实现级联总延迟最小化。
 
-如果想让门2 用 X4，就得把门1 也换大；可门1 一换大，又会拖慢门0……最后整条路径都变大，面积和功耗都上去了，速度却未必提升多少。
+\subsection{工程设计原则}
 
-\subsection{结论}
-
-\textbf{单元不是越大越好，而是要大小合适。}一般的规律是：
-
+\textbf{单元驱动强度必须按路径时序裕量与级间负载比例合理匹配：}
 \begin{itemize}
-  \item 时序紧张的路径（叫\textbf{关键路径}）上，按需要适当加大
-  \item 前后级大小\textbf{逐级过渡}，不要一下从 X1 跳到 X8
-  \item 时序宽松的路径用小单元，省面积、省功耗
+  \item 仅在负 slack 或近零 slack 的\textbf{关键路径}上按需适度放大；
+  \item 级联单元尺寸\textbf{逐级平滑过渡}（如 X1 $\to$ X2 $\to$ X4），避免跨档突变（如 X1 直连 X8）；
+  \item 非关键路径优先选用小驱动单元（X1/X2）以节省面积与动态/漏电功耗。
 \end{itemize}
 
-这件事人工做不过来（几百万个单元），所以由\textbf{综合工具和布局工具自动完成}。后端工程师的工作是：给工具设好约束、读懂报告、在工具修不动的地方动手干预。
+上述门尺寸优化（gate sizing）由综合工具与布局布线工具基于时序约束自动完成；后端工程师负责制定准确约束、定位瓶颈路径并在工具局部陷入次优时人工干预。
 
 \begin{summary}
 \begin{enumerate}
-  \item \textbf{延迟 $\approx R \times C$}：驱动阻力 $\times$ 负载电容，好比水管粗细 $\times$ 水桶大小
-  \item 负载电容 = 后面所有门的输入电容 + 导线电容
-  \item 修时序的四种方法：换大单元（$R\downarrow$）、减少级数（门变少）、降频（时间变多）、提电压（$R\downarrow$，全芯片）
-  \item 日常主要用前两种，后两种是改芯片指标
-  \item 大单元的代价：面积大、功耗大（动态加漏电），\textbf{还会给前一级加负载，拖慢它}
-  \item 单元大小要合适、逐级过渡，由工具自动优化
+  \item CMOS 门延迟与转换时间由 RC 充放电决定：$t_{pd} \approx 0.69\, R_{\text{on}} C_L$，$t_r \approx 2.2\, R_{\text{on}} C_L$，其中 $C_L = C_{\text{self}} + C_{\text{wire}} + \sum C_{\text{in}}$。
+  \item 四种时序优化路径：放大单元（$R_{\text{on}}\downarrow$）、减少逻辑级数（重组或加流水线）、降频（$T\uparrow$）与提压（$R_{\text{on}}\downarrow$，$P_{\text{dyn}} \propto V_{DD}^2$）。
+  \item 后端日常优化主要使用门尺寸调整与逻辑重组；降频和调压属于芯片级规格决策。
+  \item 盲目放大单元会同时恶化面积、线长电容、动态/漏电功耗，并增大前级负载电容；应按级间比例逐级过渡，重点优化关键路径。
 \end{enumerate}
 \end{summary}
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{“把所有门都换成 X4 一定更快”}：X4 虽然驱动电阻小，但输入电容也约是 X1 的 4 倍，会把前一级门拖慢，而且总面积和功耗大幅上升，线变长后反而可能更慢。
-  \item \textbf{“只看单元自己的延迟，不看负载”}：同一个门在空载和重负载下的延迟可以差几倍甚至十几倍。谈延迟必须同时知道它后面拖着多大的负载电容。
+  \item \textbf{误区：把所有门都换成 X4 一定更快。}X4 虽然驱动电阻小，但输入电容也约是 X1 的 4 倍，会把前一级门拖慢，而且总面积和功耗大幅上升，互连线变长后总延迟反而可能增加。
+  \item \textbf{误区：只看单元自身本征延迟，忽略外部负载。}同一个门在空载和重负载下的延迟可相差数倍乃至十余倍，评估门延迟必须同时给出所驱动的总负载电容 $C_L$。
 \end{itemize}
 \end{pitfall}
 
@@ -399,8 +445,8 @@ X4 单元的\textbf{水管粗了}（输出能力强），但它的\textbf{输入
 \begin{enumerate}
   \item 一个反相器原本驱动 1 个 X1 负载时延迟为 20\,ps（其中门自身输出电阻与负载估算按 $R \times C$ 理解）。如果它同时扇出到 4 个相同的 X1 负载，且导线电容可忽略，延迟大约变成多少？如果要拉一条很长的线去驱动远处的门，除了电容变大外，还有什么因素会让延迟继续上升？
   \item 某芯片工作电压从 0.8\,V 提到 1.0\,V，频率保持不变。动态功耗大约变成原来的多少倍？如果同时把频率也提高 20\%，动态功耗变成原来的多少倍？
-  \item 为什么把“8 个输入串联的与门链”改成“平衡二叉树结构”能明显减小延迟？如果只靠把链上的每个门换成 X4，能不能达到同样的效果？为什么？
-  \item 一条路径上“门1（X1）$\to$ 门2（X1）”。门2 原本延迟 20\,ps，门1 原本延迟 20\,ps。如果只把门2 换成 X4，门2 自身降到 10\,ps，但门1 因为负载变大升到 50\,ps。整体变快还是变慢了？如果确实需要门2 用 X4，应该怎么处理？
+  \item 为什么把 8 输入串联的与门链改成平衡二叉树结构能明显减小延迟？如果只靠把链上的每个门换成 X4，能不能达到同样的效果？为什么？
+  \item 一条路径上依次为门 1（X1）$\to$ 门 2（X1）。门 2 原本延迟 20\,ps，门 1 原本延迟 20\,ps。如果只把门 2 换成 X4，门 2 自身降到 10\,ps，但门 1 因为负载变大升到 50\,ps。整体变快还是变慢了？如果确实需要门 2 用 X4，应该怎么处理？
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -417,6 +463,6 @@ X4 单元的\textbf{水管粗了}（输出能力强），但它的\textbf{输入
 \addcontentsline{toc}{section}{延伸阅读}
 
 \begin{itemize}
-  \item Neil Weste, David Harris，《CMOS VLSI Design: A Circuits and Systems Perspective》第 4 章“Delay”：讲透 RC 延迟模型、Logical Effort（逻辑努力）以及多级缓冲器逐级放大的最优比例。
-  \item Ivan Sutherland, Bob Sproull, David Harris，《Logical Effort: Designing Fast CMOS Circuits》：用极直观的比值方法解释为什么“每级放大约 3--4 倍”往往最省延迟。
+  \item Neil Weste, David Harris，《CMOS VLSI Design: A Circuits and Systems Perspective》第 4 章 Delay：详述 RC 延迟模型、Logical Effort（逻辑努力）以及多级缓冲器逐级放大的最优比例。
+  \item Ivan Sutherland, Bob Sproull, David Harris，《Logical Effort: Designing Fast CMOS Circuits》：用系统的比值方法解析推导多级缓冲器放大比例（约 3--4 倍）与总延迟最小化的关系。
 \end{itemize}

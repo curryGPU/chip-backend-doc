@@ -5,40 +5,15 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 拿到一份 OpenSTA/OpenROAD 的 \code{report\_checks} 报告，能\textbf{逐行}说出每个数是什么、从哪来；
-  \item 认识报告的各列：Fanout、Cap、Slew、Delay（Incr）、Time（Path）和 Description；
-  \item 会从“哪一级 Incr 特别大”出发，判断根因是\textbf{扇出太大}、\textbf{负载太重}、\textbf{单元太弱}、\textbf{线太长}、\textbf{级数太多}还是\textbf{约束问题}；
-  \item 会读 hold 报告，知道它和 setup 报告的区别；
-  \item 熟悉 \code{report\_checks} 等常用命令和选项，并能对照 PrimeTime 风格的报告。
+  \item 逐行解析 OpenSTA/OpenROAD \code{report\_checks}（及 PrimeTime 风格）时序报告的每一列数值与结构区块；
+  \item 基于 Fanout、Cap、Slew、Delay（Incr）与 Time（Path）定位高扇出、重负载、弱驱动、长连线、深逻辑及约束异常等违例根因；
+  \item 区分 setup（\code{max}）与 hold（\code{min}）报告的检查基准，并熟练运用 \code{check\_setup} 与汇总命令验证约束完备性。
 \end{itemize}
 \end{goal}
 
-前两章我们一直在纸上算 slack。工具算的是同一件事，只不过它把每一步都打印出来，这就是\textbf{时序报告}（timing report）。后端工程师每天花在看报告上的时间，可能比花在任何其他事情上都多。
+前两章建立了 STA 路径延迟与非理想时钟的数学模型，而工程中工具将路径分解结果以\textbf{时序报告}（timing report）形式逐级输出。本章所有报告均基于 OpenROAD 26Q2 内置的 OpenSTA 与 Nangate45 标准单元库（\code{nangate45\_typ.lib}）在演示网表（时钟周期设为 0.35\,ns 以暴露各类典型违例）上的实测结果。
 
-本章用的报告\textbf{全部是真实工具的输出}：笔者用 OpenROAD 26Q2 自带的 OpenSTA，以 OpenSTA 源码里附带的开源 Nangate45 单元库（\code{nangate45\_typ.lib}）为库，写了一个专门用来“演示各种毛病”的小网表跑出来的。数字是这个开源库的真实计算结果，格式就是你在 OpenROAD 里会看到的样子。为了让每种毛病都暴露出来，时钟周期设成了 0.35\,ns，这只是演示用的设定。
-
-\section{打个比方：快递的物流跟踪单}
-
-网购以后，你可以查到一张物流单：
-\begin{center}
-\small
-\begin{tabular}{lll}
-\toprule
-时间 & 本段耗时 & 位置 \\
-\midrule
-09:00 & -- & 卖家发货 \\
-11:30 & 2.5 小时 & 到达市分拣中心 \\
-21:00 & 9.5 小时 & 到达省分拣中心 \\
-次日 08:00 & 11 小时 & 到达你所在城市 \\
-次日 10:00 & 2 小时 & 已签收 \\
-\bottomrule
-\end{tabular}
-\end{center}
-如果包裹迟到了，你一眼就能看出\textbf{哪一段特别慢}（省分拣中心到你的城市花了 11 小时），然后猜原因：是路远，还是在中转站压货了？
-
-时序报告就是信号的物流单：每一行是一个“站点”（单元的引脚），Delay 是本段耗时，Time 是到这一站时的累计时间。读报告的核心技能，就是\textbf{找到最慢的那一段，再判断它为什么慢}。
-
-\section{第一份报告：逐行精读}
+\section{第一份报告：逐行精读与电路映射}
 
 \subsection{怎么得到它}
 
@@ -110,23 +85,79 @@ Fanout      Cap     Slew    Delay     Time   Description
                                      0.066   slack (MET)
 \end{lstlisting}
 
-先别被吓到。这份报告分成四块：
+整份报告由表头、数据到达时间（AT）、数据要求时间（RT）及余量（slack）四部分组成。下图将电路拓扑中的物理单元、连线及引脚直接映射到 OpenSTA 报告的对应行与列：
 
-\begin{center}
-\begin{tikzpicture}[font=\small,>=Stealth,
-  blk/.style={draw,thick,rounded corners,minimum width=7cm,align=left,anchor=center,inner sep=5pt}]
-  \node[blk,fill=gray!10] (h) at (0,4.4) {\textbf{第 1--4 行：表头}\\起点、终点、路径组、检查类型};
-  \node[blk,fill=red!8] (a) at (0,2.6) {\textbf{第 6--28 行：数据到达时间}\\发射沿、时钟树、起点、逐级门、终点\\对应 $AT = L_{launch}+T_{cq}+T_{comb}$};
-  \node[blk,fill=blue!8] (r) at (0,0.6) {\textbf{第 30--41 行：数据要求时间}\\捕获沿、时钟树、余量、建立时间\\对应 $RT = T+L_{capture}-U-T_{su}$};
-  \node[blk,fill=green!10] (s) at (0,-1.2) {\textbf{第 42--46 行：slack}\\$\text{slack}=RT-AT$};
-  \draw[->,thick] (h.south) -- (a.north); \draw[->,thick] (a.south) -- (r.north); \draw[->,thick] (r.south) -- (s.north);
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize,>=Stealth,
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.42cm,inner sep=0pt},
+  ff/.style={draw,thick,fill=gray!10,minimum width=0.82cm,minimum height=0.85cm,align=center},
+  gate/.style={draw,rounded corners,fill=orange!12,minimum width=0.95cm,minimum height=0.52cm,align=center},
+  rowbox/.style={draw,fill=white,minimum width=6.7cm,anchor=west,align=left,inner sep=2.5pt,font=\ttfamily\scriptsize}]
+
+  % Left side: Circuit Schematic
+  \node[font=\small\bfseries] at (2.8,5.0) {物理电路拓扑};
+  \node[left] (clk) at (0.4,3.1) {\code{clk}};
+  \node[buf] (b0) at (1.2,3.1) {}; \node[above=1pt] at (b0.north) {\code{ckb0}};
+  \draw[->] (clk) -- (b0.west);
+  \node[circle,fill,inner sep=1.3pt] (sp) at (1.8,3.1) {};
+  \draw (b0.east) -- (sp);
+
+  % Launch clock branch
+  \node[buf] (b1) at (2.5,3.7) {}; \node[above=1pt] at (b1.north) {\code{ckb1}};
+  \draw[->] (sp) |- (b1.west);
+  \node[ff] (ra0) at (3.9,3.7) {\code{rA0}};
+  \draw[->] (b1.east) -- (ra0.west);
+  \node[above=1pt,gray!70!black] at (ra0.north) {$L_{\text{launch}}=0.057$};
+
+  % Capture clock branch
+  \node[buf] (b2) at (2.5,2.2) {}; \node[above=1pt] at (b2.north) {\code{ckb2}};
+  \draw[->] (sp) |- (b2.west);
+  \node[ff] (ra2) at (3.9,0.2) {\code{rA2}};
+  \draw[->] (b2.east) -| ([xshift=-0.22cm]ra2.north);
+  \node[left=1pt,gray!70!black] at (ra2.west) {$L_{\text{capture}}=0.056$};
+
+  % Data path uA1 .. uA5
+  \node[gate] (ua1) at (1.1,1.3) {\code{uA1}\\NAND2};
+  \node[gate] (ua2) at (2.7,1.3) {\code{uA2..4}\\组合级};
+  \node[gate] (ua5) at (4.3,1.3) {\code{uA5}\\NOR2};
+  \draw[->,red!70!black,thick] (ra0.east) -- ++(0.3,0) |- (1.1,2.75) -- (ua1.north);
+  \draw[->,red!70!black,thick] (ua1.east) -- (ua2.west);
+  \draw[->,red!70!black,thick] (ua2.east) -- (ua5.west);
+  \draw[->,red!70!black,thick] (ua5.east) -- ++(0.25,0) |- (ra2.east);
+
+  % Right side: Mapped OpenSTA Report Rows
+  \node[font=\small\bfseries] at (10.3,5.0) {OpenSTA 时序报告行映射};
+  \node[rowbox,fill=gray!10] (r0) at (6.8,4.05) {Startpoint: rA0 ... / Path Type: max};
+  \node[rowbox,fill=blue!6] (r1) at (6.8,3.45) {0.000  0.000  clock core\_clk (rise 0.000)};
+  \node[rowbox,fill=blue!6] (r2) at (6.8,2.95) {0.025  0.025 \^{} ckb0/Z + 0.032 ckb1/Z};
+  \node[rowbox,fill=blue!6] (r3) at (6.8,2.45) {0.000  0.057 \^{} rA0/CK (Launch CK)};
+  \node[rowbox,fill=red!8]  (r4) at (6.8,1.95) {0.087  0.144 v rA0/Q (Tcq, Fanout=2)};
+  \node[rowbox,fill=red!8]  (r5) at (6.8,1.45) {0.000  0.144 v uA1/A2 (Net Delay)};
+  \node[rowbox,fill=red!8]  (r6) at (6.8,0.95) {0.021  0.164 \^{} uA1/ZN (Cell Arc, Cap/Slew)};
+  \node[rowbox,fill=red!8]  (r7) at (6.8,0.45) {...    0.274 v rA2/D -> AT = 0.274};
+  \node[rowbox,fill=green!8](r8) at (6.8,-0.15){0.350+0.056   ckb0/ckb2 -> rA2/CK (0.406)};
+  \node[rowbox,fill=green!8](r9) at (6.8,-0.65){-0.030 uncert, -0.036 setup -> RT = 0.339};
+  \node[rowbox,fill=green!18,font=\ttfamily\scriptsize\bfseries] (r10) at (6.8,-1.2){0.339 - 0.274 = 0.066  slack (MET)};
+
+  % Mapping arrows from schematic to report
+  \draw[->,dashed,blue!70!black] (ra0.east) -- ++(0.9,0) |- (r0.west);
+  \draw[->,dashed,blue!70!black] (b1.east) -- ++(0.3,0) |- (r2.west);
+  \draw[->,dashed,red!70!black] ([xshift=0.35cm]ra0.east) |- (r4.west);
+  \draw[->,dashed,orange!80!black] (ua1.east) -- ++(0.2,0) |- (r6.west);
+  \draw[->,dashed,red!70!black] (ra2.east) -- ++(0.6,0) |- (r7.west);
+  \draw[->,dashed,green!45!black] (3.68,0.85) -- (5.3,0.85) |- (r8.west);
+
+  % Key annotations under schematic
+  \node[align=left,font=\scriptsize,draw,rounded corners,fill=gray!6,text width=5.6cm] at (2.8,-1.0)
+    {\textbf{列语义对应}：\code{Fanout}（输出引脚负载数）、\code{Cap}（负载+线电容）、\code{Slew}（信号跳变时间）、\code{Delay}（本级增量：输入行=线延迟，输出行=单元延迟）、\code{Time}（累计时刻）。};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection{表头（第 1--4 行）}
 
 \begin{itemize}
-  \item \textbf{Startpoint: rA0}：起点是实例 \code{rA0}，括号里说它是“上升沿触发的触发器，时钟是 \code{core\_clk}”。如果起点是输入端口，括号里会写 \code{input port} \code{clocked by core\_clk}。
+  \item \textbf{Startpoint: rA0}：起点为实例 \code{rA0}，括号标注其为由 \code{core\_clk} 驱动的上升沿触发器（rising edge-triggered flip-flop clocked by \code{core\_clk}）；若起点为输入端口，则标注 \code{input port clocked by core\_clk}。
   \item \textbf{Endpoint: rA2}：终点是触发器 \code{rA2}（检查的是它的 D 端）。终点是输出端口时写 \code{(output port ...)}。
   \item \textbf{Path Group: core\_clk}：路径组。默认按\textbf{捕获时钟}分组，每组单独统计、单独报告最差路径。你也可以用 \code{group\_path} 自定义分组（比如把所有输入路径单独分一组）。
   \item \textbf{Path Type: max}：\code{max} 表示按最长（最慢）延迟分析，也就是 \textbf{setup 检查}；\code{min} 表示 \textbf{hold 检查}。
@@ -142,7 +173,7 @@ Fanout      Cap     Slew    Delay     Time   Description
 \midrule
 Fanout & Fanout & 这一行引脚所在的\textbf{线网}驱动了几个负载引脚。只在单元的\textbf{输出}引脚行出现 \\
 Cap & Cap & 这根线网上的\textbf{总负载电容}：所有负载引脚的输入电容 + 导线电容。单位由库决定 \\
-Slew & Trans & 这个引脚上信号的\textbf{转换时间}（transition，信号从低变高或从高变低要多久），即“边沿有多陡” \\
+Slew & Trans & 该引脚上信号的\textbf{转换时间}（transition），即边沿从低到高或从高到低的跳变耗时 \\
 Delay & Incr & 本行相对上一行\textbf{增加}的延迟。输出引脚行是单元延迟，输入引脚行是\textbf{线延迟} \\
 Time & Path & 到这一行为止的\textbf{累计}时间 \\
 Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前面的 \code{\^{}} 表示上升沿，\code{v} 表示下降沿 \\
@@ -152,7 +183,8 @@ Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前�
 
 一个单元在报告里通常占两行：先是它的\textbf{输入引脚}（如 \code{uA1/A2}，第 17 行），再是它的\textbf{输出引脚}（如 \code{uA1/ZN}，第 18 行）。第 17 行的 Delay 是从上一级输出到这一级输入的\textbf{导线延迟}（本例中大多数线没有寄生参数，所以是 0）；第 18 行的 Delay 是\textbf{单元本身}从 A2 到 ZN 的延迟。不加 \code{-fields input\_pins} 时，输入引脚行会被省略，导线延迟并进下一行的单元延迟里。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth]
   \node[draw,thick,fill=blue!8,minimum width=1.6cm,minimum height=1.1cm] (g) at (0,0) {NAND2};
   \draw (-2.6,0.25) -- (-0.8,0.25);
@@ -166,7 +198,7 @@ Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前�
   \draw[decorate,decoration={brace,amplitude=4pt}] (1.0,1.4) -- (5.2,1.4) node[midway,above=4pt,align=center,font=\scriptsize]{Fanout = 3；Cap = 3 个负载的输入电容 + 这段线的电容};
   \node[font=\scriptsize,align=left,anchor=west] at (5.4,-0.3) {Slew：每个引脚上\\边沿的陡峭程度};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection{数据到达时间（第 8--28 行）}
 
@@ -205,7 +237,8 @@ Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前�
 \]
 细心的读者会发现 $0.376-0.036=0.340$，报告却写 0.339；$0.339-0.274=0.065$，报告却写 0.066。这是因为工具内部用更高精度计算，只是打印时四舍五入到 3 位。看报告时\textbf{末位差 1 很正常}，不用纠结。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[x=30cm,y=1.3cm,font=\small,>=Stealth]
   \draw[->] (0,-0.3) -- (0.44,-0.3) node[right]{ns};
   \foreach \t in {0,0.05,0.1,0.15,0.2,0.25,0.3,0.35,0.4} \draw (\t,-0.25) -- (\t,-0.35) node[below,font=\scriptsize]{\t};
@@ -230,7 +263,7 @@ Description & Point & 引脚名（\code{实例/引脚}）和单元类型；前�
   \draw[<->,green!45!black,thick] (0.274,0.3) -- (0.339,0.3);
   \node[green!45!black,font=\scriptsize,anchor=east] at (0.27,0.3) {slack 0.066};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \section{常用命令与选项}
 
@@ -248,7 +281,7 @@ OpenSTA 里看路径的主命令是 \code{report\_checks}（OpenROAD 中同名�
 \code{-from / -through / -to} & 按起点、途经点、终点筛选路径（可以是端口、引脚、实例、时钟） \\
 \code{-group\_path\_count N} & 每个路径组报告 N 条（默认 1 条，即只报最差的） \\
 \code{-endpoint\_path\_count N} & 每个终点最多报 N 条 \\
-\code{-unique\_paths\_to\_endpoint} & 同一终点只保留经过不同引脚的路径，去掉“只差上升/下降”的重复 \\
+\code{-unique\_paths\_to\_endpoint} & 同一终点只保留经过不同引脚的路径，剔除仅由上升/下降边沿差异造成的重复路径 \\
 \code{-slack\_max / -slack\_min} & 只报 slack 在某个范围内的路径，如 \code{-slack\_max 0} 只看违例 \\
 \code{-sort\_by\_slack} & 跨路径组按 slack 排序 \\
 \code{-path\_group} & 只看指定路径组 \\
@@ -262,12 +295,12 @@ OpenSTA 里看路径的主命令是 \code{report\_checks}（OpenROAD 中同名�
 \end{center}
 
 \begin{pitfall}
-OpenSTA 版本更新时选项会有小变化。例如较早的版本用 \code{-corner} 指定工艺角，笔者所用的 OpenROAD 26Q2 中的 OpenSTA 已改为 \code{-scenes}。遇到“unknown option”时，先在自己的版本里 \code{help report\_checks} 看一下。
+OpenSTA 版本更新时选项会有小变化。例如较早版本用 \code{-corner} 指定工艺角，OpenROAD 26Q2 中的 OpenSTA 已改为 \code{-scenes}。遇到参数报错时，可通过 \code{help report\_checks} 核对当前版本的支持选项。
 \end{pitfall}
 
 \subsection{\code{-format end}：一页看全局}
 
-只看每个终点一行，最适合先看“哪些终点有问题”：
+以精简汇总格式（每终点单行）快速排查全局违例端点：
 \begin{lstlisting}[language=Tcl]
 report_checks -group_path_count 10 -format end -digits 3
 report_checks -path_delay min -group_path_count 5 -format end -digits 3
@@ -301,7 +334,7 @@ rB1/D (DFF_X1)                          0.073    0.100    0.027 (MET)
 rC1/D (DFF_X1)                          0.073    0.100    0.027 (MET)
 \end{lstlisting}
 
-“Required Delay”就是要求时间，“Actual Delay”就是到达时间，第三列是 slack。setup 组有 5 个终点违例，最差的是 \code{rD2/D}；hold 组有 1 个违例，在 \code{rH2/D}。后面几节就逐个诊断它们。
+其中 \code{Required Delay} 表示要求时间，\code{Actual Delay} 表示到达时间，第三列为 slack。setup 组共有 5 个违例终点（最差为 \code{rD2/D}）；hold 组有 1 个违例终点（\code{rH2/D}）。下文逐例进行根因诊断。
 
 \subsection{汇总命令}
 
@@ -346,7 +379,7 @@ in_e (input)                         rE2/D (DFF_X1)                         -0.0
 
 \subsection{\code{check\_setup}：先确认约束是完整的}
 
-在看 slack 之前，先确认“该查的都查到了”。下面是把输出延迟和 \code{in\_e} 的输入延迟故意删掉后，\code{check\_setup -verbose} 的真实输出：
+读取 slack 报告前须验证约束完整性。以下为故意删除输出延迟和 \code{in\_e} 输入延迟后，执行 \code{check\_setup -verbose} 的实测输出：
 \begin{lstlisting}[style=s2-03-rpt]
 Warning: There is 1 input port missing set_input_delay.
   in_e
@@ -355,7 +388,7 @@ Warning: There is 1 output port missing set_output_delay.
 Warning: There is 1 unconstrained endpoint.
   out_o
 \end{lstlisting}
-再用 \code{report\_checks -unconstrained -to out\_o -format end} 看，那条路径的 Required 是 \code{INF}，slack 是 \code{INF (MET)}——“满足”只是因为根本没要求。\textbf{一份没有违例的报告，必须配一份干净的 \code{check\_setup} 才有意义}。
+再用 \code{report\_checks -unconstrained -to out\_o -format end} 查看，该路径的 Required 为 \code{INF}，slack 为 \code{INF (MET)}——此处通过仅因缺少目标约束。因此，一份无违例报告必须配合无警告的 \code{check\_setup} 才具备签核有效性。
 
 \subsection{其他常用命令}
 
@@ -383,26 +416,27 @@ Warning: There is 1 unconstrained endpoint.
 \begin{enumerate}
   \item \textbf{先看表头和两头}：是 setup 还是 hold？起点终点是什么类型？时钟延迟（launch 与 capture）是否正常？uncertainty、setup time 是否合理？有没有 \code{input external delay} / \code{output external delay} 占了大头？
   \item \textbf{再看中间}：Delay 列从上往下扫，\textbf{哪一级特别大}？
-  \item \textbf{对那一级看 Fanout、Cap、Slew 和单元名}，判断属于哪种毛病。
+  \item \textbf{对那一级看 Fanout、Cap、Slew 和单元名}，判断属于哪种物理瓶颈。
   \item \textbf{如果没有哪一级特别大}，而是每级都正常、但级数很多，那是逻辑太深。
 \end{enumerate}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,node distance=0.55cm,
   q/.style={draw,thick,diamond,aspect=2.4,fill=yellow!15,align=center,inner sep=1pt,font=\scriptsize},
-  a/.style={draw,thick,rounded corners,fill=green!10,align=center,font=\scriptsize,minimum width=2.6cm},
+  a/.style={draw,thick,rounded corners,fill=green!10,align=center,font=\scriptsize,minimum width=2.4cm},
   s/.style={draw,thick,rounded corners,fill=blue!8,align=center,font=\scriptsize}]
   \node[s] (st) at (0,0) {一条违例路径};
   \node[q] (q1) at (0,-1.5) {外部延迟 / 时钟延迟\\占了大头？};
-  \node[a] (a1) at (4.6,-1.5) {约束或时钟问题：\\检查 I/O 预算、CTS};
+  \node[a] (a1) at (4.4,-1.5) {约束或时钟问题：\\检查 I/O 预算、CTS};
   \node[q] (q2) at (0,-3.4) {有某一级 Delay\\明显偏大？};
-  \node[a] (a2) at (-4.4,-3.4) {每级都正常但级数多：\\逻辑太深，重构或流水线};
+  \node[a] (a2) at (-3.9,-3.4) {每级正常但级数多：\\逻辑太深，重构或流水线};
   \node[q] (q3) at (0,-5.4) {这一级 Fanout 很大？};
-  \node[a] (a3) at (4.6,-5.4) {扇出太大：\\缓冲器树、复制驱动};
+  \node[a] (a3) at (4.4,-5.4) {扇出太大：\\缓冲器树、复制驱动};
   \node[q] (q4) at (0,-7.3) {Cap 大但 Fanout 小？};
-  \node[q] (q5) at (4.6,-7.3) {下一级输入引脚\\有明显线延迟？};
-  \node[a] (a5) at (4.6,-9.2) {线太长：\\插缓冲器、靠近放置};
-  \node[a] (a4) at (8.5,-7.3) {负载太重：\\负载单元太大，\\换小负载或加大驱动};
+  \node[q] (q5) at (4.4,-7.3) {下一级输入引脚\\有明显线延迟？};
+  \node[a] (a5) at (4.4,-9.2) {线太长：\\插缓冲器、靠近放置};
+  \node[a] (a4) at (8.0,-7.3) {负载太重：\\负载单元太大，\\换小负载或加大驱动};
   \node[a] (a6) at (0,-9.2) {单元太弱（X1 驱动）：\\换大单元};
   \draw[->] (st) -- (q1);
   \draw[->] (q1) -- node[above,font=\scriptsize]{是} (a1);
@@ -416,13 +450,13 @@ Warning: There is 1 unconstrained endpoint.
   \draw[->] (q5) -- node[right,font=\scriptsize]{是} (a5);
   \draw[->] (q5) -- node[above,font=\scriptsize]{否} (a4);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-这张图是简化的思路，实际中几种原因经常\textbf{同时存在}（比如一个 X1 单元驱动一根长线和 30 个负载）。判断“偏大”要有参照：同一个库里，一个小单元在正常负载下的延迟是多少？本例的 Nangate45 库中，一个 X1 门驱动一两个负载大约 0.01--0.05\,ns；看到 0.15 以上就值得怀疑。
+该流程为典型诊断决策树，实际违例常由多种因素叠加（如 X1 单元同时驱动长连线与 30 个负载）。判定级延迟是否偏大需以当前工艺库标称值作参照：例如 Nangate45 库中 X1 逻辑门驱动 1--2 个负载的延迟约为 0.01--0.05\,ns，若单级延迟超过 0.15\,ns 即需重点排查。
 
 \subsection{Slew 是重要的线索}
 
-一个单元输出端负载太大，不仅它自己慢，它输出的\textbf{边沿也会变缓}（Slew 变大）；而下一级单元的延迟又和输入边沿有关，边沿越缓，下一级也越慢，还会让下一级的输出 slew 变差……所以 \textbf{Slew 异常是“病灶”的标志}：找到 Slew 突然变大的那一行，病根通常就在那里。
+一个单元输出端负载太大，不仅自身级延迟显著增大，其输出\textbf{边沿转换时间也会恶化}（Slew 增大）；而下一级单元延迟在 NLDM 查表模型中与输入 slew 正相关，从而引发级联延迟恶化。因此，Slew 突增所在行通常是物理瓶颈级的直接标志。
 
 工具也会单独检查 slew 是否超过库或约束规定的上限（max transition），查看命令是
 \begin{lstlisting}[language=Tcl]
@@ -430,10 +464,11 @@ report_check_types -max_slew -violators
 \end{lstlisting}
 
 \begin{pitfall}
-\textbf{看到负的 Delay 不要慌}。后面练习的报告里会出现一行 \code{-0.004}。STA 里单元延迟是按“输入过 50\% 电平到输出过 50\% 电平”量的。当输入边沿非常缓（slew 很大）而输出边沿很陡时，输出可能在输入还没爬到一半时就已经翻转过半，按定义算出的延迟就是负数。负延迟本身不是错误，它说明\textbf{前一级的 slew 太大了}，问题在前一级。
+\textbf{报告中出现负的单元延迟（Delay）属于正常定义现象}。后文练习中将出现 \code{-0.004}。STA 中的单元延迟按输入越过 50\% 阈值电平至输出越过 50\% 阈值电平的时间差度量；当输入边沿极缓（slew 极大）而输出负载较轻（翻转极快）时，输出可能在输入尚未到达 50\% 电平之前即已完成 50\% 电平翻转，从而产生负值延迟。这表明\textbf{前一级输出 slew 严重超标}，优化应聚焦于前一级驱动。
 \end{pitfall}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,x=1cm,y=1cm]
   \draw[->] (0,0) -- (7.5,0) node[right]{时间};
   \draw[dashed,gray] (0,1) -- (7.2,1) node[right,font=\scriptsize]{50\%};
@@ -445,7 +480,7 @@ report_check_types -max_slew -violators
   \draw[dotted] (2.3,2.5) -- (2.3,-0.9) node[below,font=\scriptsize]{输出过 50\%};
   \draw[<->,thick] (2.3,2.4) -- (2.8,2.4) node[midway,above,font=\scriptsize]{延迟 $<0$：输出先过 50\%};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \section{Hold 报告怎么读}
 
@@ -498,12 +533,13 @@ Fanout      Cap     Slew    Delay     Time   Description
   \item \textbf{捕获沿也在 0}（第 18 行），不是 0.35——同一个沿，和周期无关。
   \item \textbf{clock uncertainty 是 $+0.010$}（第 28 行），要求时间往\textbf{后}推；setup 报告里是减。
   \item \textbf{library hold time 是 $+0.003$}（第 30 行），同样是往后推。
-  \item \textbf{slack = 到达 $-$ 要求} $= 0.138 - 0.163 = -0.025$（第 33--36 行显示为“要求”减“到达”的竖式，但符号按 hold 的规则处理：到达早于要求就是负）。
+  \item \textbf{slack = 到达 $-$ 要求} $= 0.138 - 0.163 = -0.025$（第 33--36 行虽然按要求减到达的竖式排印，但 tool 内部遵循 hold 检查符号约定：到达早于要求即为负值）。
 \end{enumerate}
 
-\textbf{诊断}：数据路径只有 \code{rH1/Q} 直连 \code{rH2/D}，到达时间 0.138，没什么可挑剔的。问题在时钟：发射端 \code{rH1/CK} 只经过两级缓冲器，0.057 到达；捕获端 \code{rH2/CK} 多走了五个 \code{CLKBUF\_X1}（\code{ckd1}--\code{ckd5}，每个 0.025），0.150 才到达。捕获时钟晚了 0.093，正偏差把 hold 推成了违例。
+\textbf{诊断}：数据路径只有 \code{rH1/Q} 直连 \code{rH2/D}，到达时间 0.138，无多余逻辑延迟。瓶颈在时钟路径：发射端 \code{rH1/CK} 只经过两级缓冲器，0.057 到达；捕获端 \code{rH2/CK} 多走了五个 \code{CLKBUF\_X1}（\code{ckd1}--\code{ckd5}，每个 0.025），0.150 才到达。捕获时钟晚了 0.093，过大的正偏差是 hold 违例的直接原因。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
   buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt},
   ff/.style={draw,thick,fill=gray!10,minimum width=0.9cm,minimum height=1.0cm}]
@@ -524,7 +560,7 @@ Fanout      Cap     Slew    Delay     Time   Description
   \node[red!70!black,font=\scriptsize,anchor=south west] at ([xshift=0.1cm]r1.east) {数据：0.138 到达};
   \node[red!70!black,align=left,anchor=west,font=\scriptsize] at (9.1,0.1) {要求 $\ge 0.150+0.010+0.003$\\$=0.163$，差 0.025};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \textbf{修法}有两类：
 \begin{itemize}
@@ -646,7 +682,7 @@ Fanout      Cap     Slew    Delay     Time   Description
 读这份报告时注意三点：
 \begin{enumerate}
   \item \textbf{单位不同}：sky130 库的电容单位是 pF（库里写着 \code{capacitive\_load\_unit(1.0, "pf")}），所以 Cap 列是 0.011、0.082 这样的数；Nangate45 库是 fF。Cap 列的单位永远看库。
-  \item \textbf{一串 \code{maj3}}：连续 5 个“三输入多数表决”单元（\code{maj3}），每个 0.32--0.40\,ns。多数表决正是\textbf{进位}的逻辑（三个输入中两个以上为 1 则进位），笔者推测这是 gcd 中减法器/比较器的\textbf{进位链}——典型的“级数多”的结构。
+  \item \textbf{连续 \code{maj3} 级联}：连续 5 个三输入多数表决单元（\code{maj3}），每级 0.32--0.40\,ns。多数表决即全加器的进位输出函数（三输入至少两位为 1 时输出 1），推测该段落对应 gcd 减法器/比较器的\textbf{进位链}，属于典型的深逻辑级数瓶颈。
   \item \textbf{一个高扇出点}：\code{\_295\_}（\code{o31ai\_4}）扇出 11、负载 0.082\,pF，Slew 跳到 0.877\,ns，延迟 0.722\,ns，是整条路径上最慢的一级；它后面有一个名为 \code{split1} 的 \code{buf\_4}，从名字看，像是优化工具为拆分扇出而插入的缓冲器（推测）。
 \end{enumerate}
 这条路径 slack 为 $+0.065$，在 5\,ns 下勉强满足。如果要提频，第一刀就该砍向 \code{\_295\_} 那一级的大扇出和前面的进位链。另外，这份 SDC 用的是理想时钟——上一章已经看到，换成传播时钟以后最差路径会变成一条 reg2out 路径。
@@ -663,9 +699,9 @@ make caravel-sta             # 运行 OpenSTA
 \end{lstlisting}
 文档说明，最后会给出时序结果的汇总。也就是说，用户用 OpenLane 做完自己的设计后，要把它放进整个 Caravel 芯片里，带上真实的寄生参数，用 OpenSTA 跑一遍整芯片的时序。
 
-回想《STA 基础：时序路径与 setup/hold》一章的案例：早期 MPW 芯片的 GPIO 配置链存在 hold 违例。把“带寄生参数的整芯片 STA”做成每个用户都要跑的固定流程，正是为了在流片之前就从报告里抓住这类问题，而不是回片后逐颗芯片去测试和绕过。
+如《STA 基础：时序路径与 setup/hold》一章所述，早期 MPW 芯片的 GPIO 配置链曾因 hold 违例导致功能失效。将带寄生参数的全芯片 STA 固化为提交前标准流程，正是为了在流片前从报告中彻底拦截此类隐患，避免回片后进行芯片级测试绕过。
 
-\textit{来源}：GitHub \code{efabless/caravel\_user\_project} 仓库 \code{docs/source/index.md}（“Running Timing Analysis on Existing Projects”一节）。
+\textit{来源}：GitHub \code{efabless/caravel\_user\_project} 仓库 \code{docs/source/index.md}（Running Timing Analysis on Existing Projects 一节）。
 \end{casestudy}
 
 \begin{backend}
@@ -676,7 +712,7 @@ make caravel-sta             # 运行 OpenSTA
 
 \begin{pitfall}
 \begin{enumerate}
-  \item \textbf{只盯着最差的一条}：默认 \code{report\_checks} 每组只报一条。修好它，下一条又冒出来，一天下来像打地鼠。先用 \code{-format end} 或 \code{-group\_path\_count} 看清违例的全貌，找出共性（比如几百条违例都经过同一个高扇出点），一次修一类。
+  \item \textbf{仅盯住单条最差路径}：默认 \code{report\_checks} 每组只报一条。逐条修复最差路径会导致次差路径不断浮现，效率极低。应先用 \code{-format end} 或 \code{-group\_path\_count} 获取全局违例分布，提取共性瓶颈（如同一高扇出节点影响数百个终点）后再批量修复。
   \item \textbf{只看 slack 不看两头}：slack 差了 0.2，不一定是逻辑慢，也可能是时钟延迟异常（发射晚、捕获早）、外部延迟写错、uncertainty 设大了。先确认要求时间那一半是合理的，再去动数据路径。
   \item \textbf{见到大的 Delay 就换大单元}：要先分清是扇出、负载、线长还是驱动弱。长线换大驱动只能解决一半（线延迟本身不变）；重负载换大驱动可能把问题推给前一级。
   \item \textbf{忽略单位和舍入}：Cap 列可能是 fF 也可能是 pF；报告末位差 1 是舍入。用 \code{-digits} 多打几位再验算。
@@ -690,7 +726,7 @@ make caravel-sta             # 运行 OpenSTA
   \item 列：Fanout（扇出）、Cap（线网总电容）、Slew（转换时间）、Delay/Incr（本级增量；输入引脚行是线延迟，输出引脚行是单元延迟）、Time/Path（累计）；\code{\^{}}/\code{v} 或 \code{r}/\code{f} 表示边沿方向。
   \item 先用 \code{check\_setup} 确认约束完整，再用 \code{-format end} 看全局，最后对单条路径看 \code{full} 报告。
   \item 找根因：先看外部延迟和时钟，再找 Delay 特别大的一级，结合 Fanout、Cap、Slew、单元驱动强度和下一级的线延迟判断；没有大的一级就是级数太多。
-  \item Slew 突然变大的地方往往就是病灶；负 Delay 说明前一级 slew 太大。
+  \item Slew 突增通常是主导瓶颈级的标志；负 Delay 反映前一级输入 slew 过大导致输出过早越过 50\% 阈值。
   \item hold 报告：捕获沿在 0，uncertainty 和 hold time 往后推，修法是减小偏差或给数据路径加延迟。
   \item 末位差 1 是舍入；Cap 的单位由库决定。
 \end{enumerate}
@@ -855,7 +891,7 @@ Fanout      Cap     Slew    Delay     Time   Description
                                     -0.224   slack (VIOLATED)
 \end{lstlisting}
 
-\noindent\textbf{第 5 题}\quad 下面这份报告的 slack 只差 0.006。同事说：“把 \code{uE1} 换成 X4 就行了。”你同意吗？
+\noindent\textbf{第 5 题}\quad 下述报告中 slack 仅差 0.006\,ns。有工程人员提出将 \code{uE1} 替换为 X4 单元即可收敛，你是否同意？
 \begin{lstlisting}[style=s2-03-rpt]
 Startpoint: in_e (input port clocked by core_clk)
 Endpoint: rE2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -894,7 +930,7 @@ Fanout      Cap     Slew    Delay     Time   Description
 
 \subsection*{第 1 题：扇出太大}
 
-\textbf{扫 Delay 列}：\code{rB1/Q} 0.083（触发器正常），\code{uB1/ZN} \textbf{0.192}，后面两级 0.018、0.019。0.192 比其他门大了 10 倍，病灶在 \code{uB1}。
+\textbf{扫 Delay 列}：\code{rB1/Q} 0.083（触发器正常），\code{uB1/ZN} \textbf{0.192}，后面两级 0.018、0.019。0.192 比其他门大了 10 倍，瓶颈级在 \code{uB1}。
 
 \textbf{看这一级的其他列}：Fanout \textbf{48}，Cap \textbf{76.753\,fF}，Slew 0.178（前一级只有 0.006）。单元是 \code{INV\_X1}——一个最小的反相器在驱动 48 个负载。下一级 \code{uBf0} 的输入 slew 也受了影响（它输出的 slew 0.034 比正常值大）。
 
@@ -907,7 +943,8 @@ Fanout      Cap     Slew    Delay     Time   Description
   \item 扇出再大（几百上千）时，换大单元也不够，要插\textbf{缓冲器树}：用几个缓冲器把 48 个负载分成几组，每个缓冲器只驱动一组。如果关键路径只经过其中一个负载（本例只关心 \code{uBf0}），还可以让关键的那个负载单独由一个驱动器驱动，把它和其他非关键负载隔开。
 \end{itemize}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\scriptsize,>=Stealth,
   inv/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt}]
   \begin{scope}
@@ -933,7 +970,7 @@ Fanout      Cap     Slew    Delay     Time   Description
     \node[align=center] at (1.0,-2.0) {换成 X4\\Delay 0.056（实测）};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection*{第 2 题：线太长}
 
@@ -950,7 +987,8 @@ Fanout      Cap     Slew    Delay     Time   Description
   \item 要减小线延迟本身：在长线中间\textbf{插中继缓冲器}（repeater），把一根长线切成几段（线延迟和长度的平方近似成正比，切成两段后每段只有原来的约 1/4）；或者在布局阶段让 \code{uC1} 和 \code{uC2} 靠近；或者布到电阻更小的上层金属。
 \end{itemize}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\scriptsize,>=Stealth]
   \node[draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.55cm,inner sep=0pt] (d) at (0,0) {};
   \node[below=2pt] at (d.south) {uC1 (驱动)};
@@ -970,20 +1008,20 @@ Fanout      Cap     Slew    Delay     Time   Description
   \node[below=2pt] at (r.south) {uC2 (接收)};
   \draw[decorate,decoration={brace,amplitude=4pt}] (0.6,0.6) -- (7.0,0.6) node[midway,above=4pt]{一根长线：分布的电阻和电容（演示用 SPEF 的 4 段 RC）};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection*{第 3 题：负载太重}
 
 \textbf{扫 Delay 列}：\code{uF1/ZN}（\code{INV\_X1}）\textbf{0.264}，最大。
 
-\textbf{看其他列}：Fanout 只有 \textbf{4}，Cap 却是 \textbf{106.816\,fF}——平均每个负载 26\,fF，是一个普通门输入电容的二十多倍。看网表可知，这 4 个负载是 \code{BUF\_X32}（超大缓冲器），它们的输入端就是四个“大水桶”。这和第 2 题不同：第 2 题电容在导线上（下一级输入引脚有线延迟），这里电容在\textbf{负载引脚}上。
+\textbf{看其他列}：Fanout 只有 \textbf{4}，Cap 却是 \textbf{106.816\,fF}——平均每个负载高达 26\,fF，为普通标准单元输入电容的二十余倍。网表中这 4 个负载是 \code{BUF\_X32}（大尺寸缓冲器），其输入引脚电容极高。与第 2 题不同，第 2 题电容集中在互连线上（下一级输入引脚行有线延迟），本题电容集中在下游\textbf{负载引脚}上。
 
 \textbf{结论}：\textbf{负载太重}（且驱动太弱）。
 
 \textbf{修法}：
 \begin{itemize}
-  \item 问一句：真的需要四个 X32 吗？负载单元是不是选得过大了？如果是被优化工具过度放大的，把它们缩小就能直接减轻负载。
-  \item 加大驱动：笔者实测把 \code{uF1} 换成 \code{INV\_X8}，它的延迟从 0.264 降到 0.029，slack 从 $-0.092$ 变成 $+0.114$。代价是前一级 \code{rF1/Q} 的负载从 1.5 变成 11.8\,fF，延迟从 0.083 增加到 0.111——更大的驱动又成了前一级的大水桶。这时更好的做法是\textbf{逐级放大}（X1 $\to$ X4 $\to$ X16……），而不是一步跳到很大。
+  \item 核查下游单元尺寸：确认是否确实需要四个 \code{BUF\_X32}；若为优化工具过度放大所致，缩小负载单元尺寸即可直接降低总电容。
+  \item 逐级加大驱动：实测将 \code{uF1} 替换为 \code{INV\_X8} 后，其自身延迟从 0.264 降至 0.029，slack 从 $-0.092$ 变为 $+0.114$。但代价是前一级 \code{rF1/Q} 的负载电容从 1.5 增至 11.8\,fF，导致 \code{rF1/Q} 延迟从 0.083 增至 0.111（大尺寸驱动器自身输入电容反过来加重了前级负载）。因此大负载驱动通常采用逻辑努力均衡的\textbf{逐级放大链}（如 X1 $\to$ X4 $\to$ X16），而非单级跃升。
 \end{itemize}
 
 \subsection*{第 4 题：级数太多}
@@ -1001,7 +1039,8 @@ Fanout      Cap     Slew    Delay     Time   Description
 \end{itemize}
 gcd 案例里的那串 \code{maj3} 进位链，就是这类问题在真实设计中的样子。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
   \begin{axis}[ybar, width=0.9\textwidth, height=5cm, bar width=12pt,
     ylabel={slack (ns)}, symbolic x coords={题1 扇出,题2 长线,题3 重负载,hold 题},
@@ -1015,13 +1054,13 @@ gcd 案例里的那串 \code{maj3} 进位链，就是这类问题在真实设计
     \addlegendentry{修改后（实测）}
   \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection*{第 5 题：约束问题}
 
-\textbf{不同意}。看报告的到达时间：\code{input external delay} 就占了 \textbf{0.330}，而芯片内部的两级门 \code{uE1}、\code{uE2} 一共才 0.017。就算把 \code{uE1} 换大，最多省几个 ps，而且报告里 \code{uE1} 的 Fanout 1、Cap 1.7、Slew 0.009 全都正常，根本没有“病”。
+\textbf{不同意}。由报告可见，\code{input external delay} 占了 \textbf{0.330}，而内部两级逻辑门 \code{uE1}、\code{uE2} 延迟合计仅 0.017，且 \code{uE1} 的 Fanout（1）、Cap（1.7）与 Slew（0.009）均处于正常范围，并非延迟瓶颈；将 \code{uE1} 换为 X4 最多缩减数皮秒，无法解决预算不足。
 
-周期 0.35，外部延迟 0.33，相当于告诉工具：“信号到达芯片端口时，这一拍已经过去了 94\%”。剩下的 20\,ps 连一个触发器的 setup 时间（0.035）加 uncertainty（0.030）都不够——如果不算捕获时钟树延迟，端口直连触发器的 slack 已经是负的（$0.35 - 0.030 - 0.035 - 0.330 = -0.045$）；就算加上 $+0.056$\,ns 的捕获时钟树延迟，也只有 $0.35+0.056-0.030-0.035-0.330 = +0.011$，只剩 11\,ps 给内部逻辑。
+周期 0.35\,ns 下外部延迟占去 0.33\,ns，意味着信号到达芯片引脚时本周期已消耗 94\%。剩余 20\,ps 甚至不足以满足触发器的 setup 时间（0.035\,ns）与 uncertainty（0.030\,ns）之和——若不计捕获时钟树延迟，端口直连触发器的 slack 已为负值（$0.35 - 0.030 - 0.035 - 0.330 = -0.045$\,ns）；即便计入 $+0.056$\,ns 的捕获时钟树延迟，也仅剩 $+0.011$\,ns 裕量（11\,ps）。
 
 \textbf{修法}：这是\textbf{时序预算}问题，不是门的问题：
 \begin{itemize}

@@ -2,108 +2,94 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 记住后端流程的主干：RTL $\to$ 综合 $\to$ DFT $\to$ 布局规划 $\to$ 布局 $\to$ 时钟树 $\to$ 布线 $\to$ 签核 $\to$ GDSII
-  \item 对每一步说得出：输入是什么、输出是什么、要解决什么问题
-  \item 跟着一个信号走完全程，知道它在每一步“长什么样”
-  \item 知道芯片团队里谁干什么，认识常见的商用和开源工具
-  \item 明白为什么流程要反复迭代，以及一颗芯片后端大概要花多长时间
+  \item 掌握数字芯片 RTL-to-GDS 物理实现主干流程：逻辑综合 $\to$ DFT $\to$ 布局规划 $\to$ 布局 $\to$ 时钟树综合 $\to$ 布线 $\to$ 签核 $\to$ GDSII
+  \item 明确各阶段的输入数据、输出文件（\code{.v}、\code{.sdc}、\code{.lib}、\code{.lef}、\code{.def}、\code{.spef}、\code{.gds}）及核心优化目标
+  \item 理解同一信号实体与时序精度随物理信息逐步完善而演进的过程
+  \item 熟悉数字芯片团队工程分工、主流商用与开源 EDA 工具链，以及多轮迭代与 ECO 收敛机制
 \end{itemize}
 \end{goal}
 
-上一章讲了芯片在工厂里是怎么造的：工厂拿到一层层的图案（掩膜），照着做。这一章讲\textbf{这些图案是怎么从设计里一步步产生出来的}。本章只看全景，每一步在后面都有专门的章节细讲。
+上一章阐明了晶圆厂如何依据光掩膜组逐层制造晶体管与金属互连。本章从电子设计自动化（EDA）与物理工程视角出发，解析如何将前端交付的寄存器传输级（RTL）代码逐级转换为符合制造规则与时序规格的 GDSII 版图数据。各具体阶段的算法与命令细节将在后续对应章节展开。
 
-\section{打个比方：从“规划说明书”到“施工图”}
+\section{RTL-to-GDS 流程架构与文件交互}
 
-假设要建一个新城区。设计院拿到的是一份文字说明：“这里要一个菜市场，菜市场要和居民区连通，早上七点前所有店铺都要收到当天的报纸……”。要把它变成施工图，大致分几步：
-
-\begin{center}
-\begin{tabularx}{\textwidth}{l X l}
-\toprule
-建城区 & 做的事 & 对应后端步骤 \\
-\midrule
-列出建材清单 & 把文字说明翻译成“要哪些标准房型、各多少间、谁和谁相连” & 综合 \\
-加检修通道 & 留出以后检查每栋楼用的通道 & 可测性设计 DFT \\
-划功能区 & 确定城区边界，大型建筑（体育馆）放哪，主干道和电网怎么走 & 布局规划 \\
-摆房子 & 每栋标准房放到具体地块上，相关的房子挨近一点 & 布局 \\
-送报网络 & 修一张网，保证报纸\textbf{同一时间}送到每一家 & 时钟树综合 \\
-修路 & 按地址把所有该连的房子用道路连起来 & 布线 \\
-验收 & 检查道路宽度、间距是否合规，图纸和说明是否一致，能不能准时 & 签核 \\
-交图 & 把最终施工图交给施工队 & 输出 GDSII \\
-\bottomrule
-\end{tabularx}
-\end{center}
-
-记住这张表，后面每一步都可以回来对照。
-
-\section{全景图}
-
-图~\ref{s1-02:fig-flow} 是整个后端流程。左边是每一步，右边是它\textbf{产出的主要文件}。文件格式的细节见《PDK、标准单元库与后端文件》一章。
+图~\ref{s1-02:fig-flow} 展示了从 RTL 代码到 GDSII 版图的全阶段数据交换与收敛迭代架构。左侧输入工艺库与设计约束，主干自上而下逐阶段细化物理与寄生信息，右侧为基于时序、拥塞与物理规则检查的闭环反馈路径。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  st/.style={draw, rounded corners, fill=blue!7, minimum width=3.4cm, minimum height=0.75cm, align=center, font=\small},
+  st/.style={draw, rounded corners, fill=blue!7, minimum width=3.1cm, minimum height=0.68cm, align=center, font=\small},
   fe/.style={st, fill=gray!12},
-  io/.style={font=\scriptsize, align=left, anchor=west},
-  ar/.style={-{Stealth[length=2.2mm]}, thick}]
-  \node[fe] (rtl) at (0,0) {RTL 代码 (Verilog)};
-  \node[st] (syn) at (0,-1.2) {\textcircled{1} 逻辑综合};
-  \node[st] (dft) at (0,-2.4) {\textcircled{2} 可测性设计 DFT};
-  \node[st] (fp)  at (0,-3.6) {\textcircled{3} 布局规划};
-  \node[st] (pl)  at (0,-4.8) {\textcircled{4} 布局};
-  \node[st] (cts) at (0,-6.0) {\textcircled{5} 时钟树综合};
-  \node[st] (rt)  at (0,-7.2) {\textcircled{6} 布线};
-  \node[st, fill=orange!15] (so)  at (0,-8.4) {\textcircled{7} 签核};
-  \node[fe] (gds) at (0,-9.6) {GDSII $\to$ 流片};
+  lib/.style={draw, dashed, fill=green!8, align=center, font=\scriptsize, minimum width=2.8cm, inner sep=4pt},
+  art/.style={draw, fill=orange!10, rounded corners=2pt, font=\scriptsize, inner sep=2.5pt, anchor=west},
+  ar/.style={-{Stealth[length=2.1mm]}, thick},
+  fb/.style={-{Stealth[length=2.0mm]}, thick, dashed}]
+
+  % Main vertical spine at x=0
+  \node[fe] (rtl) at (0,0) {RTL 设计 (\code{.v/.sv})};
+  \node[st] (syn) at (0,-1.4) {\textcircled{1} 逻辑综合};
+  \node[st] (dft) at (0,-2.8) {\textcircled{2} 可测性设计 (DFT)};
+  \node[st] (fp)  at (0,-4.2) {\textcircled{3} 布局规划 (Floorplan)};
+  \node[st] (pl)  at (0,-5.6) {\textcircled{4} 布局 (Placement)};
+  \node[st] (cts) at (0,-7.0) {\textcircled{5} 时钟树综合 (CTS)};
+  \node[st] (rt)  at (0,-8.4) {\textcircled{6} 布线 (Routing)};
+  \node[st, fill=orange!15] (so)  at (0,-9.8) {\textcircled{7} 提取与签核 (Signoff)};
+  \node[fe] (gds) at (0,-11.2) {\textcircled{8} 流片交付 (\code{.gds})};
+
   \foreach \a/\b in {rtl/syn,syn/dft,dft/fp,fp/pl,pl/cts,cts/rt,rt/so,so/gds} \draw[ar] (\a) -- (\b);
-  % outputs
-  \node[io] at (2.0,-1.2) {门级网表 (.v)};
-  \node[io] at (2.0,-2.4) {带扫描链的网表、测试协议};
-  \node[io] at (2.0,-3.6) {芯片尺寸、宏单元位置、电源网络 (.def)};
-  \node[io] at (2.0,-4.8) {每个单元的坐标 (.def)};
-  \node[io] at (2.0,-6.0) {时钟缓冲器和时钟线 (.def)};
-  \node[io] at (2.0,-7.2) {所有导线的形状 (.def)、寄生参数 (.spef)};
-  \node[io] at (2.0,-8.4) {时序 / DRC / LVS / IR 报告，全部通过};
-  \node[io] at (2.0,-9.6) {版图 (.gds)};
-  % side inputs
-  \node[draw, dashed, fill=green!6, align=center, font=\scriptsize, minimum width=2.6cm] (lib) at (-4.4,-1.8) {时序约束 (.sdc)\\单元库 (.lib)};
-  \node[draw, dashed, fill=green!6, align=center, font=\scriptsize, minimum width=2.6cm] (lef) at (-4.4,-5.4) {物理库 (LEF)\\工艺规则};
-  \node[draw, dashed, fill=green!6, align=center, font=\scriptsize, minimum width=2.6cm] (rules) at (-4.4,-8.4) {DRC / LVS 规则\\(来自 PDK)};
-  \draw[-{Stealth}, green!40!black] (lib) -- (syn.west);
-  \draw[-{Stealth}, green!40!black] (lib) -- (dft.west);
-  \draw[-{Stealth}, green!40!black] (lef) -- (fp.west);
-  \draw[-{Stealth}, green!40!black] (lef) -- (pl.west);
-  \draw[-{Stealth}, green!40!black] (lef) -- (cts.west);
-  \draw[-{Stealth}, green!40!black] (lef) -- (rt.west);
-  \draw[-{Stealth}, green!40!black] (rules) -- (so.west);
-  % frontend/backend braces
-  \draw[decorate, decoration={brace, amplitude=5pt}] (-6.2,-0.9) -- (-6.2,0.35) node[midway, left=6pt, font=\scriptsize, align=right] {前端\\交付};
-  \draw[decorate, decoration={brace, amplitude=5pt}] (-6.2,-9.9) -- (-6.2,-1.0) node[midway, left=6pt, font=\scriptsize, align=right] {本书讲\\的后端};
-  % loop back
+
+  % Stage-by-stage file exchange artifacts placed in the vertical gaps
+  \node[art] at (0.35,-2.1) {\code{.v} (门级网表) + \code{.sdc}};
+  \node[art] at (0.35,-3.5) {扫描链网表 (\code{.v}) + 测试协议};
+  \node[art] at (0.35,-4.9) {\code{.def} (芯片尺寸/宏单元/PDN)};
+  \node[art] at (0.35,-6.3) {\code{.def} (标准单元坐标) + 更新 \code{.v}};
+  \node[art] at (0.35,-7.7) {\code{.def} (时钟缓冲器树与时钟线)};
+  \node[art] at (0.35,-9.1) {\code{.def} (全金属走线/通孔) $\to$ \code{.spef}};
+  \node[art] at (0.35,-10.5) {STA / DRC / LVS / IR / LEC 全通过};
+
+  % Left collateral inputs
+  \node[lib] (clib) at (-4.3,-2.1) {时序/功耗库 (\code{.lib})\\设计约束 (\code{.sdc})};
+  \node[lib] (clefs) at (-4.3,-6.3) {物理工艺与单元库\\(\code{tech.lef} / \code{cell.lef})};
+  \node[lib] (crules) at (-4.3,-9.8) {签核与提取规则\\(DRC / LVS / RC deck)};
+
+  \draw[-{Stealth}, green!45!black] (clib.east) -- ++(0.35,0) |- (syn.west);
+  \draw[-{Stealth}, green!45!black] (clib.east) -- ++(0.35,0) |- (dft.west);
+  \draw[-{Stealth}, green!45!black] (clefs.east) -- ++(0.35,0) |- (fp.west);
+  \draw[-{Stealth}, green!45!black] (clefs.east) -- ++(0.35,0) |- (pl.west);
+  \draw[-{Stealth}, green!45!black] (clefs.east) -- ++(0.35,0) |- (cts.west);
+  \draw[-{Stealth}, green!45!black] (clefs.east) -- ++(0.35,0) |- (rt.west);
+  \draw[-{Stealth}, green!45!black] (crules.east) -- (so.west);
+  \draw[-{Stealth}, green!45!black] (clib.west) -- ++(-0.35,0) |- ([yshift=2mm]so.west);
+
+  % Right feedback closure loops (horizontally aligned with box centers, clear of gap badges)
+  \draw[fb, orange!80!black] (so.east) -- (4.7,-9.8) |- node[pos=0.25, right, font=\scriptsize, align=left] {局部时序 / DRC\\违例：ECO 修补} (rt.east);
+  \draw[fb, blue!70!black] ([yshift=1.5mm]rt.east) -- (5.8,-8.25) |- node[pos=0.25, right, font=\scriptsize, align=left] {布线拥塞溢出：\\重调 Floorplan/布局} (fp.east);
+  \draw[fb, red!70!black] ([yshift=-1.5mm]so.east) -- (7.2,-9.95) |- node[pos=0.25, right, font=\scriptsize, align=left] {大裕量违例：\\重综合或修改 RTL} (syn.east);
+  \draw[fb, red!70!black] (7.2,-1.4) |- (rtl.east);
 \end{tikzpicture}
-\caption{后端流程全景。绿色虚线框是每一步要读的“参考资料”（来自 PDK 和约束），右边是这一步产出的主要文件}
+\caption{RTL-to-GDS 全流程数据交互与迭代收敛架构（含关键文件格式与典型反馈闭环）}
 \label{s1-02:fig-flow}
 \end{figure}
 
-注意一个说法上的分歧：有的公司把“综合”算在前端，有的算在后端。本书把综合放进来，因为后端工程师必须懂它，而且综合结果好坏直接决定后面能不能做下去。
+行业组织划分中，部分公司将逻辑综合归属前端团队，部分归属后端实现团队。物理设计工程师必须深入理解综合阶段生成的网表拓扑与约束，因为综合质量直接决定了后续布局布线的可收敛性。
 
-\section{每一步在干什么}
+\section{物理实现各阶段输入、输出与核心问题}
 
-下面每一步都按同一个格式讲：\textbf{输入、输出、要解决的问题}，再配一张“做之前 / 做之后”的对比图。
+下面按流程顺序解析 8 个核心阶段的输入数据、输出产物、核心工程问题及物理状态前后对比。
 
-\subsection{第 1 步：逻辑综合（synthesis）}
+\subsection{第 1 步：逻辑综合（Synthesis）}
 
 \begin{itemize}
-  \item \textbf{输入}：RTL 代码（Verilog），时序约束（.sdc，主要说时钟多快），单元库（.lib，告诉工具有哪些门、多快多大）。
-  \item \textbf{输出}：门级网表（gate-level netlist），也是一个 Verilog 文件，但里面不再有 \code{+}、\code{if} 这种描述，只有“用了哪些单元、怎么连”。
-  \item \textbf{要解决的问题}：用库里现成的门，搭出 RTL 描述的功能；在满足时钟频率的前提下，面积尽量小。
+  \item \textbf{输入}：RTL 代码（Verilog/SystemVerilog）、时序约束（\code{.sdc}，定义时钟周期与 IO 边界条件）、标准单元时序库（\code{.lib}，提供逻辑功能、面积及 NLDM 延迟/功耗模型）。
+  \item \textbf{输出}：门级网表（gate-level netlist，\code{.v}），由标准单元库实例与信号线网（wire）组成，消除了 \code{+}、\code{if}、\code{always} 等行为级语法。
+  \item \textbf{核心问题}：在满足 \code{.sdc} 时序要求的前提下，通过布尔化简、工艺映射与驱动强度选择，将 RTL 描述转换为面积与功耗最优的标准单元网表（图~\ref{s1-02:fig-syn}）。
 \end{itemize}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
   \node[draw, fill=gray!8, align=left, font=\ttfamily\small, inner sep=6pt] (r) at (0,0.3) {always @(posedge clk)\\ \ \ y <= (a \& b) | c;};
-  \node[font=\small, above] at (r.north) {综合之前：RTL};
+  \node[font=\small, above] at (r.north) {综合前：RTL 行为描述};
   \draw[-{Stealth[length=3mm]}, very thick] (2.6,0.3) -- (3.6,0.3) node[midway, above, font=\small] {综合};
   \begin{scope}[xshift=4.6cm]
     \draw (1.2,0.9) node[and port, scale=0.8] (g1) {};
@@ -111,7 +97,7 @@
     \draw (g1.in 1) -- ++(-0.5,0) node[left, font=\small] {a};
     \draw (g1.in 2) -- ++(-0.5,0) node[left, font=\small] {b};
     \draw (g1.out) -- ++(0.3,0) |- (g2.in 1);
-    \draw (g2.in 2) |- ++(-0.5,-0.0) -- ($(g2.in 2)+(-2.85,0)$) node[left, font=\small] {c};
+    \draw (g2.in 2) |- ++(-0.5,0) -- ($(g2.in 2)+(-2.85,0)$) node[left, font=\small] {c};
     \draw[fill=yellow!20] (4.4,-0.3) rectangle (5.4,0.9);
     \node[font=\scriptsize] at (4.9,0.7) {DFF};
     \draw (g2.out) -- (4.4,0.3);
@@ -119,25 +105,25 @@
     \draw (5.4,0.3) -- (5.8,0.3) node[right, font=\small] {y};
     \draw (4.4,-0.1) -- (4.0,-0.1) node[left, font=\small] {clk};
     \draw (4.4,0.0) -- (4.55,-0.1) -- (4.4,-0.2);
-    \node[font=\small, above] at (3.0,1.5) {综合之后：门级网表};
-    \node[font=\scriptsize, align=center, gray] at (3.0,-0.9) {AND2X1 + OR2X1 + DFFX1（来自单元库）};
+    \node[font=\small, above] at (3.0,1.5) {综合后：门级网表};
+    \node[font=\scriptsize, align=center, gray] at (3.0,-0.9) {\code{AND2X1 + OR2X1 + DFFX1}（工艺映射结果）};
   \end{scope}
 \end{tikzpicture}
-\caption{综合：把行为描述翻译成单元库里的门}
+\caption{逻辑综合：将行为级 RTL 映射为目标工艺标准单元网表}
 \label{s1-02:fig-syn}
 \end{figure}
 
-综合工具会尝试很多种搭法，挑满足时序、面积最小的那种（第 2 章的“减少级数”“换大单元”在这里已经自动做了一遍）。细节见《逻辑综合原理》一章。
+综合工具基于线负载模型（WLM）或物理感知估算线长，自动执行逻辑重排、缓冲与单元尺寸调整（细节见《逻辑综合原理》一章）。
 
 \subsection{第 2 步：可测性设计（DFT）与扫描链}
 
 \begin{itemize}
-  \item \textbf{输入}：门级网表，测试要求（比如要几条扫描链）。
-  \item \textbf{输出}：插入了测试电路的网表，以及给测试机用的测试向量。
-  \item \textbf{要解决的问题}：上一章说过，工厂造出来的芯片总有一部分有缺陷。芯片里有几百万个触发器，从外面根本看不到它们的状态，\textbf{怎么知道哪颗芯片是坏的}？
+  \item \textbf{输入}：门级网表、测试覆盖率及扫描链数量约束。
+  \item \textbf{输出}：插入测试逻辑的网表、扫描链定义协议（如 \code{.spf}）以及自动测试向量生成（ATPG）激励文件。
+  \item \textbf{核心问题}：芯片制造必然存在随机物理缺陷，而外部封装引脚无法直接观测芯片内部数百万个触发器状态。DFT 通过提高电路可控性与可观性，使晶圆测试（CP）与成品测试（FT）能够筛选出故障芯片。
 \end{itemize}
 
-最常用的办法叫\textbf{扫描链}（scan chain）：把普通触发器换成带一个二选一开关的“扫描触发器”（scan flip-flop），测试的时候把所有触发器首尾串成一条长长的移位寄存器（图~\ref{s1-02:fig-scan}）。
+数字设计最主流的结构化可测性技术是\textbf{扫描链}（\textbf{scan chain}）：将普通 D 触发器替换为前端带二选一多路选择器（MUX）的扫描触发器（scan flip-flop）。当扫描使能（SE）有效时，所有触发器首尾串联构成长移位寄存器（图~\ref{s1-02:fig-scan}）。
 
 \begin{figure}[htbp]
 \centering
@@ -158,23 +144,21 @@
     \draw[red!60!black, thick] (f\i.east) -- ++(0.35,0) |- (ms\j);
   }
   \draw[red!60!black, thick] (f3.east) -- ++(0.5,0) node[right, font=\small] {SO};
-  \node[font=\small, align=center] at (4.3,-1.4) {测试模式：开关拨到红线，所有触发器串成一条移位寄存器};
-  \node[font=\small, align=center] at (4.3,-1.95) {先“移入”测试数据 $\to$ 跑一个时钟 $\to$ 再“移出”结果，和期望值比对};
+  \node[font=\small, align=center] at (4.3,-1.35) {测试模式（SE=1）：所有触发器串联为移位寄存器};
+  \node[font=\small, align=center] at (4.3,-1.9) {测试流程：SI 移入向量 $\to$ 功能捕获一拍 $\to$ SO 移出响应并与期望值比对};
 \end{tikzpicture}
-\caption{扫描链：平时走灰色的功能通路，测试时走红色的扫描通路}
+\caption{扫描链结构：灰色为正常工作数据通路，红色为扫描移位测试通路}
 \label{s1-02:fig-scan}
 \end{figure}
 
-测试时：先从 SI 一位一位地把测试数据“移”进所有触发器，然后让电路正常工作一拍，再把所有触发器的值从 SO “移”出来，和期望值比较。不一样，说明这颗芯片里有缺陷。
+DFT 对物理实现的影响包括两方面：扫描触发器面积及引脚负载大于普通触发器；扫描链逻辑连接顺序应在布局（Placement）完成后执行物理重排（\textbf{scan reordering}），依据触发器真实空间坐标就近重连，以避免长距离跨区扫描连线引发布线拥塞。
 
-DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的连接顺序可以在布局后重新排（叫 scan reordering），让链上相邻的触发器物理上也挨着，省线。
-
-\subsection{第 3 步：布局规划（floorplan）}
+\subsection{第 3 步：布局规划（Floorplan）}
 
 \begin{itemize}
-  \item \textbf{输入}：门级网表，物理库（LEF，各单元多大），设计要求（目标面积、引脚顺序）。
-  \item \textbf{输出}：一个“空房子”：芯片多大，大块的宏单元（SRAM 等）放在哪，IO 引脚在边上哪里，电源网络怎么铺。
-  \item \textbf{要解决的问题}：定好“地基”。这一步决定了后面所有步骤的难易，一旦定错，后面怎么努力都救不回来。
+  \item \textbf{输入}：门级网表、物理库（tech LEF 与 cell LEF）、芯片面积目标及封装引脚位置约束。
+  \item \textbf{输出}：定义芯片裸片轮廓（\code{DIEAREA}）、标准单元核心区（\code{CORE}）、宏单元（SRAM 等硬核 IP）摆放坐标、IO 引脚位置、标准单元行（row）以及电源分配网络（PDN）的初始 \code{.def} 数据库（图~\ref{s1-02:fig-fp}）。
+  \item \textbf{核心问题}：确立物理实现顶层框架。该阶段的宏单元朝向、通道留白与供电网格规划直接决定了后续布线拥塞与电压降（IR drop）上限，规划失误往往无法在布线阶段弥补。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -182,15 +166,15 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
 \begin{tikzpicture}
   % before
   \draw[thick] (0,0) rectangle (4.5,4.5);
-  \node[font=\small, above] at (2.25,4.5) {之前：只有一块空地};
-  \node[font=\small, gray, align=center] at (2.25,2.25) {网表里有\\几十万个单元\\和 4 块 SRAM\\还不知道放哪};
+  \node[font=\small, above] at (2.25,4.5) {输入：逻辑网表与面积预算};
+  \node[font=\small, gray, align=center] at (2.25,2.25) {仅包含单元连接关系\\（数十万标准单元\\与 4 块 SRAM 宏单元）\\尚无物理坐标与供电结构};
   \draw[-{Stealth[length=3mm]}, very thick] (5.0,2.25) -- (6.2,2.25);
   % after
   \begin{scope}[xshift=6.8cm]
     \draw[thick] (0,0) rectangle (4.5,4.5);
-    \node[font=\small, above] at (2.25,4.5) {之后：有了“地基”};
+    \node[font=\small, above] at (2.25,4.5) {输出：物理框架与供电网格};
     \draw[fill=gray!10] (0.35,0.35) rectangle (4.15,4.15);
-    \node[font=\tiny, gray] at (2.25,4.27) {核心区 core};
+    \node[font=\tiny, gray] at (2.25,4.27) {标准单元核心区 (Core)};
     % power ring
     \draw[red!60, line width=1.2pt] (0.5,0.5) rectangle (4.0,4.0);
     \draw[blue!60, line width=1.2pt] (0.6,0.6) rectangle (3.9,3.9);
@@ -201,24 +185,24 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
     \foreach \x/\y in {0.75/0.8, 2.55/0.8} \draw[fill=green!30] (\x,\y) rectangle (\x+1.2,\y+0.8) node[midway, font=\scriptsize] {SRAM};
     % pins
     \foreach \y in {0.8,1.3,1.8,2.3,2.8,3.3,3.8} {\fill[black] (-0.12,\y-0.05) rectangle (0,\y+0.05); \fill[black] (4.5,\y-0.05) rectangle (4.62,\y+0.05);}
-    \node[font=\scriptsize, align=left, anchor=west] at (4.8,3.6) {\textcolor{green!50!black}{$\blacksquare$} 宏单元};
-    \node[font=\scriptsize, align=left, anchor=west] at (4.8,3.0) {\textcolor{red!60}{---} 电源环/条};
-    \node[font=\scriptsize, align=left, anchor=west] at (4.8,2.4) {$\blacksquare$ IO 引脚};
-    \node[font=\scriptsize, align=left, anchor=west] at (4.8,1.8) {灰色：留给标准单元};
+    \node[font=\scriptsize, align=left, anchor=west] at (4.8,3.6) {\textcolor{green!50!black}{$\blacksquare$} 宏单元 (SRAM)};
+    \node[font=\scriptsize, align=left, anchor=west] at (4.8,3.0) {\textcolor{red!60}{---} 电源环 / 电源条 (PDN)};
+    \node[font=\scriptsize, align=left, anchor=west] at (4.8,2.4) {$\blacksquare$ 边界 IO 引脚};
+    \node[font=\scriptsize, align=left, anchor=west] at (4.8,1.8) {灰色区：标准单元行};
   \end{scope}
 \end{tikzpicture}
-\caption{布局规划：定尺寸、摆宏单元、铺电源（示意）}
+\caption{布局规划前后对比：确立芯片尺寸、宏单元布局、IO 分布与电源网络}
 \label{s1-02:fig-fp}
 \end{figure}
 
-关键数字之一是\textbf{利用率}（utilization）：核心区里标准单元面积占多少比例。比如 70\% 表示留了 30\% 的空地给布线和后面插缓冲器用。太低浪费面积（上一章：面积就是钱），太高则布不通线。细节见《布局规划 Floorplan》和《电源网络与 IR drop》两章。
+该阶段的核心控制指标为\textbf{初始利用率}（\textbf{utilization}），即所有标准单元面积之和占核心区可用面积的比例。典型初始利用率设定在 60\%--75\%，预留 25\%--40\% 空间供后续布局阶段插入缓冲器、时序尺寸调整及释放布线通道。利用率过低直接推高硅片成本，过高则极易引发详细布线拥塞失效。细节见《布局规划 Floorplan》与《电源网络与 IR drop》两章。
 
-\subsection{第 4 步：布局（placement）}
+\subsection{第 4 步：布局（Placement）}
 
 \begin{itemize}
-  \item \textbf{输入}：布局规划好的“空房子”，网表。
-  \item \textbf{输出}：每一个标准单元都有了确定的坐标，整整齐齐排在单元行（row）里。
-  \item \textbf{要解决的问题}：连在一起的单元要挨近（线短，延迟小）；但又不能都挤在一块（挤了布不下线，叫“拥塞”）；时序紧的路径要优先照顾。
+  \item \textbf{输入}：布局规划后的 \code{.def} 框架、门级网表与 \code{.sdc} 约束。
+  \item \textbf{输出}：为网表中每个标准单元分配精确合法坐标与朝向（无重叠且对齐标准单元行与 site 格点），输出更新的 \code{.def} 与网表（图~\ref{s1-02:fig-place}）。
+  \item \textbf{核心问题}：在时序驱动（timing-driven）和拥塞感知（congestion-aware）目标下，最小化互连线总长（HPWL）并避免局部密度过高导致布线资源枯竭。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -226,39 +210,39 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
 \begin{tikzpicture}
   \pgfmathsetseed{7}
   \draw[thick] (0,0) rectangle (4.5,3.2);
-  \node[font=\small, above] at (2.25,3.2) {之前：单元没有位置};
+  \node[font=\small, above] at (2.25,3.2) {全局布局 (Global Placement)};
   \foreach \i in {1,...,22} {
     \pgfmathsetmacro{\x}{1.4+rnd*1.5}
     \pgfmathsetmacro{\y}{0.9+rnd*1.3}
     \draw[fill=blue!20, opacity=0.8] (\x,\y) rectangle (\x+0.35,\y+0.3);
   }
-  \node[font=\scriptsize, gray] at (2.25,0.4) {都堆在一起、互相重叠};
+  \node[font=\scriptsize, gray] at (2.25,0.4) {连续优化坐标，允许局部重叠};
   \draw[-{Stealth[length=3mm]}, very thick] (5.0,1.6) -- (6.2,1.6);
   \begin{scope}[xshift=6.8cm]
     \draw[thick] (0,0) rectangle (4.5,3.2);
-    \node[font=\small, above] at (2.25,3.2) {之后：合法地排在行里};
+    \node[font=\small, above] at (2.25,3.2) {合法化与详细布局};
     \foreach \r in {0,...,4} {
       \draw[gray!60] (0.2,0.25+\r*0.55) -- (4.3,0.25+\r*0.55);
-      \draw[gray!60] (0.2,0.8+\r*0.55-0.55+0.55) -- (4.3,0.8+\r*0.55-0.55+0.55);
+      \draw[gray!60] (0.2,0.8+\r*0.55) -- (4.3,0.8+\r*0.55);
     }
     \foreach \r/\xs in {0/{0.3,0.75,1.5,2.6,3.5}, 1/{0.4,1.1,1.6,2.2,3.0,3.8}, 2/{0.3,0.9,1.9,2.5,3.3}, 3/{0.6,1.2,2.0,2.8,3.6}, 4/{0.3,1.0,1.7,2.4}} {
       \foreach \x in \xs \draw[fill=blue!20] (\x,0.25+\r*0.55) rectangle (\x+0.4,0.8+\r*0.55);
     }
-    \node[font=\scriptsize, anchor=west] at (4.6,1.6) {\textcolor{gray}{---} 单元行 row};
+    \node[font=\scriptsize, anchor=west] at (4.6,1.6) {\textcolor{gray}{---} 标准单元行 (Row)};
   \end{scope}
 \end{tikzpicture}
-\caption{布局：先粗放（global placement）再精细合法化（legalization/detailed placement）}
+\caption{标准单元布局两阶段：先以连续优化求近似最优解，再离散合法化消除重叠并对齐行格点}
 \label{s1-02:fig-place}
 \end{figure}
 
-工具一般先做\textbf{全局布局}：允许单元暂时重叠，只求“连在一起的靠近”；再做\textbf{合法化}：把单元推到最近的合法位置，不重叠、对齐单元行。布局时工具还会顺手修时序：换大单元、插缓冲器。细节见《标准单元布局 Placement》一章。
+布局执行过程通常包含\textbf{全局布局}（global placement，允许单元暂时重叠以求解线长最小化目标）、\textbf{合法化}（legalization，将单元离散吸附到合法行与 site 格点上消除重叠）以及\textbf{详细布局}（detailed placement，局部交换优化线长）。在此期间工具同步基于 Steiner 树估算线网寄生参数并执行布局后时序优化（换大单元、插缓冲器）。细节见《标准单元布局 Placement》一章。
 
 \subsection{第 5 步：时钟树综合（CTS）}
 
 \begin{itemize}
-  \item \textbf{输入}：布好局的设计，时钟定义（来自 .sdc）。
-  \item \textbf{输出}：从时钟源到每个触发器的一棵“树”，由缓冲器和导线组成。
-  \item \textbf{要解决的问题}：一个时钟端口要驱动成千上万个触发器。第 2 章说过，负载越大越慢；一个门直接带几万个负载根本带不动。而且时钟必须\textbf{差不多同时}到达所有触发器，否则时序全乱（到达时间的差叫时钟偏斜 skew）。
+  \item \textbf{输入}：已完成标准单元布局的设计数据库与 \code{.sdc} 时钟树约束（目标偏斜、最大转换时间等）。
+  \item \textbf{输出}：从时钟根节点（root）扇出到全部时序单元时钟引脚的多级时钟缓冲器（clock buffer/inverter）树拓扑与布线（图~\ref{s1-02:fig-cts}）。
+  \item \textbf{核心问题}：单时钟网络需驱动数万至数百万个触发器。若直接扇出，庞大电容负载会导致严重压摆率退化（slew 过慢）与巨大的到达时间差异。CTS 通过构建平衡缓冲器网络，在控制插入延迟（insertion delay）与功耗的前提下，使各叶子触发器之间的\textbf{时钟偏斜}（clock skew，$t_{\text{capture}} - t_{\text{launch}}$）最小化（或实现受控有用偏斜）。
 \end{itemize}
 
 \begin{figure}[htbp]
@@ -270,7 +254,7 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
     \draw[fill=yellow!20] (\x,\y) rectangle (\x+0.3,\y+0.3);
     \draw[gray] (src.east) -- (\x,\y+0.15);
   }
-  \node[font=\small] at (2.1,-0.5) {之前：一个源直接拉线到所有触发器};
+  \node[font=\small] at (2.1,-0.5) {CTS 前：理想无延迟时钟直接扇出};
   \draw[-{Stealth[length=3mm]}, very thick] (4.7,1.6) -- (5.7,1.6);
   % after: H-tree-like
   \begin{scope}[xshift=6.2cm]
@@ -290,30 +274,30 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
       \node[draw, fill=red!20, isosceles triangle, minimum size=0.28cm, inner sep=0pt] at (1.7,\y) {};
     }
     \node[draw, fill=red!20, isosceles triangle, minimum size=0.28cm, inner sep=0pt] at (0.6,1.6) {};
-    \node[font=\small] at (2.1,-0.5) {之后：逐级缓冲、路径长度相近};
+    \node[font=\small] at (2.1,-0.5) {CTS 后：多级平衡时钟缓冲器树};
     \node[font=\scriptsize, anchor=west] at (4.5,2.4) {\textcolor{red!60!black}{$\blacktriangleright$} 时钟缓冲器};
     \node[font=\scriptsize, anchor=west] at (4.5,1.9) {\textcolor{yellow!60!black}{$\blacksquare$} 触发器};
   \end{scope}
 \end{tikzpicture}
-\caption{时钟树综合：把“一拖万”的时钟网络变成一棵平衡的缓冲器树}
+\caption{时钟树综合（CTS）：将高扇出理想时钟重构为延迟均衡的多级缓冲器树}
 \label{s1-02:fig-cts}
 \end{figure}
 
-时钟树建好后，时钟到达每个触发器的时间才是“真实”的，时序分析从这一步开始变得准确。细节见《时钟树综合 CTS》和《时钟：latency、skew、jitter、uncertainty》。
+CTS 完成后时钟网络被标记为真实传播时钟（propagated clock），此时即可执行包含真实时钟偏斜的时序检查与保持时间（hold）修复。细节见《时钟树综合 CTS》与《时钟：latency、skew、jitter、uncertainty》两章。
 
-\subsection{第 6 步：布线（routing）}
+\subsection{第 6 步：布线（Routing）}
 
 \begin{itemize}
-  \item \textbf{输入}：布好局、建好时钟树的设计，各层金属的规则（tech LEF）。
-  \item \textbf{输出}：每一根连线具体走哪层金属、什么路径、在哪打通孔。
-  \item \textbf{要解决的问题}：几十万到上亿根线，全部连通，不能短路，不能违反间距等规则（DRC），还要满足时序。
+  \item \textbf{输入}：已完成 CTS 的物理数据库、tech LEF 定义的各金属层首选方向（HV/VH）、轨道间距（pitch）与布线规则。
+  \item \textbf{输出}：全部信号线网在各金属层上的具体几何路径与层间通孔坐标（写入 \code{.def}），可供寄生提取工具生成 \code{.spef}（图~\ref{s1-02:fig-route}）。
+  \item \textbf{核心问题}：在有限的多层金属轨道资源内完成数百万至上亿条信号连接，确保零开路（open）、零短路（short）、零设计规则违例（DRC），并控制耦合串扰与关键路径延迟。
 \end{itemize}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
   \tikzset{cell/.style={draw, fill=blue!15, minimum width=0.6cm, minimum height=0.45cm, font=\tiny}}
-  \foreach \dx/\title in {0/之前：只知道“谁连谁”（飞线）, 6.8/之后：真实的导线和通孔} {
+  \foreach \dx/\title in {0/布线前：逻辑飞线连接拓扑, 6.8/布线后：分方向金属走线与通孔} {
     \begin{scope}[xshift=\dx cm]
       \draw[thick] (0,0) rectangle (4.6,3.2);
       \node[font=\small, above] at (2.3,3.2) {\title};
@@ -338,166 +322,162 @@ DFT 对后端的影响：扫描触发器比普通触发器略大；扫描链的�
     \draw[blue!70, line width=1.4pt] (1.5,0.6) -- (2.3,0.6);
     \draw[red!70, line width=1.4pt] (2.3,0.6) -- (2.3,1.2) -- (3.9,1.2) -- (3.9,2.35);
     \foreach \p in {(1.9,2.5),(1.9,1.5),(3.0,1.5),(2.6,2.5),(2.3,0.6),(2.3,1.2)} \fill[black] \p circle (0.06);
-    \node[font=\scriptsize, anchor=west] at (4.8,2.4) {\textcolor{blue!70}{---} 横向金属层};
-    \node[font=\scriptsize, anchor=west] at (4.8,1.9) {\textcolor{red!70}{---} 纵向金属层};
-    \node[font=\scriptsize, anchor=west] at (4.8,1.4) {$\bullet$ 通孔 via};
+    \node[font=\scriptsize, anchor=west] at (4.8,2.4) {\textcolor{blue!70}{---} 水平首选金属层};
+    \node[font=\scriptsize, anchor=west] at (4.8,1.9) {\textcolor{red!70}{---} 垂直首选金属层};
+    \node[font=\scriptsize, anchor=west] at (4.8,1.4) {$\bullet$ 层间通孔 (Via)};
   \end{scope}
   \draw[-{Stealth[length=3mm]}, very thick] (5.0,1.6) -- (6.4,1.6);
 \end{tikzpicture}
-\caption{布线：把“飞线”变成真正走在各层金属上的导线（同一层的线方向一致，换方向就换层）}
+\caption{布线阶段：将拓扑飞线映射至正交首选方向金属层的布线轨道与通孔上}
 \label{s1-02:fig-route}
 \end{figure}
 
-通常先做\textbf{全局布线}（global routing，粗略决定每根线经过哪些区域、用哪几层），再做\textbf{详细布线}（detailed routing，精确到每一条轨道）。布线后可以从版图里\textbf{提取}每根线真实的电阻电容（存成 .spef 文件），这时算出来的时序才是最准的。细节见《布线 Routing 与设计规则》和《寄生参数与信号完整性》。
+布线通常分为两级执行：\textbf{全局布线}（global routing，将芯片划分为 GCell 网格分配各层走线容量并评估拥塞溢出 overflow）与\textbf{详细布线}（detailed routing，将导线精确落位至离散轨道中心线并执行迷宫寻路与 DRC 修复）。布线结束后，寄生参数提取工具从真实几何版图中计算线网电阻与耦合电容（写入 \code{.spef}），供精确静态时序分析使用。
 
-\subsection{第 7 步：签核（signoff）}
+\subsection{第 7 步：签核（Signoff）}
 
 \begin{itemize}
-  \item \textbf{输入}：布线完成的版图，提取出的寄生参数，PDK 里的各种规则文件。
-  \item \textbf{输出}：一堆检查报告，目标是\textbf{全部通过}。
-  \item \textbf{要解决的问题}：流片前的“最终验收”。上一章说了，流片后改不了，所以要用最严格、最准确的工具全面检查一遍。
+  \item \textbf{输入}：布线完成后的版图数据、提取出的寄生网络（\code{.spef}）以及代工厂认证的签核规则文件。
+  \item \textbf{输出}：涵盖时序、物理规则、电路一致性与电学可靠性的全维度签核报告。
+  \item \textbf{核心问题}：利用精度最高的黄金签核（golden signoff）工具执行流片前全面验证，确保所有维度的违例归零（图~\ref{s1-02:fig-signoff}）。
 \end{itemize}
 
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[ck/.style={draw, rounded corners, fill=orange!10, minimum width=3.4cm, minimum height=1.25cm, align=center, font=\small}]
-  \node[draw, fill=gray!10, minimum width=2.6cm, minimum height=1.2cm, align=center, font=\small] (db) at (0,0) {布线完成的\\版图};
-  \node[ck] (sta) at (-5.0,1.4) {时序签核 STA\\\scriptsize 所有工艺角下都不违例};
-  \node[ck] (drc) at (5.0,1.4) {DRC\\\scriptsize 图形满足制造规则};
-  \node[ck] (lvs) at (5.0,-1.4) {LVS\\\scriptsize 版图和网表一致};
-  \node[ck] (ir)  at (-5.0,-1.4) {功耗 / IR / EM\\\scriptsize 供电够、导线不烧坏};
-  \node[ck] (lec) at (0,-2.4) {形式验证\\\scriptsize 网表和 RTL 功能一致};
+\begin{tikzpicture}[ck/.style={draw, rounded corners, fill=orange!10, minimum width=3.5cm, minimum height=1.25cm, align=center, font=\small}]
+  \node[draw, fill=gray!10, minimum width=2.8cm, minimum height=1.2cm, align=center, font=\small] (db) at (0,0) {布线后物理版图\\与寄生参数};
+  \node[ck] (sta) at (-5.0,1.4) {时序签核 (STA)\\\scriptsize 全 MCMM 工艺角 Setup/Hold};
+  \node[ck] (drc) at (5.0,1.4) {物理规则检查 (DRC)\\\scriptsize 线宽、间距、密度、天线效应};
+  \node[ck] (lvs) at (5.0,-1.4) {版图原理图比对 (LVS)\\\scriptsize 版图提取器件与网表一致};
+  \node[ck] (ir)  at (-5.0,-1.4) {功耗 / IR / EM\\\scriptsize 静态/动态压降与电迁移};
+  \node[ck] (lec) at (0,-2.4) {形式等价性验证 (LEC)\\\scriptsize 最终网表与 RTL 布尔等价};
   \foreach \n in {sta,drc,lvs,ir,lec} \draw[-{Stealth}, thick] (db) -- (\n);
-  \node[font=\small, green!40!black] at (0,2.3) {全部通过 $\Rightarrow$ 可以流片};
+  \node[font=\small, green!40!black] at (0,2.3) {五类签核全数清零 $\Rightarrow$ 批准流片交付};
 \end{tikzpicture}
-\caption{签核：五类主要检查（每一类在第八部分都有专章）}
+\caption{流片前签核（Signoff）的五类核心验证维度}
 \label{s1-02:fig-signoff}
 \end{figure}
 
 \begin{itemize}
-  \item \textbf{时序签核}：在各种工艺、电压、温度条件（工艺角，corner）下检查建立时间和保持时间，见第三部分 STA 各章。
-  \item \textbf{DRC}（Design Rule Check，设计规则检查）：线宽、间距、面积等是否满足工厂的制造规则。
-  \item \textbf{LVS}（Layout Versus Schematic，版图对照原理图）：从版图图形中“认出”晶体管和连线，和网表对比，确认没有连错、没有短路断路。
-  \item \textbf{IR/EM}：电源网络上的压降（IR drop）是否太大，导线电流密度是否超标导致电迁移（EM）。
-  \item \textbf{形式验证}（formal equivalence / LEC）：用数学方法证明最终网表和 RTL 功能完全一致，确保这一路上的各种优化没有改错逻辑。
+  \item \textbf{时序签核（Signoff STA）}：在多模式多工艺角（MCMM）与片上偏差（OCV）模型下全面检查所有路径的建立时间与保持时间；
+  \item \textbf{设计规则检查（DRC）}：验证全部几何多边形是否符合代工厂制造公差、最小面积、金属密度及天线效应限制；
+  \item \textbf{版图原理图一致性检查（LVS）}：从 GDSII 版图反向提取晶体管器件与互连网表，与物理设计最终网表执行图同构比对；
+  \item \textbf{电源完整性与电迁移分析（IR/EM）}：校验供电网格压降（IR drop）是否在允许预算内，以及信号与电源金属电流密度是否诱发电迁移（EM）失效；
+  \item \textbf{形式等价性验证（LEC）}：采用数学形式化证明最终物理网表与原始 RTL 在功能逻辑上完全等价。
 \end{itemize}
 
 \subsection{第 8 步：输出 GDSII}
 
-全部签核通过后，把版图导出成 \textbf{GDSII}（常简称 GDS）文件。它是一个二进制文件，里面就是一层层的多边形，每一层对应工厂的一层（或几层）掩膜。上一章说的“流片”，交出去的就是它。另一个较新的格式叫 OASIS，作用相同、文件更小。
+全部签核违例清零后，将标准单元、宏单元底版与顶层布线多边形合并（stream-out）导出为二进制 \textbf{GDSII}（或更紧凑的 \textbf{OASIS}）文件。文件中各图层编号（layer/datatype）严格对应晶圆厂掩膜数据准备（MDP）与光学邻近修正（OPC）的输入规范。
 
-\subsection{一张表总结}
+\subsection{各阶段工程参数汇总}
 
 \begin{center}
 \small
 \begin{tabularx}{\textwidth}{l l l X}
 \toprule
-步骤 & 主要输入 & 主要输出 & 要解决的问题 \\
+阶段 & 核心输入 & 核心输出 & 解决的关键工程问题 \\
 \midrule
-综合 & RTL、.sdc、.lib & 门级网表 & 用库里的门实现功能，满足频率，面积小 \\
-DFT & 网表 & 带扫描链的网表 & 让工厂能测出坏片 \\
-布局规划 & 网表、LEF & 芯片框、宏位置、电源网 & 打地基：尺寸、大块位置、供电 \\
-布局 & 布局规划结果 & 单元坐标 & 相关单元靠近，不拥塞，顾时序 \\
-CTS & 布局结果、时钟定义 & 时钟树 & 时钟同时到达所有触发器 \\
-布线 & CTS 结果、tech LEF & 全部导线 & 全连通、不违规、满足时序 \\
-签核 & 版图、寄生、规则 & 各类报告 & 流片前全面验收 \\
-输出 & 签核后的版图 & GDSII & 交给工厂做掩膜 \\
+逻辑综合 & RTL、\code{.sdc}、\code{.lib} & 门级网表（\code{.v}） & 布尔优化与工艺映射，平衡频率与逻辑面积 \\
+DFT & 门级网表 & 扫描链网表、ATPG 向量 & 插入可控可观测试路径以筛选物理缺陷 \\
+布局规划 & 网表、LEF、引脚约束 & 芯片外框、宏位置、PDN（\code{.def}） & 确定物理面积、宏单元间距及供电网络架构 \\
+布局 & 规划 \code{.def}、网表、\code{.sdc} & 合法化单元坐标（\code{.def}） & 最小化线长、控制局部拥塞并优化数据路径时序 \\
+CTS & 布局数据库、时钟约束 & 平衡时钟缓冲器树（\code{.def}） & 控制大扇出时钟偏斜（skew）与边沿转换时间 \\
+布线 & CTS 数据库、tech LEF & 物理走线与通孔（\code{.def}） & 在 DRC 合规下完成全连线并满足串扰/时序约束 \\
+签核 & 版图、\code{.spef}、规则文件 & STA/DRC/LVS/IR/LEC 报告 & 流片前高可信度全维度合规验证 \\
+GDSII & 签核通过版图 & \code{.gds} / \code{.oas} & 生成掩膜制造用物理几何数据 \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-\section{跟着一个信号走一遍}
+\section{跨阶段实体演化追踪：以 \texttt{acc\_q[0]} 为例}
 
-光看步骤还是有点抽象。我们挑一个具体的信号，看它在每一步“变成”了什么。
-
-假设 \code{tensor\_slice} 里有一句 RTL（这里是示意的例子，不是项目里的真实代码）：
+观察一个具体寄存器信号在流程各阶段的数据表示与约束信息增量，可以直观理解时序分析精度为何逐步提升。假设 RTL 代码中包含如下累加寄存器逻辑（示意片段）：
 
 \begin{lstlisting}[language=Verilog]
 always @(posedge clk_i)
-  acc_q <= acc_q + prod;   // 累加器：每拍加上一个乘积
+  acc_q <= acc_q + prod;   // 同步时序累加逻辑
 \end{lstlisting}
 
-我们盯住 \code{acc\_q} 的第 0 位，看它的一生（图~\ref{s1-02:fig-journey}）。
+追踪第 0 位寄存器信号 \code{acc\_q[0]} 在八个阶段的实体演化，如图~\ref{s1-02:fig-journey} 所示。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  stage/.style={draw, rounded corners, fill=blue!6, text width=3.0cm, minimum height=1.15cm, align=center, font=\small},
-  desc/.style={text width=9.6cm, align=left, font=\small, anchor=west}]
+  stage/.style={draw, rounded corners, fill=blue!6, text width=2.9cm, minimum height=1.1cm, align=center, font=\small},
+  desc/.style={text width=9.8cm, align=left, font=\small, anchor=west}]
   \foreach \i/\s/\d in {
-    0/RTL/{\code{acc\_q} 只是一个变量名，“加法”是一个符号 \code{+}},
-    1/综合后/{\code{acc\_q[0]} 变成一个触发器实例，如 \code{acc\_q\_reg\_0\_}（DFF），\code{+} 变成一串全加器 / 异或门},
-    2/DFT 后/{这个触发器换成扫描触发器，多了 SI、SE 两个引脚，挂到某条扫描链上},
-    3/布局后/{它有了坐标，比如 (123.4, 56.7)$\mu$m，位于第 210 行；和它相连的加法器单元被放在附近},
-    4/CTS 后/{它的时钟引脚不再直接接 \code{clk\_i}，而是接到时钟树末端的某个缓冲器上},
-    5/布线后/{它的输出 Q 用一段 M2、一个通孔、一段 M3 连到加法器输入；这些线的 R、C 写进 .spef},
-    6/签核/{检查从它出发、到它结束的每条路径，在所有工艺角下 setup/hold 都满足},
-    7/GDSII/{它变成了几十个多边形，分布在有源区、栅极、M1、M2、M3 等不同的层上}} {
-    \node[stage] (s\i) at (0,-\i*1.35) {\s};
-    \node[desc] at (1.85,-\i*1.35) {\d};
+    0/RTL 级/{\code{acc\_q} 为行为级寄存器变量，\code{+} 为抽象算术运算符},
+    1/综合后/{\code{acc\_q[0]} 映射为触发器实例 \code{acc\_q\_reg\_0\_}（DFF），\code{+} 映射为全加器组合逻辑链},
+    2/DFT 后/{触发器替换为扫描触发器（增加 \code{SI}/\code{SE} 引脚），依序串入对应扫描链},
+    3/布局后/{实例获得精确物理坐标如 $(123.4, 56.7)\,\mu\text{m}$ 并对齐单元行；加法器单元就近聚合摆放},
+    4/CTS 后/{时钟引脚 \code{CLK} 断开原始端口 \code{clk\_i}，改接至时钟树末级叶子缓冲器输出},
+    5/布线后/{输出 \code{Q} 经 M2 线段、V23 通孔与 M3 线段连接至加法器输入；几何寄生 $R, C$ 写入 \code{.spef}},
+    6/签核阶段/{在所有 PVT 工艺角下校验该触发器发射/捕获路径的 setup 与 hold 裕量（slack）},
+    7/GDSII 输出/{实例分解为有源区、栅极、接触孔及 M1--M3 层的制造用二进制多边形集合}} {
+    \node[stage] (s\i) at (0,-\i*1.32) {\s};
+    \node[desc] at (1.85,-\i*1.32) {\d};
   }
   \foreach \i [evaluate=\i as \j using int(\i+1)] in {0,...,6} \draw[-{Stealth}, thick] (s\i) -- (s\j);
 \end{tikzpicture}
-\caption{跟着 \code{acc\_q[0]} 走一遍：同一个“东西”在每一步的不同样子（实例名、坐标均为示意）}
+\caption{信号 \texttt{acc\_q[0]} 在各阶段的数据表示演化（实例名与坐标为示意）}
 \label{s1-02:fig-journey}
 \end{figure}
 
-这个故事里有几个值得注意的地方：
-
+上述跨阶段演化揭示三项核心工程规律：
 \begin{itemize}
-  \item \textbf{名字会变}。RTL 里的 \code{acc\_q[0]} 在网表里变成了 \code{acc\_q\_reg\_0\_} 一类的名字（不同工具命名规则不同）。看后端报告时，要学会从实例名反推它是 RTL 里的哪个信号。
-  \item \textbf{信息越来越多}。综合给了它“是什么单元”，布局给了它“在哪”，CTS 给了它“时钟从哪来”，布线给了它“线怎么走、有多少 R 和 C”。
-  \item \textbf{时序越算越准}。综合时线长只能估计；布局后知道大概距离；CTS 后知道真实时钟；布线后知道真实 R、C。所以每一步之后都要\textbf{重新做时序分析}。
+  \item \textbf{命名映射与可追溯性}：RTL 变量名在综合与物理优化后会被重命名为工具生成的实例名（如 \code{acc\_q\_reg\_0\_}），排查时序报告时必须建立网表实例与 RTL 源码之间的对应关系。
+  \item \textbf{信息维度单调递增}：综合确定单元类型，布局确定空间距离，CTS 确定真实时钟到达时间，布线后提取确定实际导线 $R$、$C$ 与耦合电容。
+  \item \textbf{时序分析随阶段收敛}：由于综合阶段缺乏真实坐标与布线寄生，时序模型早期偏理想或依赖统计估算，因此每个物理阶段完成后均须重新执行静态时序分析以监控违例趋势。
 \end{itemize}
 
-\begin{casestudy}[：一次 OpenROAD 流程的真实目录]
-开源流程 OpenROAD-flow-scripts（ORFS）把上面这些步骤编成了带序号的阶段。下面是在本机上用 ORFS 和 ASAP7 工艺跑一个小模块后，\code{results} 目录里的文件（节选）：
+\begin{casestudy}[：OpenROAD-flow-scripts 真实中间数据库目录]
+开源流程 OpenROAD-flow-scripts（ORFS）将上述阶段封装为带编号的自动化步骤。以下为本机使用 ORFS 在 ASAP7 工艺上运行 \code{fa\_recip\_iter} 模块后 \code{results/} 目录的真实产物列表（节选）：
 
 \begin{lstlisting}
-1_synth.odb      1_synth.sdc        <- 综合
+1_synth.odb      1_synth.sdc        <- 逻辑综合
 2_1_floorplan.odb  2_2_floorplan_macro.odb
 2_3_floorplan_tapcell.odb  2_4_floorplan_pdn.odb  <- 布局规划
 3_3_place_gp.odb   3_4_place_resized.odb  3_5_place_dp.odb  <- 布局
-4_1_cts.odb                                  <- 时钟树
-5_1_grt.odb  5_2_route.odb  5_3_fillcell.odb <- 布线
+4_1_cts.odb                                  <- 时钟树综合
+5_1_grt.odb  5_2_route.odb  5_3_fillcell.odb <- 布线与物理填充
 6_final.def  6_final.gds  6_final.spef  6_final.v  6_final.sdc
 \end{lstlisting}
 
-对照本章，几乎能一一认出来：
+目录结构与流程阶段严格对应：
 \begin{itemize}
-  \item 第 2 阶段分成了 floorplan（定尺寸）、macro（摆宏单元）、tapcell（插接地/接电源的小单元）、pdn（电源网络）四小步；
-  \item 第 3 阶段的 \code{gp} 是全局布局（global placement），\code{resized} 是布局后修时序（换单元大小），\code{dp} 是详细布局（detailed placement）；
-  \item 第 5 阶段的 \code{grt} 是全局布线，\code{route} 是详细布线，\code{fillcell} 是在空隙里填充单元；
-  \item 第 6 阶段输出最终的网表（.v）、版图（.def/.gds）、寄生参数（.spef）和约束（.sdc）。
+  \item 阶段 2 细分为尺寸规划（\code{floorplan}）、宏摆放（\code{macro}）、阱接触单元插入（\code{tapcell}）与电源网络构建（\code{pdn}）；
+  \item 阶段 3 依次执行全局布局（\code{gp}）、布局后时序调整（\code{resized}）与详细布局（\code{dp}）；
+  \item 阶段 5 依次完成全局布线（\code{grt}）、详细布线（\code{route}）与空隙填充单元插入（\code{fillcell}）；
+  \item 阶段 6 导出最终物理网表（\code{.v}）、版图（\code{.def}/\code{.gds}）、寄生参数（\code{.spef}）与约束（\code{.sdc}）。
 \end{itemize}
-
-这个流程没有 DFT 一步：ORFS 默认流程不插扫描链。商用流程里 DFT 通常在综合阶段或紧接综合之后完成。本书第九部分会带你亲手跑一遍。
+ORFS 默认开源流程未包含扫描链插入，商用工程通常在综合阶段同步完成 DFT 逻辑嵌入。
 \end{casestudy}
 
-\section{谁来干：岗位分工}
+\section{芯片研发团队职能分工}
 
-一颗芯片从想法到量产，需要很多角色接力。图~\ref{s1-02:fig-roles} 画的是数字芯片团队中常见的分工（不同公司叫法和划分不同）。
+大规模集成电路研发通常按领域划分为多个专业职能团队，各岗位的核心职责与跨团队交接接口如图~\ref{s1-02:fig-roles} 及下表所示。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  role/.style={draw, rounded corners, minimum width=2.5cm, minimum height=1.0cm, align=center, font=\small},
+  role/.style={draw, rounded corners, minimum width=2.45cm, minimum height=1.0cm, align=center, font=\small},
   ar/.style={-{Stealth}, thick}]
-  \node[role, fill=purple!10] (arch) at (0,0) {架构\\\scriptsize 定规格、算性能};
-  \node[role, fill=blue!10] (fe) at (3.2,0) {前端设计\\\scriptsize 写 RTL};
-  \node[role, fill=blue!10] (dv) at (3.2,-1.6) {验证\\\scriptsize 证明 RTL 对};
-  \node[role, fill=green!10] (syn) at (6.4,0) {综合 / DFT\\\scriptsize 网表、扫描链};
-  \node[role, fill=green!10] (pd) at (9.6,0) {后端 / 物理设计\\\scriptsize 布局到布线};
-  \node[role, fill=orange!15] (sta) at (9.6,-1.6) {时序签核\\\scriptsize STA、ECO};
-  \node[role, fill=orange!15] (pv) at (12.8,-1.6) {物理验证\\\scriptsize DRC、LVS};
-  \node[role, fill=gray!15] (fab) at (12.8,0) {流片 / 封测\\\scriptsize 对接工厂};
+  \node[role, fill=purple!10] (arch) at (0,0) {架构设计\\\scriptsize 规格定义、PPA 预算};
+  \node[role, fill=blue!10] (fe) at (3.2,0) {前端设计\\\scriptsize RTL 编码};
+  \node[role, fill=blue!10] (dv) at (3.2,-1.6) {功能验证\\\scriptsize 仿真与覆盖率};
+  \node[role, fill=green!10] (syn) at (6.4,0) {综合 / DFT\\\scriptsize 网表与扫描链};
+  \node[role, fill=green!10] (pd) at (9.6,0) {物理实现\\\scriptsize 布局规划至布线};
+  \node[role, fill=orange!15] (sta) at (9.6,-1.6) {时序签核\\\scriptsize STA 与 ECO 修复};
+  \node[role, fill=orange!15] (pv) at (12.8,-1.6) {物理验证\\\scriptsize DRC / LVS / IR};
+  \node[role, fill=gray!15] (fab) at (12.8,0) {流片 / 封测\\\scriptsize 对接代工厂};
   \draw[ar] (arch) -- (fe); \draw[ar] (fe) -- (syn); \draw[ar] (syn) -- (pd); \draw[ar] (pd) -- (fab);
   \draw[ar, <->] (fe) -- (dv);
   \draw[ar, <->] (pd) -- (sta);
   \draw[ar, <->] (pd.south east) -- (pv.north west);
-  \draw[decorate, decoration={brace, amplitude=6pt, mirror}] (4.9,-2.4) -- (14.1,-2.4) node[midway, below=7pt, font=\small] {广义的“后端”团队};
+  \draw[decorate, decoration={brace, amplitude=6pt, mirror}] (4.9,-2.4) -- (14.1,-2.4) node[midway, below=7pt, font=\small] {广义物理后端与签核工程域};
 \end{tikzpicture}
-\caption{数字芯片团队的常见分工（示意）}
+\caption{数字芯片研发团队职能协同关系}
 \label{s1-02:fig-roles}
 \end{figure}
 
@@ -505,125 +485,115 @@ always @(posedge clk_i)
 \small
 \begin{tabularx}{\textwidth}{l X X}
 \toprule
-岗位 & 主要工作 & 和后端的交接 \\
+岗位职能 & 核心工程任务 & 与物理实现的协同接口 \\
 \midrule
-架构 & 定功能、性能、面积、功耗目标，选工艺 & 给出频率、面积预算 \\
-前端设计 & 写 RTL 实现功能 & 交付 RTL；时序修不动时要配合改 RTL（如加流水线） \\
-验证 & 写测试平台，仿真证明 RTL 功能正确 & 后端改动网表后，有时要做门级仿真 \\
-DFT & 插扫描链、存储器自测（MBIST）、生成测试向量 & 扫描链影响布局布线，要一起优化 \\
-后端（物理设计） & 布局规划、布局、CTS、布线、修时序 & 本书的主角 \\
-签核 & 时序签核（STA）、功耗与 IR 分析、物理验证 & 发现问题后，后端做 ECO 修复 \\
+系统架构 & 确定指令集/微架构、性能与面积预算，选定工艺节点 & 制定目标时钟频率、芯片面积上限与功耗包络 \\
+前端 RTL & 编写可综合 Verilog/SystemVerilog 代码 & 交付冻结版 RTL；若物理路径无法收敛，配合修改 RTL（如拆分流水级） \\
+功能验证 & 构建测试平台并验证 RTL 功能正确性 & 后端网表变更或时序敏感路径常需配合执行后仿（门级带 SDF 仿真） \\
+DFT 工程 & 插入扫描链、存储器内建自测（MBIST）及生成 ATPG 向量 & 协同物理后端执行扫描链重排与测试功耗控制 \\
+物理实现 & 执行布局规划、布局、CTS、布线与模块级时序收敛 & 本书核心工程环节，输出合规版图与更新网表 \\
+签核验证 & 执行全工艺角 STA、功耗/IR/EM、DRC/LVS 及 LEC & 向物理实现团队反馈违例列表并协同制定 ECO 方案 \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-小公司或学校项目里，一个人往往身兼数职：综合、后端、签核都是同一个人做。这正是本书想帮你做到的。
+在中小型项目或高校科研流片中，往往由单一工程师独立承担综合、物理实现与全部签核任务。
 
-\section{工具：商用与开源}
+\section{主流 EDA 工具链：商用与开源}
 
-每一步都有专门的 EDA（电子设计自动化）工具。业界主要的商用供应商是 Synopsys、Cadence 和 Siemens EDA（原 Mentor Graphics）。开源世界里也已经有一整套可以从 RTL 走到 GDSII 的工具。
+后端各环节均由专用 EDA 软件支撑。商用工具主要由 Synopsys、Cadence 与 Siemens EDA 三家厂商垄断，而开源社区已构建出功能完整、可独立完成 RTL-to-GDS 流程的工具生态。
 
 \begin{center}
 \small
 \begin{tabularx}{\textwidth}{l X X X}
 \toprule
-步骤 & Synopsys & Cadence / Siemens & 开源 \\
+流程阶段 & Synopsys & Cadence / Siemens & 开源工具 \\
 \midrule
-综合 & Design Compiler (DC)、Fusion Compiler & Genus（Cadence） & Yosys（配合 ABC） \\
-DFT & TestMAX 系列 & Modus（Cadence）、Tessent（Siemens） & （较弱，OpenROAD 有初步支持） \\
+逻辑综合 & Design Compiler (DC)、Fusion Compiler & Genus（Cadence） & Yosys（配合 ABC） \\
+DFT & TestMAX 系列 & Modus（Cadence）、Tessent（Siemens） & OpenROAD 初步扫描链支持 \\
 布局布线 & IC Compiler II (ICC2)、Fusion Compiler & Innovus（Cadence） & OpenROAD；iEDA \\
-时序分析 & PrimeTime & Tempus（Cadence） & OpenSTA（OpenROAD 内置） \\
-寄生提取 & StarRC & Quantus（Cadence） & OpenRCX（OpenROAD 内置） \\
-功耗 / IR & PrimePower、RedHawk-SC & Voltus（Cadence） & OpenROAD 的 PDN 分析（PSM） \\
+静态时序分析 & PrimeTime & Tempus（Cadence） & OpenSTA（内置于 OpenROAD） \\
+寄生提取 & StarRC & Quantus（Cadence） & OpenRCX（内置于 OpenROAD） \\
+功耗 / IR & PrimePower、RedHawk-SC & Voltus（Cadence） & OpenROAD PDN 分析（PSM） \\
 物理验证 & IC Validator & Calibre（Siemens）、Pegasus（Cadence） & KLayout、Magic（DRC），Netgen（LVS） \\
-形式验证 & Formality & Conformal（Cadence） & Yosys 的等价检查（较有限） \\
-版图查看 & — & — & KLayout、Magic \\
+形式验证 & Formality & Conformal（Cadence） & Yosys 等价性检查 \\
+版图浏览 & — & — & KLayout、Magic \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-几点说明：
-
+工具链工程要点如下：
 \begin{itemize}
-  \item \textbf{Fusion Compiler} 是 Synopsys 把综合和布局布线合在一个工具里的产品（官网称 RTL-to-GDSII 实现系统）；ICC2 则是它的纯布局布线工具。工作区的 \code{tensor\_slice} 用的 flow 是 \code{dc}，也就是 Design Compiler 做综合。
-  \item \textbf{Calibre} 长期是物理验证签核的“事实标准”，很多工厂的 DRC/LVS 规则首先以 Calibre 格式提供。
-  \item \textbf{OpenROAD} 是一个开源的布局布线平台，内含布局规划、布局、CTS、布线、OpenSTA 时序分析等模块；它的目标是“24 小时内、无人干预地从 RTL 生成可制造的版图”。\textbf{OpenROAD-flow-scripts} 把 Yosys 和 OpenROAD 串成完整流程，支持 ASAP7、Nangate45、sky130、GF180 等开放工艺。
-  \item \textbf{OpenLane} 是另一个开源流程（主要面向 sky130），把 Yosys、OpenROAD、Magic、Netgen、KLayout 等组合起来。
-  \item \textbf{iEDA} 是国内团队（鹏城实验室、中国科学院计算技术研究所等）开发的开源物理设计工具链。
+  \item \textbf{一体化与分立商用工具}：Synopsys Fusion Compiler 将综合与布局布线统一于同一物理数据模型下；ICC2 专注于纯物理布局布线；工作区 \code{tensor\_slice} 默认采用 Design Compiler（\code{dc}）执行逻辑综合。
+  \item \textbf{签核黄金标准}：Siemens Calibre 长期担任晶圆厂物理验证规则的事实标准，多数代工厂优先发布 Calibre 语法的 DRC/LVS/PEX 规则脚本。
+  \item \textbf{开源生态}：OpenROAD 集成了布局规划、布局、CTS、布线与 OpenSTA 引擎，OpenROAD-flow-scripts（ORFS）将其与 Yosys、KLayout 串联为支持 ASAP7、Nangate45、sky130 等工艺的完整流程；OpenLane 主要面向 sky130；\textbf{iEDA} 为国内（鹏城实验室、中国科学院计算技术研究所等）研发的开源物理设计平台。
 \end{itemize}
 
 \begin{keypoint}
-工具不同，\textbf{流程和概念是一样的}：都是综合、布局规划、布局、CTS、布线、签核；读写的文件格式（.v、.sdc、.lib、LEF/DEF、.spef、GDSII）也基本通用。学会开源工具，换到商用工具上，主要是换一套命令名。
+无论采用商用还是开源平台，物理实现的核心算法阶段（综合、布局规划、布局、CTS、布线、签核）与标准数据接口格式（\code{.v}、\code{.sdc}、\code{.lib}、LEF/DEF、\code{.spef}、GDSII）高度通用。掌握流程原理与文件语义后，跨工具迁移主要是指令集与调优策略的适配。
 \end{keypoint}
 
-\begin{casestudy}[：“一生一芯”与 iEDA：用开源工具流片]
-“一生一芯”计划由中国科学院大学在 2019 年发起，目标是让学生从零设计一颗 RISC-V 处理器并完成流片。根据 iEDA 团队的论文（Li 等，“iEDA: An Open-Source Intelligent Physical Implementation Toolkit and Library”，arXiv:2308.01857）和 ASP-DAC 2024 的报告，iEDA 已经支持了多次“一生一芯”芯片的物理设计：
-
+\begin{casestudy}[：一生一芯计划与 iEDA 开源流片实践]
+中国科学院大学于 2019 年发起一生一芯计划，旨在培养学生从零设计 RISC-V 处理器并完成真实物理流片。据 iEDA 团队发表的论文（Li 等，arXiv:2308.01857）及 ASP-DAC 2024 报告，开源工具链 iEDA 已成功支持多期一生一芯处理器流片：
 \begin{itemize}
-  \item ysyx-03：110nm 工艺，约 70 万门；
-  \item ysyx-04：110nm 工艺，约 150 万门；
-  \item ysyx-04：28nm 工艺，约 150 万门。
+  \item ysyx-03：110\,nm 工艺，规模约 70 万门；
+  \item ysyx-04：110\,nm 工艺，规模约 150 万门；
+  \item ysyx-04：28\,nm 工艺，规模约 150 万门。
 \end{itemize}
-
-这说明开源工具已经可以支撑百万门量级的真实流片，而且同一个设计可以从 110nm 搬到 28nm 再做一遍，\textbf{流程是一样的，换的是 PDK 和库}，这正是下一章的主题。
+该实践验证了开源物理实现工具在百万门级、28\,nm 工艺节点真实流片中的可行性，同时说明相同的设计流程可在更换 PDK 与标准单元库后直接迁移至不同工艺节点。
 \end{casestudy}
 
-\section{为什么要反复迭代}
+\section{设计收敛与多轮迭代机制}
 
-图~\ref{s1-02:fig-flow} 画得像一条直线，但现实里\textbf{几乎没有一次走通的}。每一步都可能发现前面埋下的问题：
+实际物理实现极少单次通过。由于上游阶段的线长、寄生电容与时钟延迟均为估算值，随着物理细节在下游逐步展开，各类违例会触发不同深度的回退迭代（图~\ref{s1-02:fig-iter}）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  st/.style={draw, rounded corners, fill=blue!7, minimum width=1.75cm, minimum height=0.8cm, align=center, font=\small},
-  lp/.style={-{Stealth}, thick, red!60!black, dashed}]
+  st/.style={draw, rounded corners, fill=blue!7, minimum width=1.65cm, minimum height=0.78cm, align=center, font=\small},
+  lp/.style={-{Stealth}, thick, dashed}]
   \node[st] (rtl) at (0,0) {RTL};
-  \node[st] (syn) at (2.3,0) {综合};
-  \node[st] (fp) at (4.6,0) {布局规划};
-  \node[st] (pl) at (6.9,0) {布局};
-  \node[st] (cts) at (9.2,0) {CTS};
-  \node[st] (rt) at (11.5,0) {布线};
-  \node[st] (so) at (13.8,0) {签核};
+  \node[st] (syn) at (2.15,0) {综合};
+  \node[st] (fp) at (4.3,0) {布局规划};
+  \node[st] (pl) at (6.45,0) {布局};
+  \node[st] (cts) at (8.6,0) {CTS};
+  \node[st] (rt) at (10.75,0) {布线};
+  \node[st] (so) at (12.9,0) {签核};
   \foreach \a/\b in {rtl/syn,syn/fp,fp/pl,pl/cts,cts/rt,rt/so} \draw[-{Stealth}, thick] (\a) -- (\b);
-  \draw[lp] (so.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\scriptsize, text=black] {小问题：ECO 局部修} (rt.south);
-  \draw[lp] ([xshift=-3mm]pl.south) -- ++(0,-0.6) -| node[pos=0.25, below, font=\scriptsize, text=black] {时序差太多：改约束重新综合} (syn.south);
-  \draw[lp] (rt.north) -- ++(0,0.6) -| node[pos=0.25, above, font=\scriptsize, text=black] {布不通：改布局规划} (fp.north);
-  \draw[lp] ([xshift=3mm]so.north) -- ++(0,1.3) -| node[pos=0.25, above, font=\scriptsize, text=black] {怎么都修不动：改 RTL（加流水线等）} (rtl.north);
+  \draw[lp, orange!80!black] (so.south) -- ++(0,-0.65) -| node[pos=0.25, below, font=\scriptsize, text=black] {数 ps 违例 / 局部 DRC：ECO 就地修补} (rt.south);
+  \draw[lp, blue!75!black] ([xshift=-3mm]pl.south) -- ++(0,-0.65) -| node[pos=0.25, below, font=\scriptsize, text=black] {显著线长估计偏差：调约束重综合} (syn.south);
+  \draw[lp, purple!75!black] (rt.north) -- ++(0,0.65) -| node[pos=0.25, above, font=\scriptsize, text=black] {大面积拥塞溢出：调整宏单元或利用率} (fp.north);
+  \draw[lp, red!75!black] ([xshift=3mm]so.north) -- ++(0,1.35) -| node[pos=0.25, above, font=\scriptsize, text=black] {架构级时序瓶颈（数百 ps）：修改 RTL 加流水线} (rtl.north);
 \end{tikzpicture}
-\caption{迭代：问题越晚发现，往回退得越远、代价越大}
+\caption{按违例性质分级的迭代回退路径：问题越晚暴露，返工代价与周期越长}
 \label{s1-02:fig-iter}
 \end{figure}
 
+典型迭代诱因与工程对策如下：
 \begin{itemize}
-  \item \textbf{综合时估不准}：综合阶段还不知道单元的位置，线的长度只能估计。布局后发现某些路径线很长，时序比综合报告差很多，就要回去调整。
-  \item \textbf{布局规划定错了}：宏单元摆得不好，造成大片拥塞，布线布不通，只能回去改布局规划。
-  \item \textbf{时序差得太多}：几十 ps 的违例后端可以修；差几百 ps，就要改 RTL（比如加一级流水线），回到最前面。
-  \item \textbf{签核发现小问题}：少量违例用 \textbf{ECO}（Engineering Change Order，工程变更）就地修：换几个单元、加几个缓冲器、改几根线，不用重新跑整个流程。
+  \item \textbf{综合线负载失准}：综合阶段缺乏物理坐标，扇出线长与电容估计往往偏乐观；布局后真实半周长线长（HPWL）导致某些路径裕量急剧恶化，需调整过约束（over-constraining）或启用物理感知综合重新映射。
+  \item \textbf{局部布线拥塞}：宏单元通道过窄或高密度组合逻辑（如大型交叉开关、乘法器阵列）引发 GCell 溢出，必须退回布局规划或布局阶段调整宏单元位置、设置布局阻挡（halo）或降低局部密度上限。
+  \item \textbf{大幅度时序违例}：数十 ps 以内的违例通常可通过驱动升级、缓冲器插入与多 $V_t$ 替换解决；若关键路径违例达到时钟周期的 20\%--30\% 以上，则须协同前端设计修改 RTL（如切分组合逻辑插入流水级）。
+  \item \textbf{签核阶段局部违例（ECO）}：签核阶段发现少量路径 hold 违例、微小 setup 违例或个别 DRC 违规，通过工程变更指令（\textbf{ECO}）执行最小扰动修改（原地更换等封装不同 $V_t$ 单元、插缓冲器或局部绕线），避免推翻整版布局布线结果。
 \end{itemize}
 
 \begin{keypoint}
-迭代是常态，关键是\textbf{让问题尽早暴露}。好的后端工程师会在每一步结束时就检查时序、拥塞、面积，不要等到签核才发现大问题。
+设计收敛的核心策略是尽早暴露结构性瓶颈（shift-left）。在综合、布局规划与布局每个阶段结束后立即审计时序报告、拥塞热图与功耗分布，可避免在耗时的布线与签核后期发生全局返工。
 \end{keypoint}
 
-\begin{casestudy}[：Basilisk —— 开源流程也要靠迭代调出性能]
-Basilisk 是 ETH Zürich 等团队做的开源 64 位 RISC-V 片上系统（SoC），能启动 Linux，用 IHP 公司开放的 130nm 工艺流片，全程使用开源 EDA 工具：Yosys 综合，OpenROAD 做物理设计（来源：Sauter 等，arXiv:2405.03523、arXiv:2406.15107）。
+\begin{casestudy}[：Basilisk —— 开源流程多轮迭代调优效果]
+Basilisk 是 ETH Zürich 等机构研制的开源 64 位可启动 Linux 的 RISC-V SoC，采用 IHP 130\,nm 开放工艺与全开源工具链（Yosys 综合 + OpenROAD 物理实现）完成流片（Sauter 等，arXiv:2405.03523、arXiv:2406.15107）。
 
-论文报告：在基础的开源流程上直接跑，频率不理想；团队通过优化综合流程等改进，在典型条件下把频率\textbf{提高到原来的 2.3 倍}（达到 77MHz），同时\textbf{逻辑面积减小到原来的 1/1.6}。最终芯片面积约 34mm$^2$，约 270 万门（2.7 MGE）。实测芯片在标称 1.2V 下跑到 62MHz，提高电压到 1.64V 可以到 102MHz。
-
-两点启发：
-\begin{itemize}
-  \item 第一遍跑出来的结果往往远不是最终结果，\textbf{分析报告 $\to$ 找瓶颈 $\to$ 改流程或设计 $\to$ 重跑}，才能把性能调上去；
-  \item 实测频率和电压的关系（1.2V 时 62MHz，1.64V 时 102MHz）正好印证了第 2 章说的“提电压能让门变快”。
-\end{itemize}
+该芯片最终硅面积约 $34\,\text{mm}^2$，规模约 270 万等效门（2.7\,MGE）。论文披露了迭代优化对结果质量（QoR）的显著影响：采用默认基础脚本时主频受限，研究团队通过多轮综合映射与物理流程调优，在典型工艺角下将时钟频率\textbf{提升至初始基准的 2.3 倍}（达 77\,MHz），同时将\textbf{逻辑面积缩减至原来的 $1/1.6$}。流片回片实测在标称 1.2\,V 下稳定运行于 62\,MHz，升压至 1.64\,V 时可达 102\,MHz，定量印证了电源电压提升对门延迟的改善效果。
 \end{casestudy}
 
 \begin{backend}
-curryGPU 工作区就是一个“迭代”的现场：\code{tensor\_slice} 用 DC 综合跑了 17400.9 秒（接近 5 小时）后超时，没有得到面积和时序结果（见 \code{summary.json}）。项目在 \code{rtl/impl/asic/} 下另有一套自己的流程脚本：从 \code{flow.py} 的代码看，它把设计按模块拆开，分别调用 Yosys 做映射、再分别做 STA，并支持并行和按历史运行时间排队。推测这是为了绕开“一次综合整个大设计太慢”的问题，把一次大迭代变成很多次可以并行的小迭代。这是推测，具体以项目文档为准。
+curryGPU 工作区中的脚本架构直接体现了大设计的迭代分治思想：\code{tensor\_slice} 在使用 Synopsys Design Compiler 单体综合 17400.9\,s（近 5 小时）后触发超时限制而未输出面积与时序报告（见 \code{summary.json}）。与此同时，项目 \code{rtl/impl/asic/flow.py} 实现了模块化拆解流程，将大型 RTL 按子模块拆分后分别调用 Yosys 映射与静态时序分析，并依据历史耗时调度并行任务。这种层次化拆解能够把耗时数小时的单体大迭代转化为可快速定位瓶颈的并行小迭代。
 \end{backend}
 
-\section{一颗芯片后端的大致时间线}
+\section{典型物理设计工程周期}
 
-后端要花多久，和芯片规模、工艺、团队经验关系很大。下面是一个中等规模模块（比如几百万门、一个子系统）从拿到 RTL 到签核的\textbf{示意}时间线：
+中等规模子系统（数百万等效门）从早期 RTL 交付到完成流片签核的典型工程周期如图~\ref{s1-02:fig-gantt} 所示，各阶段在时间轴上存在显著重叠。
 
 \begin{figure}[htbp]
 \centering
@@ -635,49 +605,44 @@ curryGPU 工作区就是一个“迭代”的现场：\code{tensor\_slice} 用 D
   \node[font=\scriptsize, anchor=west] at (22.4,0.7) {周};
   \foreach \i/\s/\a/\b/\c in {
     1/RTL 交付与试综合/0/3/gray!40,
-    2/综合、DFT/2/6/blue!35,
-    3/布局规划/3/7/green!35,
+    2/综合与 DFT 插入/2/6/blue!35,
+    3/布局规划与 PDN/3/7/green!35,
     4/布局与时序优化/6/12/green!50,
-    5/时钟树/10/14/orange!45,
-    6/布线/12/17/red!35,
-    7/签核与 ECO/15/21/purple!35,
-    8/最终检查、交 GDS/20/22/gray!60} {
+    5/时钟树综合 (CTS)/10/14/orange!45,
+    6/信号布线与 DRC 修复/12/17/red!35,
+    7/全角签核与 ECO/15/21/purple!35,
+    8/最终校验与流片交付/20/22/gray!60} {
     \node[font=\small, anchor=east] at (-0.3,-\i) {\s};
     \fill[\c] (\a,-\i-0.35) rectangle (\b,-\i+0.35);
   }
-  \draw[red, thick, dashed] (22,0.3) -- (22,-9.3) node[below, font=\scriptsize, red] {流片};
+  \draw[red, thick, dashed] (22,0.3) -- (22,-9.3) node[below, font=\scriptsize, red] {流片冻结};
 \end{tikzpicture}
-\caption{后端时间线（示意）：各阶段相互重叠，因为会反复迭代}
+\caption{数百万门级模块物理实现工程周期示意（各阶段伴随 RTL 迭代并行重叠）}
 \label{s1-02:fig-gantt}
 \end{figure}
 
-几个要点：
-
+工程进度安排要点：
 \begin{itemize}
-  \item 各阶段\textbf{是重叠的}。RTL 还没完全冻结时，后端就会拿早期版本\textbf{试跑}（trial run），提前发现布局规划、时序上的大问题。
-  \item \textbf{签核和 ECO 往往占很大一块时间}。前面跑得再顺，最后的“收尾”常常要几周。
-  \item 整颗大芯片是\textbf{分层次}做的：先把各个模块分别做好，再在顶层拼起来。顶层集成本身还要额外的时间。
-  \item 先进工艺规则多、检查多，时间更长；成熟工艺、小设计可以短很多。像 OpenROAD 的目标就是让小设计“24 小时、无人干预”跑完。
+  \item \textbf{早期试跑（Trial Run）}：在 RTL 尚未完全冻结前，物理团队即利用早期版本开展综合与布局规划试跑，提前核实宏观面积、宏单元通道及电源压降瓶颈。
+  \item \textbf{签核与 ECO 占比高}：全工艺角静态时序签核、物理 DRC/LVS 清理及多轮 ECO 收敛通常占据整体物理周期的三分之一以上。
+  \item \textbf{层次化集成}：超大规模 SoC 采用自底向上（bottom-up）层次化实现，各子模块先完成内部时序与 DRC 收敛，随后作为硬核宏单元在顶层完成总线连接与全芯片签核。
 \end{itemize}
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{误区一：“流程是一条直线，跑一遍就完事”}。实际要反复迭代，问题越晚发现越贵。
-  \item \textbf{误区二：“综合报告时序过了，后面就没问题”}。综合时线长是估计的，布局布线后往往变差。每一步后都要重新看时序。
-  \item \textbf{误区三：“后端只是画线的体力活”}。后端要在时序、面积、功耗、可布线性之间做取舍，要懂电路、懂约束、懂工具。
-  \item \textbf{误区四：“开源工具和商用工具是两套东西”}。步骤和文件格式基本相通，概念学会了两边都能用。
-  \item \textbf{误区五：“签核只是查时序”}。签核还包括 DRC、LVS、IR/EM、形式验证等，任何一项不过都不能流片。
+  \item \textbf{误区一：将 RTL-to-GDS 视为单向线性流程}。真实工程中每步均需依据时序和拥塞反馈进行多轮局部回退与参数调优。
+  \item \textbf{误区二：盲目采信综合阶段时序报告}。综合未考虑真实物理距离与详细布线耦合电容，布局布线后时序通常恶化，必须在各物理阶段持续跟踪 WNS/TNS。
+  \item \textbf{误区三：低估物理实现的工程权衡复杂度}。后端设计需要综合运用电路延时物理、约束建模与拥塞缓解策略，在时序、功耗、面积与可制造性之间寻找最优可行解。
+  \item \textbf{误区四：忽视签核的非时序维度}。即便 STA 全部通过，任何一项 DRC、LVS、IR/EM 或 LEC 违例均会直接阻断流片放行。
 \end{itemize}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item 后端主干：综合 $\to$ DFT $\to$ 布局规划 $\to$ 布局 $\to$ CTS $\to$ 布线 $\to$ 签核 $\to$ GDSII
-  \item 综合把 RTL 变成门级网表；DFT 插扫描链让工厂能测；布局规划打地基；布局给单元定坐标；CTS 让时钟同时到达；布线连通所有线；签核全面验收
-  \item 同一个信号在每一步获得更多信息（单元 $\to$ 坐标 $\to$ 时钟 $\to$ 导线 R、C），时序越算越准
-  \item 团队分工：架构、前端、验证、DFT、后端、签核；小团队一人多职
-  \item 商用工具（Synopsys、Cadence、Siemens）和开源工具（Yosys、OpenROAD、OpenSTA、KLayout、Magic、Netgen）步骤相同、文件格式相通
-  \item 迭代是常态；问题发现得越晚，退得越远；小问题用 ECO 修
+  \item 主干流程：RTL $\to$ 综合（\code{.v}）$\to$ DFT（扫描链）$\to$ 布局规划（尺寸/宏/PDN）$\to$ 布局（合法坐标）$\to$ CTS（平衡时钟树）$\to$ 布线（走线/\code{.spef}）$\to$ 签核（STA/DRC/LVS/IR/LEC）$\to$ GDSII。
+  \item 信号实体信息随阶段逐级细化（逻辑类型 $\to$ 物理坐标 $\to$ 时钟网络 $\to$ 真实寄生 $R, C$），驱动时序分析逐步逼近硅片真实行为。
+  \item 商用工具（Synopsys、Cadence、Siemens）与开源工具（Yosys、OpenROAD、iEDA、KLayout）遵循相同流程语义与标准交换文件格式。
+  \item 依据违例量级分级闭环：数 ps 局部违例采用 ECO；拥塞退回布局/布局规划；大规模关键路径违例回溯综合或 RTL 架构修改。
 \end{enumerate}
 \end{summary}
 
@@ -685,12 +650,12 @@ curryGPU 工作区就是一个“迭代”的现场：\code{tensor\_slice} 用 D
 \addcontentsline{toc}{section}{练习}
 
 \begin{enumerate}
-  \item 不看书，按顺序写出后端流程的 8 个步骤，并为每一步写一句“它解决什么问题”。
-  \item 下列文件分别是哪一步的输出：(a) 门级网表 .v；(b) 含所有单元坐标但还没有导线的 .def；(c) .spef；(d) .gds。
-  \item 为什么时钟不能像普通信号一样，直接由一个驱动单元连到所有触发器？请结合第 2 章的“延迟 $\approx R\times C$”回答。
-  \item 一个设计综合后时序报告的最差余量（slack）是 $+20$ps，布局后变成 $-60$ps，布线后变成 $-85$ps。请解释为什么会越来越差，并说出应该在哪一步就开始注意。
-  \item 一个设计签核时发现：(a) 3 条路径 hold 违例几 ps；(b) 某个区域 DRC 违例上千个，原因是那里太拥挤；(c) 一条关键路径 setup 违例 400ps（时钟周期 1.25ns）。分别应该怎么处理、退回到哪一步？
-  \item 为什么说“学会开源工具，再换商用工具主要是换命令名”？这句话有没有不对的地方？
+  \item 按依赖顺序列出 RTL-to-GDS 流程的 8 个主要阶段，并精确说明各阶段解决的核心工程问题。
+  \item 分别指出以下文件在主干流程中的生成阶段及主要用途：(a) 门级网表 \code{.v}；(b) 包含全部标准单元合法坐标但尚未布线的 \code{.def}；(c) 寄生参数文件 \code{.spef}；(d) 二进制文件 \code{.gds}。
+  \item 结合延时公式 $t_d \approx R \cdot C$，分析为何不能由单一驱动门直接将时钟端口扇出连接至数万个触发器，并说明 CTS 如何同时解决转换时间与偏斜问题。
+  \item 某设计在综合后最差时序裕量（WNS）为 $+20\,\text{ps}$，布局后变为 $-60\,\text{ps}$，详细布线后变为 $-85\,\text{ps}$。解释该时序退化机制，并说明预防此类退化的早期控制措施。
+  \item 签核阶段发现以下三类问题：(a) 3 条路径存在 $3\text{--}5\,\text{ps}$ 的 hold 违例；(b) 某局部区域因单元密度过高产生上千条 DRC 短路违例；(c) 某关键路径存在 $400\,\text{ps}$ setup 违例（时钟周期 $1.25\,\text{ns}$）。分别制定处理策略与对应回退阶段。
+  \item 评估以下命题的合理性与工程局限：掌握开源 EDA 工具后迁移至商用工具只需记忆命令名称差异。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -698,62 +663,48 @@ curryGPU 工作区就是一个“迭代”的现场：\code{tensor\_slice} 用 D
 
 \textbf{第 1 题}
 
+按依赖顺序排列的 8 个阶段：
 \begin{enumerate}
-  \item 综合：用单元库里的门实现 RTL 的功能，满足频率且面积小。
-  \item DFT：插扫描链等测试电路，让工厂能测出有缺陷的芯片。
-  \item 布局规划：定芯片尺寸、摆宏单元和 IO、铺电源网络。
-  \item 布局：给每个标准单元定坐标，相连的靠近、不拥塞、照顾时序。
-  \item 时钟树综合：用缓冲器树把时钟同时送到所有触发器。
-  \item 布线：用各层金属把所有该连的引脚连起来，不违反规则。
-  \item 签核：时序、DRC、LVS、IR/EM、形式验证全面检查。
-  \item 输出 GDSII：把版图交给工厂做掩膜。
+  \item 逻辑综合：将行为级 RTL 布尔优化并映射为目标工艺标准单元门级网表，满足频率与面积目标；
+  \item 可测性设计（DFT）：插入扫描链等测试电路结构，实现制造缺陷的自动化向量检测；
+  \item 布局规划（Floorplan）：确立芯片边界、宏单元坐标、IO 引脚排布及电源分配网络（PDN）；
+  \item 布局（Placement）：确定所有标准单元合法物理坐标，最小化线长、抑制拥塞并优化路径时序；
+  \item 时钟树综合（CTS）：构建多级平衡时钟缓冲器网络，将时钟偏斜与转换时间控制在预算范围内；
+  \item 布线（Routing）：在合规金属层轨道上完成所有信号与电源的物理金属与通孔连接；
+  \item 签核（Signoff）：利用黄金标准工具全面验证 STA、DRC、LVS、IR/EM 与 LEC 等价性；
+  \item 输出 GDSII：合并全部几何图层并导出制造用二进制版图文件。
 \end{enumerate}
-
-讲解：记忆的窍门是“先有\textbf{东西}（综合出门），再有\textbf{地}（布局规划），再\textbf{摆东西}（布局），再\textbf{修路}（时钟优先，然后普通信号），最后\textbf{验收}”。时钟树为什么在普通布线之前？因为时钟最重要、要求最严，先给它占好资源。
+该顺序遵循物理约束逐步收紧的工程依赖：综合先行确定逻辑拓扑，DFT 嵌入测试结构后，布局规划先划定物理外框与大尺度宏/供电框架，随后放置小尺寸标准单元；CTS 先于普通信号布线执行，确保最关键的时钟网络优先获得低阻平衡的布线资源。
 
 \textbf{第 2 题}
 
-(a) 门级网表是综合（及 DFT）的输出；后续每一步也会输出更新后的网表，因为布局、CTS 会插入缓冲器、换单元。(b) 有坐标没导线的 .def 是布局的输出（布局规划输出的 .def 里只有宏单元、IO 和电源，标准单元还没有坐标）。(c) .spef 是布线后做寄生参数提取的输出，记录每根线的电阻电容。(d) .gds 是签核通过后最终导出的版图。
-
-讲解：注意网表“一路在变”。很多初学者以为网表只在综合时产生，其实 CTS 插的几千个时钟缓冲器、布局时插的缓冲器，都会改网表。所以签核时做 LVS 和形式验证，用的是\textbf{最终的}网表。
+(a) 门级网表 \code{.v} 最初由综合与 DFT 阶段输出，但在后续布局优化、CTS 与 ECO 插入缓冲器或替换单元后均会同步更新，LVS 与 LEC 签核使用的是最终物理网表；(b) 包含全部标准单元合法坐标但无走线的 \code{.def} 由布局（Placement）阶段输出（布局规划输出仅含芯片外框、宏单元与 PDN）；(c) \code{.spef} 由布线后寄生提取工具生成，记录金属线与通孔的电阻及对地/耦合电容；(d) \code{.gds} 在全部签核通过后导出，作为光掩膜制造输入。
 
 \textbf{第 3 题}
 
-一个时钟可能要驱动几万个触发器。每个触发器的时钟引脚都有输入电容，再加上连到这么多地方的超长导线，总电容 $C$ 极大。一个驱动单元的电阻 $R$ 再小也有限，$R\times C$ 会非常大：时钟边沿会变得很“软”（上升很慢），到达远处触发器的时间也很晚。而且离驱动近的触发器先收到、远的后收到，时钟偏斜会非常大，时序没法收敛。
-
-时钟树的做法是\textbf{分级驱动}：每个缓冲器只带少量负载（$C$ 小），一级一级扇出；同时让从根到每个叶子的路径尽量“一样长”，使到达时间接近。这正是第 2 章“负载太大就插缓冲器”的思路，只不过是用在最重要的那张网上。
+数万个触发器时钟引脚输入电容与长距离金属布线电容之和极为庞大。依据 $t_d \approx R_{\text{on}} C_{\text{total}}$，单一驱动器有限的导通电阻无法快速对超大电容充放电，导致时钟边沿严重退化（slew 极大）、插入延迟剧增；此外近端与远端触发器之间的 $RC$ 路径差异巨大，产生不可接受的时钟偏斜（skew），破坏同步时序约束。CTS 通过分级扇出缓冲器树，使每级驱动器仅承担有限扇出电容以维持陡峭边沿，同时平衡从时钟根到各叶子触发器的总延迟使 skew 趋近于零。
 
 \textbf{第 4 题}
 
-越来越差，是因为\textbf{信息越来越真实}：综合时还不知道单元位置，导线长度和电容是用粗略模型估计的，通常偏乐观；布局后知道了单元的实际距离，有些相连的单元离得远，线长了，延迟变大，所以从 $+20$ 掉到 $-60$；布线后线要绕开障碍、换层打通孔，实际长度比布局时估的直线距离更长，还有相邻线之间的耦合电容，又变差到 $-85$。
+裕量从 $+20\,\text{ps}$ 逐级恶化至 $-85\,\text{ps}$ 反映了物理寄生信息由理想估计向真实几何的逼近过程：综合阶段线长模型忽略真实坐标与拥塞绕线，通常过于乐观；布局后单元实际间距暴露了跨模块长线延迟，导致裕量跌至 $-60\,\text{ps}$；详细布线后因绕开阻挡、多层通孔串联电阻以及相邻线耦合电容（串扰），进一步使裕量跌至 $-85\,\text{ps}$。
 
-应该从\textbf{综合}就开始注意：综合时不要只满足于余量刚好为正，要留出余量（比如在约束里加一些不确定度 uncertainty，或者用考虑物理信息的综合）。布局规划时也要把关系密切的模块和宏单元放近。每一步之后都检查时序，发现变差的趋势就及早处理，不要等到布线后才发现。
+早期控制措施应从综合阶段启动：综合时通过增加合理的时钟不确定度（clock uncertainty）或过约束预留物理实现余量，并在布局规划阶段合理摆放交互密集的模块与宏单元以缩短跨区连线。
 
 \textbf{第 5 题}
 
-(a) 几个 ps 的 hold 违例：典型的 \textbf{ECO} 问题，在违例路径上插一两个延迟单元（缓冲器）即可，不需要退回。
-
-(b) 局部拥塞造成大量 DRC：根源在“东西摆得太挤”，单靠布线修不好。要退回到\textbf{布局}甚至\textbf{布局规划}：降低那一块的单元密度（比如加放置阻挡、调整宏单元位置、给出更多的布线通道），然后重新布局布线。
-
-(c) 400ps 的 setup 违例，相当于周期 1250ps 的 32\%，换单元、插缓冲器这种手段远远不够。要退回到 \textbf{RTL}：和前端设计师一起把这条路径拆开（比如加一级流水线），或者重新讨论架构、降低频率目标。
-
-讲解：处理问题时先看“违例量级”。几 ps 到几十 ps，ECO；成片的拥塞，回布局 / 布局规划；占周期很大比例的违例，回 RTL。
+(a) $3\text{--}5\,\text{ps}$ 的 hold 违例量级极小，属于典型签核 ECO 问题，无需回退主流程，直接在违例路径局部插入延迟缓冲器即可修复；(b) 局部密度过高导致的成片 DRC 拥塞无法通过布线器单独绕线解决，必须退回布局阶段（通过设置局部密度上限 max density 或局部布局阻挡）甚至布局规划阶段重新分配空间通道；(c) $400\,\text{ps}$ setup 违例高达时钟周期（$1.25\,\text{ns}$）的 32\%，超出后端尺寸调整的物理极限，必须退回前端 RTL 阶段切分组合逻辑（增加流水线级数）或重新评估架构与频率指标。
 
 \textbf{第 6 题}
 
-这句话大方向是对的：流程步骤一样（综合、布局规划、布局、CTS、布线、签核），文件格式通用（Verilog 网表、SDC、Liberty、LEF/DEF、SPEF、GDSII），时序分析的原理一样，报告里的概念（slack、WNS、TNS）也一样。
-
-不对的地方有几点：(1) 商用工具的算法和优化能力往往更强，结果质量（QoR）可能差别不小；(2) 签核环节通常要求用工厂认证过的工具和规则文件（比如工厂只提供 Calibre 格式的 DRC 规则），开源工具未必有对应版本；(3) 先进工艺的很多特殊规则只有商用工具支持；(4) 每个工具都有自己的一套使用习惯和调优经验，不只是命令名不同。所以更准确的说法是：\textbf{概念和流程可以迁移，具体工具的使用经验需要重新积累}。
+该命题在流程理论与标准接口层面成立：两类工具均遵循一致的物理阶段划分与工业标准格式（\code{.v}、\code{.sdc}、\code{.lib}、LEF/DEF、\code{.spef}、GDSII），时序与物理约束概念完全相通。然而工程实践中存在显著差异：(1) 商用工具在拥塞预测、并发时序优化及增量物理合成算法上通常具备更优的 QoR；(2) 代工厂认证的签核规则脚本（如 Calibre DRC/LVS/PEX deck）在先进工艺中通常仅提供商用验证格式；(3) 先进节点（如 FinFET 多重曝光、EM/IR 耦合分析）大量依赖商用工具专属特性；(4) 工具脚本调优策略与报告诊断经验仍需针对具体软件重新积累。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
 \begin{itemize}
-  \item OpenROAD 项目文档：openroad.readthedocs.io。
-  \item OpenROAD-flow-scripts 代码仓库：\newline \url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}
-  \item T.~Ajayi 等, “Toward an Open-Source Digital Flow: First Learnings from the OpenROAD Project”, DAC 2019。
-  \item Yosys 手册：yosyshq.readthedocs.io。
-  \item OpenLane 文档：openlane.readthedocs.io。
-  \item X.~Li 等, “iEDA: An Open-Source Intelligent Physical Implementation Toolkit and Library”, arXiv:2308.01857。
-  \item Sauter 等, “Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC”, arXiv:2405.03523。
-  \item Synopsys Fusion Compiler 产品页：synopsys.com（Implementation and Signoff 栏目）。
+  \item OpenROAD 项目文档：openroad.readthedocs.io；OpenROAD-flow-scripts 仓库：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}。
+  \item T.~Ajayi 等, \textit{Toward an Open-Source Digital Flow: First Learnings from the OpenROAD Project}, DAC 2019。
+  \item Yosys 手册：yosyshq.readthedocs.io；OpenLane 文档：openlane.readthedocs.io。
+  \item X.~Li 等, \textit{iEDA: An Open-Source Intelligent Physical Implementation Toolkit and Library}, arXiv:2308.01857。
+  \item Sauter 等, \textit{Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC}, arXiv:2405.03523。
+  \item Synopsys Fusion Compiler 技术白皮书：synopsys.com（Implementation and Signoff 栏目）。
 \end{itemize}

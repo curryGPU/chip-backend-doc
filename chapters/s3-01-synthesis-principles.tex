@@ -1,52 +1,50 @@
 \chapter{逻辑综合原理}
 
 \begin{goal}
-弄明白逻辑综合工具在“黑箱”里做了哪三件事（翻译、优化、映射）；能用带数字的小例子解释工艺映射、时序驱动优化、数据通路选型、retiming、常量寄存器删除、层次打平和时钟门控；知道综合阶段为什么“看不见连线”，以及线负载模型和物理感知综合各自怎么补这个洞。
+掌握逻辑综合的三阶段流水线（RTL 翻译、工艺无关布尔优化、受约束的工艺映射）；能够通过定量算例分析工艺映射覆盖、时序驱动优化、数据通路结构选择、重定时（retiming）、常量/等价寄存器优化、层次打平与时钟门控（ICG）的工程折中；理解线负载模型（WLM）与物理感知综合在互连寄生估算上的差异。
 \end{goal}
 
-前面几章我们学会了读 RTL、学会了 STA，知道一条路径的延迟是一级一级门的延迟加起来的。可是 RTL 里写的是 \code{assign y = a + b;}，根本没有“门”。从一行 Verilog 到一张由几十万个标准单元组成的电路图，中间这一步就叫\textbf{逻辑综合}（logic synthesis）。这一章讲它的原理，下一章动手跑，再下一章学会读它的报告。
+行为级/寄存器传输级（RTL）Verilog 代码仅描述功能行为与算术运算（如 \code{assign y = a + b;}），不包含物理标准单元。将 RTL 与时序/物理约束转化为由特定工艺库中的标准单元（逻辑门、触发器、宏单元）构成的门级网表（gate-level netlist）的过程，称为\textbf{逻辑综合}（logic synthesis）。
 
-\section{打个比方：把菜谱变成采购单}
+\section{逻辑综合的三阶段流水线}
 
-假设你是一家餐馆的采购员，厨师给你一张菜谱：“宫保鸡丁，微辣，十人份”。你要做三件事：
-
+逻辑综合工具的核心流程可划分为三个连续阶段：
 \begin{enumerate}
-  \item \textbf{看懂菜谱}：把“宫保鸡丁”拆成“鸡肉 2 斤、花生 半斤、干辣椒 一把……”。这一步只管“需要什么”，还不管去哪个超市买。
-  \item \textbf{精简}：菜谱上写了两次“葱”，合成一次买；“盐”店里已经有了，不用再买。
-  \item \textbf{对照货架下单}：A 超市的鸡肉有 1 斤装和 5 斤装，有现成的“宫保调料包”。用调料包省事又快，但贵一点；自己配便宜，但要多花时间。你要在“钱”和“时间”之间做选择。
+  \item \textbf{翻译（Elaboration / Translation）}：解析 RTL 语法与参数化配置，推断触发器、锁存器与粗粒度算术运算符块，生成与目标工艺库无关的通用门网表（generic netlist）。
+  \item \textbf{逻辑优化（Logic Optimization）}：在工艺无关图表示（如 AIG）上执行布尔代数化简、常量传播、公共子式提取与死逻辑删除，压缩逻辑冗余。
+  \item \textbf{工艺映射（Technology Mapping）}：结合时序/面积/功耗约束（SDC）与工艺标准单元库（\code{.lib}/\code{.db}），利用库内真实单元对优化后的逻辑图进行有向无环图（DAG）覆盖，并执行时序驱动的尺寸调整与缓冲器插入。
 \end{enumerate}
 
-逻辑综合做的正好是这三件事：
-
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[
-  box/.style={draw, rounded corners, minimum width=2.6cm, minimum height=1.1cm, align=center, fill=#1},
-  box/.default=blue!8, >=Stealth]
-  \node[box=gray!10] (rtl) at (0,0) {RTL\\\small Verilog 代码};
-  \node[box] (gt) at (3.9,0) {通用门网表\\\small (GTECH 等)};
-  \node[box] (opt) at (7.8,0) {优化后的\\通用网表};
-  \node[box=green!10] (map) at (11.7,0) {门级网表\\\small 库里的真实单元};
-  \draw[->, thick] (rtl) -- node[above]{\small (1) 翻译} (gt);
-  \draw[->, thick] (gt) -- node[above]{\small (2) 优化} (opt);
-  \draw[->, thick] (opt) -- node[above]{\small (3) 映射} (map);
-  \node[align=center, font=\small] at (1.95,-1.4) {看懂菜谱：\\elaborate};
-  \node[align=center, font=\small] at (5.85,-1.4) {精简采购单：\\布尔优化};
-  \node[align=center, font=\small] at (9.75,-1.4) {对照货架下单：\\technology mapping};
-  \node[draw, dashed, rounded corners, align=center, font=\small, fill=orange!8] (c) at (9.75,1.8) {约束（SDC）：时钟周期、输入输出延迟……\\单元库（.lib/.db）：每个单元的面积、延迟、功耗};
-  \draw[->, dashed] (c.south) -- ++(0,-0.4) -| (opt.north);
-  \draw[->, dashed] (c.south) -- ++(0,-0.4) -| (map.north);
+  box/.style={draw, rounded corners, minimum width=2.55cm, minimum height=1.1cm, align=center, fill=#1, font=\small},
+  box/.default=blue!8, >=Stealth, node distance=1.15cm]
+  \node[box=gray!10] (rtl) {RTL\\\scriptsize Verilog/SV};
+  \node[box, right=of rtl] (gt) {通用门网表\\\scriptsize (GTECH / RTLIL)};
+  \node[box, right=of gt] (opt) {优化后\\通用网表};
+  \node[box=green!10, right=of opt] (map) {门级网表\\\scriptsize 工艺库真实单元};
+  \draw[->, thick] (rtl) -- node[above, font=\scriptsize]{(1) 翻译} (gt);
+  \draw[->, thick] (gt) -- node[above, font=\scriptsize]{(2) 优化} (opt);
+  \draw[->, thick] (opt) -- node[above, font=\scriptsize]{(3) 映射} (map);
+  \node[align=center, font=\scriptsize, anchor=north] at ($(rtl.east)!0.5!(gt.west)-(0,0.75)$) {参数展开、寄存器推断\\elaborate};
+  \node[align=center, font=\scriptsize, anchor=north] at ($(gt.east)!0.5!(opt.west)-(0,0.75)$) {布尔化简、常量传播\\工艺无关优化};
+  \node[align=center, font=\scriptsize, anchor=north] at ($(opt.east)!0.5!(map.west)-(0,0.75)$) {DAG 覆盖与尺寸调整\\technology mapping};
+  \node[draw, dashed, rounded corners, align=center, font=\scriptsize, fill=orange!8, above=0.85cm of $(opt.north)!0.5!(map.north)$] (c) {约束（SDC）：时钟周期、输入/输出延迟、转换时间\\单元库（.lib/.db）：逻辑功能、面积、NLDM 延迟/功耗表};
+  \draw[->, dashed] (c.south) -- ++(0,-0.3) -| (opt.north);
+  \draw[->, dashed] (c.south) -- ++(0,-0.3) -| (map.north);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{keypoint}
-\textbf{综合 = 翻译 + 优化 + 映射}。翻译和“用什么工艺”无关；优化和映射要看\textbf{约束}（多快）和\textbf{单元库}（有什么零件、每个多大多快）。同一份 RTL，约束和库不同，综合出来的电路可以差很多。
+\textbf{综合 = 翻译 + 优化 + 映射}。翻译阶段仅依赖 RTL 语义，与目标工艺无关；优化与映射阶段受\textbf{约束（SDC）}和\textbf{单元库（.lib/.db）}共同驱动，同一份 RTL 在不同约束或工艺库下生成的电路PPA（性能、功耗、面积）差异显著。
 \end{keypoint}
 
 \section{第一步：翻译成通用门}
 
 \subsection{什么是通用门}
 
-工具先把 RTL“读懂”，变成一张由\textbf{通用门}组成的电路图。通用门只表示逻辑功能，没有面积、没有延迟，也不属于任何工艺，相当于“鸡肉 2 斤”还没决定买哪个牌子。
+工具首先将 RTL 解析为由\textbf{通用门}（generic cells）构成的电路图。通用门仅表达布尔功能或时序行为，不包含晶体管尺寸、单元面积及物理延迟参数，与具体工艺库解耦。
 
 不同工具有不同的叫法：
 \begin{itemize}
@@ -54,7 +52,7 @@
   \item 开源工具 Yosys 用自己的内部单元：粗粒度的 \code{\$add}、\code{\$mux}、\code{\$dff}，以及细粒度的 \code{\$\_AND\_}、\code{\$\_OR\_}、\code{\$\_MUX\_}、\code{\$\_DFF\_P\_} 等。
 \end{itemize}
 
-还有一类比较“大”的东西：加法器、乘法器、比较器。工具在翻译时不急着把它们拆成小门，而是先记成一个\textbf{运算符块}（DC 里叫 synthetic operator，由 DesignWare 库实现；Yosys 里是 \code{\$add}、\code{\$mul}），等后面知道时序要求了，再决定用哪种结构实现。这一点在\ref{s3-01:sec-datapath}节细讲。
+另一类是多比特算术运算符：加法器、乘法器、比较器。工具在翻译阶段暂不将其展开为基本门，而是先保留为\textbf{运算符块}（DC 中称为 synthetic operator，由 DesignWare 库实现；Yosys 中表示为 \code{\$add}、\code{\$mul}），待后续结合时序约束再选定具体微架构实现。这一点在\ref{s3-01:sec-datapath}节细讲。
 
 \subsection{一个例子：带使能的计数器}
 
@@ -66,7 +64,8 @@ always @(posedge clk or negedge rst_n)
 
 翻译之后，它在工具眼里大致是下图这个样子：一个 4 位加法运算符、一个二选一选择器（MUX）、一组 4 位触发器。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[>=Stealth, font=\small,
   blk/.style={draw, fill=blue!8, minimum height=1.2cm, minimum width=1.6cm, align=center}]
   \node[blk] (add) at (0,0) {\code{+1}\\（加法块）};
@@ -83,19 +82,19 @@ always @(posedge clk or negedge rst_n)
   \draw[->] (3,-1.6) node[below]{\code{en}} -- (mux.south);
   \node[below] at (ff.south) {\scriptsize clk, rst\_n};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-这里的 MUX：\code{en=0} 时选“保持原值”，\code{en=1} 时选“加 1 后的值”。这一步还完全不知道单元库长什么样。
+这里的 MUX：\code{en=0} 时选择保持原值，\code{en=1} 时选择加 1 后的新值。这一步尚不涉及具体工艺单元库。
 
 \begin{backend}
-翻译这一步最容易暴露 RTL 的问题：推断出锁存器（latch）、多驱动、组合环、位宽不匹配等等。DC 会在 elaborate 时打印一张 “Inferred memory devices” 表，告诉你推断出了哪些触发器和锁存器、多少位。下一章和《读懂综合报告与案例分析》一章会教你怎么看。
+翻译阶段可暴露锁存器（latch）意外推断、多驱动冲突、组合环路及位宽不匹配等 RTL 缺陷。DC 在 \code{elaborate} 阶段输出的 Inferred memory devices 表汇总了所有推断出的触发器与锁存器位宽，具体判读方法将在下一章与《读懂综合报告与案例分析》一章展开。
 \end{backend}
 
-\section{第二步：布尔优化——先把采购单精简}
+\section{第二步：工艺无关的布尔优化}
 
 \subsection{代数化简}
 
-拿到通用网表后，工具会像做初中代数一样化简逻辑。看一个例子：
+获得通用门网表后，工具执行基于布尔代数的逻辑化简。例如：
 
 \[
 Y = A\cdot B + A\cdot C
@@ -109,7 +108,8 @@ Y = A\cdot (B + C)
 
 只要一个 OR 门和一个 AND 门。门少了一个，信号经过的级数也一样是 2 级：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{circuitikz}[scale=0.85, transform shape]
   \draw (0,1) node[and port] (a1) {};
   \draw (0,-1) node[and port] (a2) {};
@@ -134,48 +134,48 @@ Y = A\cdot (B + C)
   \node at (1.2,-2.2) {化简后：2 个门};
   \end{scope}
 \end{circuitikz}
-\end{center}
+\end{figure}
 
-再看一个更“狠”的例子：$Y = A\cdot B + A\cdot \overline{B}$。因为 $B + \overline{B} = 1$，所以 $Y = A$——一个门都不需要，直接连线。RTL 里写得啰嗦的地方，综合工具会帮你省掉。
+再看一例：$Y = A\cdot B + A\cdot \overline{B}$。由互补律 $B + \overline{B} = 1$ 可化简为 $Y = A$，无需任何逻辑门，直接连线即可。
 
-\subsection{常量传播与无用逻辑删除}
+\subsection{常量传播与死逻辑删除}
 
-另外两种常见的“精简”：
+工艺无关优化还包括两类全局冗余消除：
 \begin{itemize}
-  \item \textbf{常量传播}（constant propagation）：如果某个输入永远接 0，那么 \code{x \& 0} 恒为 0，后面跟着的一串逻辑都可以算出固定值，直接删掉。
-  \item \textbf{删除无用逻辑}（dead logic removal）：某个信号算出来以后没有任何地方用（不驱动输出，也不驱动任何寄存器），整片逻辑都删掉。
+  \item \textbf{常量传播}（constant propagation）：若某输入端口或寄存器输出恒定为 0/1，则与其相连的组合逻辑（如 \code{x \& 0}）将折叠为常量并向扇出锥传播。
+  \item \textbf{死逻辑删除}（dead logic removal）：未直接或间接驱动任何主输出（primary output）或有效时序单元的逻辑锥将被彻底移除。
 \end{itemize}
 
 \begin{pitfall}
-新人常见的困惑：“我写的模块怎么综合完就没了？”——多半是它的输出没有接到顶层端口或任何被用到的寄存器上，被当成无用逻辑删光了。做单模块试综合时，一定要把关心的信号引到端口上。
+单模块试综合时若模块输出未连接至顶层端口或有效时序节点，整块逻辑会被死逻辑删除优化清空。进行局部模块综合评估时，必须将待测输出信号引至顶层端口（或添加 \code{dont\_touch} 属性防止被裁除）。
 \end{pitfall}
 
-\subsection{为什么不能“化到最简”}
+\subsection{启发式优化与 AIG 表示}
 
-数学上，“给定一个布尔函数，找门数最少的电路”是非常难的问题，规模大了以后没法精确求解。所以工具用的是各种\textbf{启发式算法}：先把逻辑改写成统一的形式（比如开源的 ABC 工具把逻辑表示成只由二输入 AND 和反相器组成的图，叫 AIG，And-Inverter Graph），再在上面反复做局部改写，每一步都比原来好一点。这也解释了两个现象：
+精确求解任意布尔函数的最小门数电路属于 NP 难问题，超大规模电路无法求取全局最优。综合工具通常将组合逻辑转化为统一的有向无环图表示——例如开源工具 ABC 采用的\textbf{与非图}（AIG，And-Inverter Graph，仅含二输入与门节点及带反相标记的有向边）——并在其上反复迭代执行局部子图改写（rewriting）、重构（refactoring）与平衡（balancing）。因此：
 \begin{itemize}
-  \item 同一个设计，换个工具、换个版本、换个脚本，结果会有几个百分点的差异；
-  \item 给工具更多时间（更高的 effort），结果通常会好一点，但运行时间可能成倍增长。
+  \item 不同综合工具、软件版本或优化脚本的启发式搜索路径不同，最终面积与延迟通常存在数个百分点的波动；
+  \item 提高优化 effort（如延长迭代轮次）可逐步逼近局部最优，但运行时间往往呈超线性增长。
 \end{itemize}
 
-\section{第三步：工艺映射——对照货架下单}
+\section{第三步：工艺映射}
 
-\subsection{库里有什么}
+\subsection{标准单元库的组成}
 
-单元库（liberty 文件，DC 用编译后的 \code{.db}）里每个单元都有功能、面积、各条弧的延迟表、功耗。打个比方，库就是超市货架，每件商品标了“价格（面积）”和“做饭要花的时间（延迟）”。除了 AND、OR、NAND、NOR、INV 这些基本门，库里通常还有\textbf{复合门}，比如：
+标准单元库（Liberty \code{.lib} 文本或 DC 编译后的二进制 \code{.db}）记录了工艺库中每个可用单元的逻辑功能表达式、版图面积、输入引脚电容，以及二维非线性延迟模型（NLDM）和功耗查找表（以输入转换时间 \code{input\_transition} 与输出负载电容 \code{output\_capacitance} 为索引）。除基本门（INV、NAND、NOR、AND、OR）外，库内通常提供多种\textbf{复合门}（complex gates）：
 
 \begin{itemize}
-  \item \textbf{AOI22}：AND-OR-Invert，实现 $Y=\overline{A_1A_2 + B_1B_2}$，一个单元干了三个门的活；
-  \item \textbf{OAI21}、\textbf{MUX2}、\textbf{XOR2}、全加器 \textbf{FA}……
+  \item \textbf{AOI22}（AND-OR-Invert）：单级晶体管网络实现 $Y=\overline{A_1A_2 + B_1B_2}$，替代两级 AND 加一级 OR 再加反相器的多级结构；
+  \item \textbf{OAI21}、\textbf{MUX2}、\textbf{XOR2}、一位全加器 \textbf{FA} 等。
 \end{itemize}
 
-在 CMOS 里，“带反相”的门（NAND、NOR、AOI、OAI）是最自然的结构，往往比不带反相的 AND、OR 更小更快——AND2 其实就是 NAND2 后面接一个 INV。
+在 CMOS 电路中，天然具备反相输出的门（NAND、NOR、AOI、OAI）仅需单级下拉/上拉网络即可实现，通常比同功能非反相门（AND2 本质为 NAND2 级联 INV）面积更小、本征延迟更低。
 
-\subsection{覆盖：用库单元把逻辑“铺满”}
+\subsection{覆盖：基于 DAG 的库单元匹配}
 
-映射的本质是\textbf{覆盖}（covering）：把优化后的逻辑看成一块地，把库单元看成不同形状的瓷砖，要用瓷砖把地铺满，并让总价（面积）最低，或者让最长的那条路最短（延迟最小）。
+工艺映射的本质是在工艺无关逻辑网络（如 AIG）上求解受约束的\textbf{有向无环图覆盖}（DAG covering）问题：在功能严格等价的前提下，将 AIG 节点划分并匹配为单元库中的标准单元模式（pattern），使加权代价函数（总面积或关键路径到达时间）最小。
 
-用 $Y=\overline{A\cdot B + C\cdot D}$ 举例。下表是一个\textbf{示意}单元库（数字是为了教学编的，不对应任何真实工艺）：
+以布尔函数 $Y=\overline{A\cdot B + C\cdot D}$ 为例。利用德摩根定律将其变换为 $Y = \overline{AB}\cdot\overline{CD}$，该逻辑在 AIG 中仅由 3 个二输入与门节点与边上的反相标记构成。图~\ref{s3-01:fig-aig-cover} 展示了同一 AIG 在 \code{\{NAND2, INV\}} 与 \code{\{AOI22\}} 两种单元子集下的结构覆盖方式；下表为一组教学用\textbf{示意}单元库参数（不对应具体流片工艺）：
 
 \begin{center}
 \begin{tabular}{lccl}
@@ -192,50 +192,128 @@ AOI22 & 4 & 28 ps & $\overline{A_1A_2+B_1B_2}$ \\
 \end{tabular}
 \end{center}
 
-三种覆盖方案：
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth,
+  aig/.style={circle, draw, fill=blue!10, minimum size=0.6cm, inner sep=1pt},
+  inv/.style={circle, draw, fill=white, minimum size=3.5pt, inner sep=0pt}]
+  % Panel 1: AIG
+  \node[font=\small\bfseries] at (1.8,2.6) {(a) AIG 表示（$\overline{AB}\cdot\overline{CD}$）};
+  \node (A) at (0,1.8) {A};
+  \node (B) at (0,1.1) {B};
+  \node (C) at (0,0.4) {C};
+  \node (D) at (0,-0.3) {D};
+  \node[aig] (n1) at (1.2,1.45) {AND};
+  \node[aig] (n2) at (1.2,0.05) {AND};
+  \node[aig] (n3) at (2.8,0.75) {AND};
+  \draw[->] (A) -- (n1); \draw[->] (B) -- (n1);
+  \draw[->] (C) -- (n2); \draw[->] (D) -- (n2);
+  \draw[->] (n1) -- (n3) node[pos=0.65, inv]{};
+  \draw[->] (n2) -- (n3) node[pos=0.65, inv]{};
+  \draw[->] (n3) -- (3.8,0.75) node[right]{Y};
+  \node[align=center] at (1.9,-1.0) {空心圆表示边上的反相\\共 3 个二输入 AND 节点};
 
-\begin{center}
+  % Panel 2: {NAND2, INV} covering
+  \begin{scope}[xshift=5.1cm]
+  \node[font=\small\bfseries] at (1.8,2.6) {(b) \code{\{NAND2, INV\}} 覆盖};
+  \node (A2) at (0,1.8) {A};
+  \node (B2) at (0,1.1) {B};
+  \node (C2) at (0,0.4) {C};
+  \node (D2) at (0,-0.3) {D};
+  \node[aig] (m1) at (1.1,1.45) {AND};
+  \node[aig] (m2) at (1.1,0.05) {AND};
+  \node[aig] (m3) at (2.6,0.75) {AND};
+  \draw[->] (A2) -- (m1); \draw[->] (B2) -- (m1);
+  \draw[->] (C2) -- (m2); \draw[->] (D2) -- (m2);
+  \draw[->] (m1) -- (m3) node[pos=0.45, inv]{};
+  \draw[->] (m2) -- (m3) node[pos=0.45, inv]{};
+  \draw[->] (m3) -- (3.9,0.75) node[right]{Y};
+  \node[inv] at (3.05,0.75) {};
+  \node[inv] at (3.45,0.75) {};
+  % cover boxes
+  \draw[dashed, green!50!black, thick, rounded corners=3pt] (0.7,1.05) rectangle (1.95,1.85);
+  \node[green!40!black, font=\tiny, above] at (1.3,1.85) {NAND2};
+  \draw[dashed, green!50!black, thick, rounded corners=3pt] (0.7,-0.4) rectangle (1.95,0.45);
+  \node[green!40!black, font=\tiny, below=1pt] at (1.3,-0.4) {NAND2};
+  \draw[dashed, green!50!black, thick, rounded corners=3pt] (2.2,0.35) rectangle (3.2,1.15);
+  \node[green!40!black, font=\tiny, above] at (2.7,1.15) {NAND2};
+  \draw[dashed, blue!70!black, thick, rounded corners=3pt] (3.3,0.5) rectangle (3.65,1.0);
+  \node[blue!70!black, font=\tiny, below] at (3.48,0.5) {INV};
+  \node[align=center] at (1.9,-1.35) {面积 $2+2+2+1=7$\\关键路径延迟 $40\ \text{ps}$};
+  \end{scope}
+
+  % Panel 3: {AOI22} covering
+  \begin{scope}[xshift=10.2cm]
+  \node[font=\small\bfseries] at (1.8,2.6) {(c) \code{\{AOI22\}} 覆盖};
+  \node (A3) at (0,1.8) {A};
+  \node (B3) at (0,1.1) {B};
+  \node (C3) at (0,0.4) {C};
+  \node (D3) at (0,-0.3) {D};
+  \node[aig] (k1) at (1.2,1.45) {AND};
+  \node[aig] (k2) at (1.2,0.05) {AND};
+  \node[aig] (k3) at (2.8,0.75) {AND};
+  \draw[->] (A3) -- (k1); \draw[->] (B3) -- (k1);
+  \draw[->] (C3) -- (k2); \draw[->] (D3) -- (k2);
+  \draw[->] (k1) -- (k3) node[pos=0.6, inv]{};
+  \draw[->] (k2) -- (k3) node[pos=0.6, inv]{};
+  \draw[->] (k3) -- (3.8,0.75) node[right]{Y};
+  \draw[dashed, orange!80!black, thick, rounded corners=4pt] (0.75,-0.4) rectangle (3.3,1.9);
+  \node[orange!80!black, font=\tiny, above] at (2.0,1.9) {AOI22（单单元整子图覆盖）};
+  \node[align=center] at (1.9,-1.0) {面积 $4$（$-43\%$）\\关键路径延迟 $28\ \text{ps}$（$-30\%$）};
+  \end{scope}
+
+  \draw[gray!40, dashed] (4.5,-1.5) -- (4.5,2.8);
+  \draw[gray!40, dashed] (9.6,-1.5) -- (9.6,2.8);
+\end{tikzpicture}
+\caption{AIG 有向无环图工艺映射覆盖对比：$Y=\overline{AB+CD}$ 在 \code{\{NAND2, INV\}} 与 \code{\{AOI22\}} 下的匹配切分}
+\label{s3-01:fig-aig-cover}
+\end{figure}
+
+对比三种常见门级实现方案（包含直接照写布尔式的方案 A）：
+
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
-  g/.style={draw, rounded corners=2pt, minimum width=1.15cm, minimum height=0.6cm, fill=#1},
+  g/.style={draw, rounded corners=2pt, minimum width=1.05cm, minimum height=0.58cm, fill=#1},
   g/.default=blue!10]
-  \node at (2.3,2.3) {\textbf{方案 A}：AND+OR+INV};
-  \node at (7.9,2.3) {\textbf{方案 B}：NAND$\times$3+INV};
-  \node at (13.5,2.3) {\textbf{方案 C}：AOI22};
-  \node[g] (a1) at (1.3,1.3) {AND2};
-  \node[g] (a2) at (1.3,0) {AND2};
-  \node[g] (o) at (2.9,0.65) {OR2};
-  \node[g] (i) at (4.3,0.65) {INV};
+  \node at (2.1,2.3) {\textbf{方案 A}：AND+OR+INV};
+  \node at (8.0,2.3) {\textbf{方案 B}：NAND$\times$3+INV};
+  \node at (13.3,2.3) {\textbf{方案 C}：AOI22};
+  \node[g] (a1) at (1.1,1.3) {AND2};
+  \node[g] (a2) at (1.1,0) {AND2};
+  \node[g] (o) at (2.55,0.65) {OR2};
+  \node[g] (i) at (3.9,0.65) {INV};
   \draw[->] (0,1.3) node[left]{A,B} -- (a1.west);
   \draw[->] (0,0) node[left]{C,D} -- (a2.west);
   \draw[->] (a1.east) -- (o.west);
   \draw[->] (a2.east) -- (o.west);
   \draw[->] (o) -- (i);
-  \draw[->] (i.east) -- ++(0.3,0) node[right]{Y};
-  \node[align=center] at (2.3,-1.0) {面积 $3+3+3+1=10$\\延迟 $22+24+10=56$ ps};
-  \begin{scope}[xshift=5.6cm]
-  \node[g=green!12] (b1) at (1.3,1.3) {NAND2};
-  \node[g=green!12] (b2) at (1.3,0) {NAND2};
-  \node[g=green!12] (b3) at (2.9,0.65) {NAND2};
-  \node[g=green!12] (b4) at (4.3,0.65) {INV};
+  \draw[->] (i.east) -- ++(0.25,0) node[right]{Y};
+  \node[align=center] at (2.1,-1.0) {面积 $3+3+3+1=10$\\延迟 $22+24+10=56$ ps};
+  \begin{scope}[xshift=5.9cm]
+  \node[g=green!12] (b1) at (1.1,1.3) {NAND2};
+  \node[g=green!12] (b2) at (1.1,0) {NAND2};
+  \node[g=green!12] (b3) at (2.55,0.65) {NAND2};
+  \node[g=green!12] (b4) at (3.9,0.65) {INV};
   \draw[->] (0,1.3) node[left]{A,B} -- (b1.west);
   \draw[->] (0,0) node[left]{C,D} -- (b2.west);
   \draw[->] (b1.east) -- (b3.west);
   \draw[->] (b2.east) -- (b3.west);
   \draw[->] (b3) -- (b4);
-  \draw[->] (b4.east) -- ++(0.3,0) node[right]{Y};
-  \node[align=center] at (2.3,-1.0) {面积 $2+2+2+1=7$\\延迟 $15+15+10=40$ ps};
+  \draw[->] (b4.east) -- ++(0.25,0) node[right]{Y};
+  \node[align=center] at (2.1,-1.0) {面积 $2+2+2+1=7$\\延迟 $15+15+10=40$ ps};
   \end{scope}
-  \begin{scope}[xshift=11.2cm]
-  \node[g=orange!15, minimum height=1.9cm] (c1) at (2.3,0.65) {AOI22};
-  \draw[->] (0.9,1.3) node[left]{A,B} -- (c1.west |- 0,1.3);
-  \draw[->] (0.9,0) node[left]{C,D} -- (c1.west |- 0,0);
-  \draw[->] (c1.east) -- ++(0.3,0) node[right]{Y};
-  \node[align=center] at (2.3,-1.0) {面积 4\\延迟 28 ps};
+  \begin{scope}[xshift=11.6cm]
+  \node[g=orange!15, minimum height=1.9cm] (c1) at (1.7,0.65) {AOI22};
+  \draw[->] (0.5,1.3) node[left]{A,B} -- (c1.west |- 0,1.3);
+  \draw[->] (0.5,0) node[left]{C,D} -- (c1.west |- 0,0);
+  \draw[->] (c1.east) -- ++(0.25,0) node[right]{Y};
+  \node[align=center] at (1.7,-1.0) {面积 4\\延迟 28 ps};
   \end{scope}
-  \draw[gray!50, dashed] (5.2,-1.6) -- (5.2,2.6);
-  \draw[gray!50, dashed] (10.8,-1.6) -- (10.8,2.6);
+  \draw[gray!50, dashed] (5.05,-1.6) -- (5.05,2.6);
+  \draw[gray!50, dashed] (11.05,-1.6) -- (11.05,2.6);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \noindent
 （方案 B 用的是德摩根定律：$\overline{\overline{AB}\cdot\overline{CD}} = AB + CD$，再取反就是 $Y$。）
@@ -252,13 +330,14 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
 \end{tabular}
 \end{center}
 
-在这个小例子里，方案 C 又小又快。但现实没这么简单：AOI22 内部是 2 个晶体管串联，\textbf{驱动能力弱}，后面如果接了很多负载（扇出大），它的延迟会涨得很快，这时可能要换成“方案 B + 大一号的 INV”。所以工具做映射时要同时看三件事：\textbf{功能能不能对上、面积多少、在实际负载下延迟多少}。
+在这个小例子里，方案 C 兼具最小面积与最低延迟。但在实际电路中，AOI22 内部包含串联堆叠管（如两级 PMOS/NMOS 串联），\textbf{本征输出电阻较大、驱动能力较弱}。当其输出端驱动较大扇出或长互连负载时，负载相关延迟（$\propto R_{\text{out}} C_{\text{load}}$）会迅速恶化，此时工具往往退而选择方案 B 配合大驱动号反相器（如 INVX4）以获得更佳的驱动性能。因此，映射引擎需联合评估\textbf{布尔等价性、单元面积与带载延迟}。
 
-\subsection{面积和延迟的“跷跷板”}
+\subsection{面积--延迟折中曲线}
 
-对于同一块逻辑，工具能找到一系列方案，有的面积小但慢，有的快但面积大。把它们画在图上，就得到一条“面积--延迟”曲线：
+对于同一块逻辑，工具能找到一系列实现方案，有的面积小但较慢，有的速度快但面积大，在坐标平面上构成面积--延迟 Pareto 折中曲线：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
 \begin{axis}[width=10cm, height=5.6cm, xlabel={延迟目标（ps，示意）}, ylabel={面积（示意）},
   xmin=150, xmax=520, ymin=0, ymax=120, grid=major, grid style={gray!20},
@@ -271,22 +350,23 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
   \node[red, font=\scriptsize, anchor=west, align=left, fill=white, inner sep=1pt] at (axis cs:240,15) {时钟周期要求在这里，\\工具挑这一点附近的方案};
 \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{keypoint}
-曲线越往左越陡：最后那一点点速度，要用大量面积（和功耗）去换。所以\textbf{约束要合理}，把周期定得比真正需要的还紧，工具会在关键路径上疯狂堆大单元，面积、功耗、运行时间一起上涨。《读懂综合报告与案例分析》一章会再回到这一点。
+面积--延迟 Pareto 曲线越靠近左侧，边际面积代价越高：榨取最后数个百分点的速度提升需付出成倍的面积与功耗代价。设置过严的时钟周期约束会迫使工具在大量非关键路径上盲目替换大尺寸单元并复制逻辑，导致面积、漏电功耗与编译时间同时恶化。
 \end{keypoint}
 
 \section{时序驱动的优化}
 
-综合工具不是盲目地“越小越好”或者“越快越好”，而是\textbf{时序驱动}（timing-driven）的：它内部带了一个和 STA 类似的时序引擎，先算出每条路径的 slack，再“对症下药”。
+综合工具内置静态时序分析引擎，并非盲目追求全局最小面积或最小延迟，而是执行\textbf{时序驱动}（timing-driven）优化：先计算每条时序路径的裕量（slack），再实施分级优化策略。
 
 \begin{itemize}
   \item \textbf{slack 为负的路径}（关键路径）：换大单元（upsize）、改用更快的结构、复制驱动（减小扇出）、插缓冲器、把晚到的信号挪到离输出近的输入脚上……
   \item \textbf{slack 很富余的路径}：换小单元（downsize）、用更省面积的结构，省下面积和功耗。
 \end{itemize}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth]
   \draw[-{Stealth}] (0,0) -- (11,0) node[right]{时间（ps）};
   \foreach \x/\l in {0/0, 2/200, 4/400, 6/600, 8/800, 10/1000} \draw (\x,0.08) -- (\x,-0.08) node[below]{\scriptsize \l};
@@ -302,26 +382,27 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
   \fill[blue!30] (0,0.5) rectangle (5.6,1.0);
   \node[anchor=west] at (0.1,0.75) {路径 2 优化后：560 ps，$+320$};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-路径 1 靠换大单元、改结构变快；路径 2 被换成小单元，慢了一些但仍有很多余量，省下了面积。所以综合出来的电路里，关键路径上可能是 X4、X8 的大单元，而大量不紧张的路径上全是 X1 的小单元——这正是《延迟从哪来，时序违例怎么修》一章说的“单元大小要合适”。
+路径 1 靠换大单元、改结构变快；路径 2 被换成小单元，慢了一些但仍有很多余量，省下了面积。所以综合出来的电路里，关键路径上可能是 X4、X8 的大单元，而大量不紧张的路径上全是 X1 的小单元——这正是《延迟从哪来，时序违例怎么修》一章指出的单元尺寸与路径负载匹配原则。
 
 \begin{pitfall}
-“综合时 slack 为正，就说明这个设计时序没问题了。”——不对。综合阶段看不到真实的连线（见\ref{s3-01:sec-wire}节），时钟也是理想的（没有时钟树）。综合时的 slack 只是一个\textbf{估计}，布局布线后通常会变差。实际项目里常给综合留一些余量，例如把时钟不确定度（uncertainty）设大一点。
+综合阶段 slack 为正并不代表物理实现后时序必然收敛。综合阶段尚未进行物理布局布线，无法获得真实连线寄生（见\ref{s3-01:sec-wire}节），且时钟树处于理想状态（无真实时钟偏斜）。综合所得 slack 仅是早期估计，布局布线后通常会退化，因此工程上常在综合阶段设置更保守的时钟不确定度（uncertainty）以预留余量。
 \end{pitfall}
 
-\section{数据通路：同一个“+”有很多种做法}
+\section{数据通路：运算单元架构选择}
 \label{s3-01:sec-datapath}
 
 加法器、乘法器、比较器、移位器这类运算叫\textbf{数据通路}（datapath）。它们在 RTL 里只是一个运算符，在电路里却有好几种结构可选。
 
 \subsection{加法器：串行进位与并行前缀}
 
-最直观的加法器是\textbf{行波进位加法器}（ripple-carry adder，RCA）：每一位一个全加器，进位从最低位一位一位往上“传”，像排队传话。$N$ 位就要传 $N$ 次，延迟和位数成正比。
+最直观的加法器是\textbf{行波进位加法器}（ripple-carry adder，RCA）：每一位由一个全加器构成，进位信号从最低位逐级串联传递至最高位。$N$ 位加法器的关键路径经过 $N$ 级全加器，延迟与位宽呈线性正比 $O(N)$。
 
-另一类是\textbf{并行前缀加法器}（parallel-prefix adder），例如 Kogge-Stone、Brent-Kung、Sklansky。它们像“分组汇报”：先两两算出“这一小段会不会产生进位”，再四个一组、八个一组……$N$ 位只要大约 $\log_2 N$ 级就能把进位算完，但需要更多的门和连线。
+另一类是\textbf{并行前缀加法器}（parallel-prefix adder），例如 Kogge-Stone、Brent-Kung、Sklansky。它们先计算每一位的进位产生信号 $g_i = a_i b_i$ 与传播信号 $p_i = a_i \oplus b_i$，再通过树状前缀网络逐级合并各比特组的前缀进位，$N$ 位加法的进位级数降至 $O(\log_2 N)$，代价是逻辑门数与互连布线显著增加。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\scriptsize, >=Stealth]
   % ripple
   \node[font=\small\bfseries] at (2.6,3.3) {行波进位（8 位）};
@@ -356,7 +437,7 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
   \node[align=center] at (2.6,0.5) {只有 $\log_2 8 = 3$ 级：快，但门和连线多};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 用数字比较一下（示意）：假设一个全加器的进位延迟是 30 ps，前缀结构每一级 25 ps，另加 40 ps 的首尾处理：
 
@@ -376,16 +457,16 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
 
 \subsection{综合工具怎么选}
 
-这就是为什么工具在翻译阶段把“+”留成一个运算符块：
+这就是为什么工具在翻译阶段将算术运算符保留为粗粒度运算符块：
 
 \begin{itemize}
-  \item DC 有一个叫 \textbf{DesignWare} 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），\code{compile\_ultra} 会根据这条路径的时序要求挑选，必要时还会做\textbf{数据通路优化}——比如把 $a+b+c+d$ 合并成一棵“进位保留加法树”（carry-save adder tree），最后只做一次真正的进位传播。
+  \item DC 有一个叫 \textbf{DesignWare} 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），\code{compile\_ultra} 会根据这条路径的时序要求挑选，必要时还会做\textbf{数据通路优化}——例如将 $a+b+c+d$ 合并成进位保留加法树（carry-save adder tree），仅在末级执行一次进位传播。
   \item Yosys 默认的 \code{techmap} 会把 \code{\$add} 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带 \code{+/choices/kogge-stone.v}。本书配套的 curryGPU 项目自己的综合脚本里就写着 \code{techmap -map +/techmap.v -map +/choices/kogge-stone.v}（见下一章）。
 \end{itemize}
 
 \subsection{乘法器}
 
-乘法器更“重”。$N\times N$ 位乘法要产生 $N^2$ 个部分积，再把它们加起来。常见的选择：
+乘法器的硬件开销显著高于加法器。$N\times N$ 位乘法需产生 $N^2$ 个部分积并完成归约求和，常见优化结构包括：
 \begin{itemize}
   \item \textbf{Booth 编码}（radix-4 Booth）：把部分积的个数大约减半；
   \item \textbf{Wallace 树 / Dadda 树}：用一层层全加器把很多行部分积压成两行，层数约为 $\log_{1.5}$ 行数；
@@ -397,20 +478,21 @@ Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的开源 
 
 对芯片里最关键的 53$\times$53 位乘法（双精度浮点尾数乘），他们用了 \textbf{radix-4 Booth 编码 + Sklansky 并行前缀加法器}，关键路径比 Yosys 自带的 \code{booth} 实现短 9\%，比 \code{maccmap} 实现短 11\%。
 
-这正是本节的结论：\textbf{同一个“乘号”，结构选得好不好，直接决定关键路径}。
+这正是本节的结论：\textbf{同一个乘法运算符对应的硬件微架构选择，直接决定关键路径延迟}。
 
-\small 来源：P. Sauter, T. Benz 等，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，arXiv:2405.04257。
+\small 来源：P. Sauter, T. Benz 等，\textit{Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?}，arXiv:2405.04257。
 \end{casestudy}
 
 \section{时序电路的优化}
 
-前面讲的都是组合逻辑。触发器（寄存器）也能被优化，而且这些优化会改变“寄存器的个数和位置”，读综合报告时经常让新人吃惊。
+除组合逻辑外，综合工具还会对触发器（寄存器）执行消除、合并与位置重排，从而直接改变最终网表中的寄存器数量与命名边界。
 
 \subsection{常量寄存器删除}
 
-如果一个寄存器复位后是 0，而它的 D 端也永远是 0，那它永远输出 0，就是个“常量寄存器”，可以删掉，用常数 0 代替。同理，两个寄存器的 D 端接的是同一个信号、时钟和复位也一样，那它们永远相等，可以合并成一个。
+如果一个寄存器复位后是 0，而它的 D 端也永远是 0，那它永远输出 0，即构成\textbf{常量寄存器}，可直接移除并用常数 0 替代。同理，两个寄存器的 D 端接的是同一个信号、时钟和复位也一样，那它们永远相等，可以合并成一个。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
   ff/.style={draw, fill=green!10, minimum width=0.9cm, minimum height=1cm}]
   % 常量寄存器
@@ -440,7 +522,7 @@ Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的开源 
   \draw[->] (2.6,-2.3) |- (3,-2.6) node[right]{q2};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 DC 做这些优化时会在日志里打印信息，例如：
 
@@ -455,7 +537,7 @@ Information: In design '...', the register '...' is removed because
 这两条都是在 curryGPU 的 tensor\_slice 综合日志里真实出现过的（《读懂综合报告与案例分析》一章会详细看这份日志：其中 OPT-1206 出现 273 次，OPT-1215 出现 3448 次）。
 
 \begin{pitfall}
-寄存器被删、被合并，大多数时候是好事（省面积）。但有两种情况要警惕：\textbf{(1)} 删掉的是你本来想要的寄存器，说明 RTL 有 bug（比如某个使能信号被意外接成了常数）；\textbf{(2)} 做形式验证（等价性检查）时，寄存器对不上，需要把综合工具记录的变化（DC 的 SVF 文件）交给验证工具。所以看到大量“will be removed”时要抽查几个，确认是预期之内的。
+寄存器被删、被合并，大多数时候是好事（省面积）。但有两种情况要警惕：\textbf{(1)} 删掉的是设计意图保留的寄存器，说明 RTL 存在逻辑缺陷（如使能信号意外恒定）；\textbf{(2)} 做形式验证（等价性检查）时，寄存器节点无法一一对应，需将综合工具记录变换过程的 SVF 文件交给验证工具。因此日志中出现大量 \code{will be removed} 提示时应抽样核查。
 \end{pitfall}
 
 \subsection{Retiming：把寄存器挪个位置}
@@ -464,7 +546,8 @@ Information: In design '...', the register '...' is removed because
 
 举一个带数字的例子。时钟周期 1.25 ns（800 MHz），一条两级流水线：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
   ff/.style={draw, fill=green!15, minimum width=0.5cm, minimum height=1.0cm},
   cl/.style={draw, fill=blue!8, minimum height=0.8cm, align=center}]
@@ -486,18 +569,18 @@ Information: In design '...', the register '...' is removed because
   \node[green!50!black, anchor=west] at (9,-2.7) {slack $=+0.15$ \ok};
   \draw[->, orange!80!black, thick] (5.5,-0.6) to[bend right=20] node[left, font=\scriptsize]{中间寄存器往前挪} (4.2,-2.1);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 总的组合延迟还是 $1.6+0.6=2.2$ ns，只是重新分了一下：$1.1+1.1$。不用改 RTL，也不增加流水线级数，就把时序修好了。
 
 \paragraph{代价和限制}
 \begin{itemize}
-  \item 寄存器挪到逻辑中间后，位数可能变多（比如原来在 32 位总线上一个寄存器，挪到一个“1 拆 3”的逻辑后面，就变成 3 个寄存器）；
+  \item 寄存器移动至多扇出组合逻辑下游后，总寄存器比特数可能增加（例如将 32 位总线寄存器后移跨越三路分叉逻辑后，将分裂为 3 组寄存器）；
   \item 寄存器的名字和 RTL 对不上了，调试和形式验证会麻烦一些；
   \item 有复位、有使能的寄存器挪起来受限制，带 \code{dont\_touch} 的不能动。
 \end{itemize}
 
-DC 里可以用 \code{compile\_ultra -retime} 做局部 retiming（Synopsys 资料里称作 adaptive retiming），也可以对指定模块用 \code{optimize\_registers}。Yosys 的 \code{abc} 在给了 \code{-D}（延迟目标）时也会做简单的 retiming；OpenROAD-flow-scripts 里有一个实验性的 \code{SYNTH\_RETIME\_MODULES} 变量，文档特别注明它“不做等价性检查”。
+DC 里可以用 \code{compile\_ultra -retime} 做局部 retiming（Synopsys 资料里称作 adaptive retiming），也可以对指定模块用 \code{optimize\_registers}。Yosys 的 \code{abc} 在给了 \code{-D}（延迟目标）时也会做简单的 retiming；OpenROAD-flow-scripts 里有一个实验性的 \code{SYNTH\_RETIME\_MODULES} 变量，文档特别注明其不做等价性检查。
 
 \section{层次与打平}
 
@@ -505,13 +588,14 @@ DC 里可以用 \code{compile\_ultra -retime} 做局部 retiming（Synopsys 资�
 
 RTL 是一层套一层写的：顶层 \code{tensor\_slice} 里面例化了 \code{tensor\_dot\_core}，它里面又有 \code{tensor\_dot\_group}、\code{tensor\_dot\_lane}…… 这叫\textbf{层次}（hierarchy）。
 
-综合时有两种选择：
+综合时有两种层次处理策略：
 \begin{itemize}
-  \item \textbf{保留层次}：每个模块各自优化，模块的端口是“墙”，墙两边的逻辑不能合并优化。
-  \item \textbf{打平}（flatten，DC 里叫 ungroup）：把墙拆掉，整个设计变成一大张平铺的网表，工具可以跨模块边界做优化。
+  \item \textbf{保留层次}：各子模块作为独立优化单元，模块边界限制了跨端口逻辑化简与常量穿透。
+  \item \textbf{打平}（flatten / ungroup）：移除模块边界，将多层结构展开为单一平面网表，使工具能够跨模块边界执行布尔合并与共用子式消除。
 \end{itemize}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth]
   \node[font=\bfseries] at (2.2,3.1) {保留层次};
   \draw[thick, rounded corners] (0,0) rectangle (4.4,2.7);
@@ -519,17 +603,17 @@ RTL 是一层套一层写的：顶层 \code{tensor\_slice} 里面例化了 \code
   \draw[fill=blue!8, rounded corners] (0.3,0.3) rectangle (2.0,2.2) node[midway, align=center]{模块 A\\\scriptsize 输出取反};
   \draw[fill=green!8, rounded corners] (2.4,0.3) rectangle (4.1,2.2) node[midway, align=center]{模块 B\\\scriptsize 输入再取反};
   \draw[->] (2.0,1.25) -- (2.4,1.25);
-  \node[align=center] at (2.2,-0.6) {两个 INV 隔着一堵墙，\\各自都删不掉};
+  \node[align=center] at (2.2,-0.6) {受模块边界隔离，\\串联反相器无法抵消};
 
   \begin{scope}[xshift=6.6cm]
   \node[font=\bfseries] at (2.2,3.1) {打平};
   \draw[thick, rounded corners] (0,0) rectangle (4.4,2.7);
   \node[anchor=north west] at (0,2.7) {\scriptsize top};
-  \draw[fill=yellow!10, rounded corners] (0.3,0.3) rectangle (4.1,2.2) node[midway, align=center]{A 和 B 的逻辑混在一起\\\scriptsize 两次取反抵消，INV 全删};
-  \node[align=center] at (2.2,-0.6) {跨边界优化：更小、更快\\但网表变大、难调试};
+  \draw[fill=yellow!10, rounded corners] (0.3,0.3) rectangle (4.1,2.2) node[midway, align=center]{A 与 B 逻辑合并优化\\\scriptsize 两次取反抵消，INV 移除};
+  \node[align=center] at (2.2,-0.6) {跨边界优化：更小、更快\\但网表规模大、调试难度增加};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection{打平的好处与代价}
 
@@ -548,10 +632,10 @@ QoR（面积、时序） & 通常更好，能跨边界优化 & 稍差，边界�
 
 DC 的 \code{compile\_ultra} 默认会\textbf{自动打平}比较小的层次（auto-ungroup），如果要保留全部层次，可以加 \code{-no\_autoungroup}；也可以用 \code{ungroup} 命令手动打平指定模块，或者对某个模块设 \code{set\_ungroup ... false} 不让它被打平。Yosys 的 \code{synth -flatten} 会在综合前把整个设计打平。
 
-\begin{casestudy}[：开源处理器在 OpenROAD 流程里的“分层综合”开关]
+\begin{casestudy}[：开源处理器在 OpenROAD 流程里的分层综合开关]
 OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yosys。它默认是\textbf{打平综合}，但提供了一个变量 \code{SYNTH\_HIERARCHICAL}，打开后改为分层综合，只保留大于 \code{SYNTH\_MINIMUM\_KEEP\_SIZE} 的模块，小模块照样打平。
 
-在 ORFS 自带的设计里，几个大处理器都打开了这个开关：例如 \code{nangate45/ariane133}（CVA6/Ariane 处理器，带 133 个 SRAM 宏单元）和 \code{nangate45/black\_parrot}（BlackParrot 处理器）的 \code{config.mk} 里都写着 \code{export SYNTH\_HIERARCHICAL = 1}；BlackParrot 还设了 \code{ABC\_AREA = 1}，让 ABC 用面积优先策略（默认是速度优先）。这说明：对百万门级的大设计，“全打平”并不总是最佳选择，保留一部分层次可以换来可控的运行时间，也方便后面的宏单元布局。
+在 ORFS 自带的设计里，几个大处理器都打开了这个开关：例如 \code{nangate45/ariane133}（CVA6/Ariane 处理器，带 133 个 SRAM 宏单元）和 \code{nangate45/black\_parrot}（BlackParrot 处理器）的 \code{config.mk} 里都写着 \code{export SYNTH\_HIERARCHICAL = 1}；BlackParrot 还设了 \code{ABC\_AREA = 1}，让 ABC 用面积优先策略（默认是速度优先）。这说明：对百万门级的大设计，全打平并不总是最佳选择，保留一部分层次可以换来可控的运行时间，也方便后面的宏单元布局。
 
 \small 来源：OpenROAD-flow-scripts 文档 FlowVariables 页面；GitHub 仓库 \nolinkurl{flow/designs/nangate45/ariane133/config.mk}、\nolinkurl{flow/designs/nangate45/black_parrot/config.mk}。
 \end{casestudy}
@@ -564,7 +648,8 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
 
 \textbf{时钟门控}（clock gating）的思路是：既然 \code{en=0} 时不需要更新，干脆把这组寄存器的时钟关掉。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
   ff/.style={draw, fill=green!12, minimum width=0.9cm, minimum height=0.8cm},
   mx/.style={draw, fill=yellow!15, minimum width=0.6cm, minimum height=0.8cm}]
@@ -580,7 +665,7 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
   \node[left] at (0.2,0) {d, q};
   \draw[blue, thick] (2.4,-1.25) -- (2.4,-1.7) node[below, align=center]{clk：每拍都翻转};
   \draw[blue] (2.4,-1.25) -- (2.4,0.75);
-  \node[align=center, font=\scriptsize] at (0.6,-2.8) {MUX 选“新数据 d”\\或“自己的 q”，由 en 控制};
+  \node[align=center, font=\scriptsize] at (0.6,-2.8) {MUX 由 en 控制\\在 d 与自身 q 间选择};
 
   \begin{scope}[xshift=7.4cm]
   \node[font=\bfseries] at (2.4,2.0) {时钟门控：一个 ICG 管一组};
@@ -598,13 +683,13 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
   \node[blue, align=center, font=\scriptsize, anchor=north] at (2.4,-1.75) {门控时钟 gclk：\\en=0 时停住};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-标准单元库里有专门的\textbf{集成时钟门控单元}（ICG，integrated clock gating cell），内部是“锁存器 + 与门”，保证门控后的时钟没有毛刺。
+标准单元库里有专门的\textbf{集成时钟门控单元}（ICG，integrated clock gating cell），内部由锁存器与门组合构成，保证门控后的时钟无毛刺。
 
 \subsection{综合工具怎么插}
 
-工具会在网表里找“带使能、用同一个 en 的一组寄存器”，满足条件（例如至少多少位）时就用一个 ICG 替换掉这些 MUX。DC 里用 \code{compile\_ultra -gate\_clock}（或 \code{insert\_clock\_gating}）打开；可以用 \code{set\_clock\_gating\_style} 设定最少多少位才值得插一个门控。
+工具会在网表里识别共用同一使能信号 \code{en} 的寄存器组，满足最小比特位宽阈值时就用一个 ICG 替换掉这些反馈 MUX。DC 里用 \code{compile\_ultra -gate\_clock}（或 \code{insert\_clock\_gating}）打开；可以用 \code{set\_clock\_gating\_style} 设定触发自动门控的最小寄存器位宽。
 
 好处：
 \begin{itemize}
@@ -619,7 +704,7 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
 \end{itemize}
 
 \begin{backend}
-curryGPU 的 tensor\_slice 的 RTL 里有一个手写的时钟门控模块 \code{tensor\_clk\_gate}。DC 日志的“推断存储器件”表中，它被推断出了一个 1 位锁存器 \code{GATE\_GEN.en\_l\_reg}——这正是“锁存器 + 与门”式门控的那个锁存器，属于有意为之，不是 bug。《读懂综合报告与案例分析》一章讲“推断出锁存器”警告时会再提到如何区分。项目自己的文档 \code{rtl/impl/asic/check\_clock\_gate.md} 还专门记录了时钟门控在模块时序模型里“把下游时钟弄丢”的失效方式，可见门控单元在流程里要特别小心对待。
+curryGPU 的 \code{tensor\_slice} RTL 里有一个手写的时钟门控模块 \code{tensor\_clk\_gate}。DC 日志的 Inferred memory devices 表中，它被推断出了一个 1 位锁存器 \code{GATE\_GEN.en\_l\_reg}——这正是锁存器加与门式门控中的使能锁存器，属于有意设计而非编码缺陷。《读懂综合报告与案例分析》一章讲推断出锁存器警告时会再提到如何区分。项目文档 \code{rtl/impl/asic/check\_clock\_gate.md} 还记录了时钟门控在边界时序模型中导致下游时钟链路缺失的失效模式，因此门控单元在分层流程中须重点核查。
 \end{backend}
 
 \section{综合看不见连线：线负载模型与物理感知综合}
@@ -633,7 +718,7 @@ curryGPU 的 tensor\_slice 的 RTL 里有一个手写的时钟门控模块 \code
 
 \subsection{办法一：线负载模型（WLM）}
 
-传统做法是\textbf{线负载模型}（wire load model，WLM）：根据统计，给出“一根扇出为 $k$ 的线，平均有多长、多少电容”。它是一张查表：
+传统做法是\textbf{线负载模型}（wire load model，WLM）：根据统计特性，按扇出数 $k$ 给出单根线网的平均线长与寄生电容估算值，本质上是一张查找表：
 
 \begin{center}
 \begin{tabular}{cccc}
@@ -652,9 +737,10 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 
 \subsection{办法二：物理感知综合}
 
-于是 EDA 厂商推出了\textbf{物理感知综合}（physical-aware synthesis）：综合时就做一个快速的“粗略摆放”，用摆放后估出的线长代替 WLM。
+于是 EDA 厂商推出了\textbf{物理感知综合}（physical-aware synthesis）：在综合阶段执行快速粗布局，以基于几何坐标估算的曼哈顿线长替代 WLM 查表。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth]
   \node[font=\bfseries] at (2.4,3.2) {线负载模型（WLM）};
   \draw[rounded corners, fill=gray!5] (0,0) rectangle (4.8,2.8);
@@ -679,11 +765,11 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
   \node[align=center, font=\scriptsize] at (2.4,-0.6) {按估计位置算线长：\\更接近布局后的真实情况};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 几家工具的叫法：
 \begin{itemize}
-  \item Synopsys DC 的 \textbf{topographical 模式}（启动 \code{dc\_shell -topographical\_mode}，需要 DC Ultra/Graphical 授权）：Synopsys 官方资料说，它用布局规划和物理约束代替线负载模型，以获得和布局后结果更紧的相关性；DC Graphical 还能把粗摆放结果作为“物理指导”（physical guidance，\code{compile\_ultra -spg}）交给后面的布局工具。物理感知需要额外提供工艺的物理信息（如 Milkyway 或 NDM 库、TLU+ 寄生参数文件）和布局规划（DEF 或物理约束）。
+  \item Synopsys DC 的 \textbf{topographical 模式}（启动 \code{dc\_shell -topographical\_mode}，需要 DC Ultra/Graphical 授权）：Synopsys 官方资料指出，该模式结合布局规划与物理约束替代线负载模型，显著提升与布局后结果的时序相关性；DC Graphical 还能将粗布局结果作为物理指导（physical guidance，\code{compile\_ultra -spg}）传递给下游布局工具。物理感知需要额外提供工艺物理库（如 Milkyway 或 NDM 库、TLU+ 寄生参数文件）与布局规划边界（DEF 或物理约束）。
   \item Cadence Genus 的 \code{syn\_opt -physical}（iSpatial）等，思路相同。
   \item 开源的 Yosys 不做物理感知；OpenROAD 流程在布局之后用 OpenROAD 自己的修复步骤（缓冲、改尺寸）去补。
 \end{itemize}
@@ -696,7 +782,8 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 
 最后用一张图把本章内容串起来：
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small, >=Stealth,
   st/.style={draw, rounded corners, fill=#1, minimum width=2.2cm, minimum height=0.8cm, align=center},
   st/.default=blue!8]
@@ -711,11 +798,11 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
   \node[align=left, font=\scriptsize, anchor=north] at (9.6,-0.7) {连线：WLM 估计\\或物理感知估计};
   \draw[->, dashed] (pr.north) -- ++(0,0.8) -| node[pos=0.25, above, font=\scriptsize]{时序不收敛？回头改约束、改 RTL、重新综合} (cp.north);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \section{带数字的综合算例}
 
-把本章几个概念放在一起做一次“手工综合”。
+下面通过一个定量算例联合分析架构选择与流水线划分。
 
 \paragraph{题目} 时钟周期 1.25 ns。一个模块里有：
 \begin{itemize}
@@ -726,20 +813,18 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 
 \paragraph{第一步：P1} 行波：$0.96 + 0.25 + 0.10 = 1.31$ ns $> 1.25$，slack $=-0.06$ \bad。前缀：$0.165 + 0.25 + 0.10 = 0.515$ ns，slack $=+0.735$ \ok。工具会选前缀结构，面积 $100\times 2.5 = 250$。
 
-\paragraph{第二步：P2} 行波：$0.24 + 0.20 + 0.10 = 0.54$ ns，slack $=+0.71$，已经满足，工具会选省面积的行波结构，面积 25。如果死板地“全用最快的”，P2 面积变成 $25\times1.8=45$，白白多 20。
+\paragraph{第二步：P2} 行波：$0.24 + 0.20 + 0.10 = 0.54$ ns，slack $=+0.71$，已经满足，工具会选省面积的行波结构，面积 25。若全模块无差别采用最快前缀结构，P2 面积将变为 $25\times1.8=45$，产生 20 单位的面积浪费。
 
-\paragraph{第三步：如果 P1 是两级流水线} 假设 P1 改成“加法 0.96 ns”和“其他逻辑 0.25 ns”分在两级，行波加法这一级 $0.96+0.10=1.06$ ns 也能满足，就不必用面积 250 的前缀结构了——这就是 RTL 设计和综合之间的“分工”：多一级流水线，有时比让综合工具硬拼更划算。retiming 就是让工具自动做“挪流水线位置”这件事。
+\paragraph{第三步：如果 P1 是两级流水线} 假设 P1 将 0.96 ns 加法与 0.25 ns 其他逻辑划分在两级流水线中，行波加法单级延迟为 $0.96+0.10=1.06$ ns，无需面积 250 的前缀结构即可收敛——这体现了 RTL 架构划分与逻辑综合之间的协同折中：合理增加一级流水线往往比在综合阶段以大幅面积代价换取速度更高效，而 retiming 正是工具在网表级自动调整寄存器边界的优化手段。
 
 \begin{summary}
 \begin{enumerate}
-  \item 逻辑综合 = \textbf{翻译}（RTL $\to$ GTECH 等通用门）+ \textbf{优化}（布尔化简、常量传播、删无用逻辑）+ \textbf{映射}（用库单元覆盖逻辑）。
-  \item 映射是“铺瓷砖”：同一块逻辑有多种覆盖方案，面积和延迟此消彼长；复合门（AOI/OAI）往往又小又快，但驱动能力弱。
-  \item 综合是\textbf{时序驱动}的：关键路径换快的、大的；宽松路径换小的、省的。约束太紧会让面积、功耗、运行时间一起暴涨。
-  \item 加法器、乘法器有多种结构（行波/前缀，Booth/Wallace），工具按时序要求挑选。
-  \item 时序电路优化：常量寄存器删除（DC 的 OPT-1206）、等价寄存器合并（OPT-1215）、retiming。
-  \item 打平能跨边界优化，但大设计会变慢、吃内存；分层综合换来可控的运行时间。
-  \item 自动时钟门控用一个 ICG 代替一组 MUX，省面积省功耗，但给时钟树带来额外工作。
-  \item 综合看不到真实连线：WLM 按扇出查表估计；物理感知综合（如 DC topographical）先粗摆放再估线长，更准。
+  \item 逻辑综合包含三阶段：\textbf{翻译}（RTL $\to$ 通用门网表与运算符块）、\textbf{工艺无关优化}（布尔化简、常量传播、死逻辑删除）与\textbf{工艺映射}（受约束的 DAG 覆盖）。
+  \item 同一逻辑具有多种覆盖方案，面积与延迟呈 Pareto 折中；复合门（AOI/OAI）面积小且本征延迟低，但串联管结构使其带载能力较弱。
+  \item 综合是\textbf{时序驱动}的：负 slack 路径升尺寸/重组结构，正 slack 路径降尺寸省功耗；过严约束会导致面积、功耗与编译时间急剧膨胀。
+  \item 算术数据通路按路径约束选择结构（RCA vs 并行前缀、Booth + Wallace/Dadda 树）；时序优化包含常量删除（OPT-1206）、等价合并（OPT-1215）与 retiming。
+  \item 打平允许跨边界优化，但大设计需分层或自底向上综合以控制内存与时间；自动时钟门控用 ICG 替代反馈 MUX，降低动态翻转功耗并引入时钟门控时序检查。
+  \item WLM 仅依扇出查表估算线载；物理感知综合通过粗布局获得互连几何距离，显著提升与后端签核的相关性。
 \end{enumerate}
 \end{summary}
 
@@ -751,8 +836,8 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
   \item 用本章的示意单元库，给 $Y = A\cdot B + C\cdot D$（不取反）找出面积最小的覆盖方案，并算出它的面积和延迟。
   \item 一条三级流水线，各级组合延迟依次是 0.5 ns、1.5 ns、0.7 ns，寄存器开销（clk$\to$Q + setup）每级 0.1 ns。(a) 现在最高能跑多少 MHz？(b) 如果只允许 retiming（不加级数，组合逻辑可以在任意位置切开），最好能跑多少 MHz？
   \item 某模块里有 64 个寄存器都由同一个 \code{en} 控制，\code{en} 平均只有 10\% 的时间为 1。用自己的话解释为什么这里适合插时钟门控，以及插了以后时序分析多了什么检查。
-  \item 同事说：“我的设计综合后 slack $=+0.02$ ns，所以布局布线肯定没问题。”请指出这句话的问题，并给出至少两条理由。
-  \item 一个设计有 10 万个寄存器、上千个小模块，用 DC 全部打平综合跑了很久。列出两种可以缩短运行时间的“层次”方面的做法，并说出各自的代价。
+  \item 综合后得到 slack $=+0.02$ ns 时，能否保证布局布线后时序依然收敛？请给出至少两条工程理由。
+  \item 一个设计有 10 万个寄存器、上千个小模块，用 DC 全部打平综合跑了很久。列出两种可以缩短运行时间的层次化综合策略，并说明各自代价。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -766,7 +851,7 @@ A B C + A B \overline{C} = A B (C+\overline{C}) = A B
 \]
 于是 $Y = A B + \overline{A} B = B (A + \overline{A}) = B$。
 
-答案是 $Y=B$，\textbf{一个门都不需要}，直接把 B 连到 Y。这个例子说明：RTL 里写得再啰嗦，只要逻辑等价，综合工具会帮你化简到底。但反过来也要小心——如果你本来想要的是另外一个功能，写错了，工具也会“很听话”地把它化掉，所以仿真验证必不可少。
+答案是 $Y=B$，\textbf{一个门都不需要}，直接把 B 连到 Y。这个例子说明：RTL 里写得再啰嗦，只要逻辑等价，综合工具会帮你化简到底。但反过来也要小心——若 RTL 编码错误导致逻辑意外冗余，工具也会严格按布尔等价性将其化简消除，因此功能仿真验证必不可少。
 
 \subsection*{第 2 题：$AB+CD$ 的覆盖}
 
@@ -776,7 +861,7 @@ A B C + A B \overline{C} = A B (C+\overline{C}) = A B
   \item NAND2 + NAND2 + NAND2：$\overline{\overline{AB}\cdot\overline{CD}} = AB+CD$，面积 $2+2+2=6$，延迟 $15+15=30$ ps；
   \item AOI22 + INV：面积 $4+1=5$，延迟 $28+10=38$ ps。
 \end{itemize}
-面积最小的是 \textbf{AOI22 + INV（面积 5，延迟 38 ps）}；延迟最小的是\textbf{三个 NAND2（面积 6，延迟 30 ps）}。如果这条路径在关键路径上，工具会倾向选 NAND 方案；不紧张就选 AOI22+INV。这就是“面积--延迟跷跷板”最小的例子。
+面积最小的是 \textbf{AOI22 + INV（面积 5，延迟 38 ps）}；延迟最小的是\textbf{三个 NAND2（面积 6，延迟 30 ps）}。若该路径位于关键路径，工具倾向选择全 NAND2 方案；若时序裕量充裕，则选择 AOI22+INV 以节省面积，这体现了工艺映射中的面积--延迟折中。
 
 \subsection*{第 3 题：retiming 的极限}
 
@@ -784,11 +869,11 @@ A B C + A B \overline{C} = A B (C+\overline{C}) = A B
 
 (b) 总组合延迟 $0.5+1.5+0.7 = 2.7$ ns，三级平均分，每级 0.9 ns，加寄存器开销 0.1 ns，周期 1.0 ns，频率 1000 MHz。
 
-讲解：retiming 不改变总的组合延迟，也不改变级数，只是“匀一匀”。理想情况下能把每一级都匀到平均值。但现实中逻辑不能在任意位置切开（比如一个乘法器内部能切的点有限），寄存器挪过去位数还可能变多，所以实际结果会比 1000 MHz 低一些，介于 625 和 1000 MHz 之间。
+讲解：retiming 不改变总的组合延迟，也不改变级数，只是在各流水级之间均衡分配组合延迟。理想情况下能把每一级都均衡到平均值。但现实中逻辑不能在任意位置切开（比如一个乘法器内部能切的点有限），寄存器挪过去位数还可能变多，所以实际结果会比 1000 MHz 低一些，介于 625 和 1000 MHz 之间。
 
 \subsection*{第 4 题：时钟门控}
 
-不门控时，64 个寄存器每拍都被时钟“敲”一下，即使 90\% 的时间数据不变，寄存器内部的时钟相关电路也在白白耗电，另外还要 64 个 MUX。插一个 ICG 以后，90\% 的时间这 64 个寄存器的时钟都停着，时钟翻转功耗大约降到原来的 10\% 左右（再加上 ICG 自己的功耗），MUX 也省掉了。
+不门控时，64 个寄存器每个时钟有效沿都被触发一次，即使 90\% 的时间数据不变，寄存器内部的时钟相关电路也在白白耗电，另外还要 64 个 MUX。插一个 ICG 以后，90\% 的时间这 64 个寄存器的时钟都停着，时钟翻转功耗大约降到原来的 10\% 左右（再加上 ICG 自己的功耗），MUX 也省掉了。
 
 多出来的检查：\code{en} 信号到 ICG 的使能端要满足\textbf{时钟门控检查}（clock gating setup/hold），保证 \code{en} 在时钟有效沿之前稳定，否则门控后的时钟会出毛刺或丢拍。此外 ICG 在时钟路径上，CTS 和时钟延迟分析都要把它算进去。
 
@@ -808,17 +893,17 @@ A B C + A B \overline{C} = A B (C+\overline{C}) = A B
   \item \textbf{保留层次 / 分层综合}：用 \code{compile\_ultra -no\_autoungroup} 或对大模块 \code{set\_ungroup false}，让工具按模块分开优化。代价：跨模块边界的优化没了，面积和时序可能变差一些。
   \item \textbf{自底向上（bottom-up）综合}：先单独综合大的子模块，存成网表或 \code{.ddc}，顶层综合时把它们当作已完成的块（设 \code{dont\_touch} 或用模块时序模型）。代价：需要给每个子模块写约束（时间预算），预算分配不好，子模块各自满足、拼起来却不满足。
 \end{enumerate}
-这两种做法的核心都是“把一个大问题拆成多个小问题”。《读懂综合报告与案例分析》一章的 tensor\_slice 案例里，DC 日志显示它在 Pass 1 之前打平了 12066 个层次中的 11801 个——这和本题讨论的正是同一件事。
+这两种做法的核心都是将大规模单一网表分解为多个可控子问题。《读懂综合报告与案例分析》一章的 \code{tensor\_slice} 案例里，DC 日志显示它在 Pass 1 之前打平了 12066 个层次中的 11801 个——这和本题讨论的正是同一问题。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
 
 {\raggedright
 \begin{itemize}
-  \item Yosys 官方文档，“Mapping to cell libraries”一节：\texttt{https:/\allowbreak{}/\allowbreak{}yosyshq.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}projects/\allowbreak{}yosys/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}using\_yosys/\allowbreak{}synthesis/\allowbreak{}cell\_libs.\allowbreak{}html}
+  \item Yosys 官方文档，Mapping to cell libraries 一节：\texttt{https:/\allowbreak{}/\allowbreak{}yosyshq.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}projects/\allowbreak{}yosys/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}using\_yosys/\allowbreak{}synthesis/\allowbreak{}cell\_libs.\allowbreak{}html}
   \item Yosys 源码中 \code{synth} 命令的完整步骤：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}YosysHQ/\allowbreak{}yosys/\allowbreak{}blob/\allowbreak{}main/\allowbreak{}techlibs/\allowbreak{}common/\allowbreak{}synth.\allowbreak{}cc}
   \item OpenROAD-flow-scripts 流程变量说明（含 \code{SYNTH\_HIERARCHICAL}、\code{ABC\_AREA} 等变量）：\texttt{https:/\allowbreak{}/\allowbreak{}openroad-\allowbreak{}flow-\allowbreak{}scripts.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}user/\allowbreak{}FlowVariables.\allowbreak{}html}
-  \item P. Sauter, T. Benz 等，“Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?”，arXiv:2405.04257：\texttt{https:/\allowbreak{}/\allowbreak{}arxiv.\allowbreak{}org/\allowbreak{}abs/\allowbreak{}2405.\allowbreak{}04257}
+  \item P. Sauter, T. Benz 等，\textit{Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?}，arXiv:2405.04257：\texttt{https:/\allowbreak{}/\allowbreak{}arxiv.\allowbreak{}org/\allowbreak{}abs/\allowbreak{}2405.\allowbreak{}04257}
   \item Synopsys Design Compiler Graphical 产品页（topographical 技术与物理指导的官方介绍）：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}synopsys.\allowbreak{}com/\allowbreak{}implementation-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}rtl-\allowbreak{}synthesis-\allowbreak{}test/\allowbreak{}design-\allowbreak{}compiler-\allowbreak{}graphical.\allowbreak{}html}
   \item G. De Micheli，\textit{Synthesis and Optimization of Digital Circuits}，McGraw-Hill，1994（逻辑综合经典教材）
 \end{itemize}

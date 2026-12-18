@@ -2,71 +2,82 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 区分\textbf{理想时钟}（ideal clock）和\textbf{传播时钟}（propagated clock），知道各自用在流程的哪个阶段；
-  \item 分清\textbf{源延迟}（source latency）和\textbf{网络延迟}（network latency）；
-  \item 理解\textbf{时钟偏差}（skew）的正负，会用算例说明它对 setup 和 hold 的\textbf{相反}影响；
-  \item 知道\textbf{抖动}（jitter）是什么，\textbf{不确定性}（uncertainty）在 CTS 前后分别代表什么；
-  \item 了解\textbf{有用偏差}（useful skew）、\textbf{跨时钟域}（CDC）与同步器、\textbf{时钟门控检查}的基本概念。
+  \item 区分理想时钟与传播时钟、源延迟（$L_{\text{src}}$）与网络延迟（$L_{\text{net}}$），理解 CTS 前后的模式切换；
+  \item 掌握时钟偏差（skew）对 setup/hold 裕量的相反作用，以及抖动（jitter）与不确定性（uncertainty）的建模方式；
+  \item 理解有用偏差（useful skew）、跨时钟域（CDC）同步器及集成时钟门控（ICG）的时序检查原理。
 \end{itemize}
 \end{goal}
 
-上一章我们一直假设“时钟同时到达所有触发器”。这在纸上很方便，但在真实芯片上从来不成立：时钟从芯片某个角落的锁相环（PLL）出来，要走过几毫米的导线、穿过几十级缓冲器，才能到达分布在各处的几十万个触发器。路程不同，到达时间就不同；电源有噪声，每一拍的时钟沿还会前后晃动。
+在真实集成电路中，时钟信号从锁相环（PLL）或输入端口出发，经过多层时钟树缓冲器与互连线到达数以万计的触发器。由于物理拓扑不对称、片上工艺电压温度（PVT）差异及电源噪声，时钟到达时间存在空间偏差与时间抖动。本章将这些非理想因素纳入 STA 数学模型。
 
-这一章就把这些“不理想”一个个加进上一章的公式里。学完以后，你就能看懂时序报告里 clock 那几行的每一个数字。
+\section{时钟路径分解：源延迟与网络延迟}
 
-\section{打个比方：学校的上课铃}
+一条完整 reg2reg 时序路径的时钟分发网络可分解为以下环节：
 
-想象一所很大的学校，教务处按一下按钮，全校的上课铃就响。
-
-\begin{itemize}
-  \item 铃声信号从教务处出发，经过电线传到每栋楼的喇叭。离得近的楼先响，离得远的楼后响——这就是\textbf{时钟延迟}（latency）。
-  \item 两栋楼铃声响起的时间差，就是\textbf{时钟偏差}（skew）。
-  \item 教务处的按钮本身也不是那么准：本该每 45 分钟按一次，有时候 44 分 59 秒，有时候 45 分 01 秒——这就是\textbf{抖动}（jitter）。
-  \item 排课表的时候，老师不知道每栋楼具体晚多少、按钮具体抖多少，就先“预留几分钟余量”——这就是\textbf{不确定性}（uncertainty）。
-\end{itemize}
-
-上一章的“理想时钟”，相当于假设全校的铃同时响、而且一秒不差。现在我们把这个假设拿掉。
-
-\section{时钟从哪来，到哪去}
-
-一颗芯片的时钟通常是这样走的：
-
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
-  blk/.style={draw,rounded corners,fill=#1,minimum height=0.9cm,align=center},
-  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.55cm,inner sep=0pt}]
-  \node[blk=gray!15] (osc) at (0,0) {晶振\\（片外）};
-  \node[blk=yellow!20] (pll) at (2.6,0) {PLL\\倍频};
-  \draw[thick,dashed,gray] (1.35,-2.6) -- (1.35,1.7);
-  \node[gray,anchor=south] at (1.35,1.7) {芯片边界/时钟端口};
-  \node[buf] (b0) at (4.6,0) {};
-  \node[buf] (b1) at (6.2,1.0) {};
-  \node[buf] (b2) at (6.2,-1.0) {};
-  \node[buf] (b3) at (7.8,1.5) {};
-  \node[buf] (b4) at (7.8,0.5) {};
-  \node[buf] (b5) at (7.8,-0.5) {};
-  \node[buf] (b6) at (7.8,-1.5) {};
-  \draw[->] (osc) -- (pll); \draw[->] (pll) -- (b0.west);
-  \draw (b0.east) -- ++(0.3,0) |- (b1.west); \draw (b0.east) -- ++(0.3,0) |- (b2.west);
-  \draw (b1.east) -- ++(0.3,0) |- (b3.west); \draw (b1.east) -- ++(0.3,0) |- (b4.west);
-  \draw (b2.east) -- ++(0.3,0) |- (b5.west); \draw (b2.east) -- ++(0.3,0) |- (b6.west);
-  \foreach \y in {1.5,0.5,-0.5,-1.5} {
-    \draw (8.1,\y) -- (8.7,\y);
-    \node[draw,fill=gray!10,minimum width=0.45cm,minimum height=0.35cm,inner sep=1pt,font=\tiny] at (9.0,\y) {FF};
-  }
-  \node[align=center] at (7.0,-2.4) {时钟树（clock tree）：一级级缓冲器，扇出到所有触发器};
-  \draw[decorate,decoration={brace,amplitude=5pt,mirror}] (-0.6,-1.0) -- (1.3,-1.0) node[midway,below=6pt,align=center]{源延迟\\source latency};
-  \draw[decorate,decoration={brace,amplitude=5pt}] (4.2,2.0) -- (9.3,2.0) node[midway,above=6pt]{网络延迟 network latency：从时钟定义点到触发器 CK};
+  blk/.style={draw,rounded corners,fill=#1,minimum height=0.85cm,align=center},
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt},
+  ff/.style={draw,thick,fill=gray!10,minimum width=0.95cm,minimum height=1.0cm}]
+  % Off-chip & PLL
+  \node[blk=gray!12] (osc) at (0,0) {片外晶振};
+  \node[blk=yellow!18] (pll) at (2.2,0) {PLL};
+  \draw[->] (osc) -- (pll);
+  \draw[thick,dashed,gray] (3.35,-2.3) -- (3.35,1.8);
+  \node[gray,font=\scriptsize,above,align=center] at (3.35,1.8) {时钟定义点\\\code{clk\_i}};
+
+  % Jitter annotation at PLL output
+  \node[red!70!black,font=\scriptsize,above,align=center] at (2.2,0.55) {周期抖动\\$\Delta T_{\text{jitter}}$};
+
+  % Common trunk
+  \node[buf] (b0) at (4.3,0) {};
+  \node[buf] (b1) at (5.6,0) {};
+  \draw[->] (pll.east) -- (b0.west);
+  \draw[->] (b0.east) -- (b1.west);
+  \node[circle,fill,inner sep=1.6pt] (bp) at (6.6,0) {};
+  \draw (b1.east) -- (bp);
+  \node[font=\scriptsize,below=4pt] at (bp) {分叉点};
+
+  % Common trunk highlight
+  \begin{scope}[on background layer]
+    \fill[orange!12,rounded corners] (3.8,-0.55) rectangle (6.7,0.55);
+  \end{scope}
+  \node[orange!70!black,font=\scriptsize,above] at (5.25,0.6) {共同路径（Common Trunk）};
+
+  % Launch branch
+  \node[buf] (bl) at (7.9,1.1) {};
+  \node[ff] (ff1) at (10.1,1.1) {FF1};
+  \draw[->] (bp) |- (bl.west);
+  \draw[->] (bl.east) -- (ff1.west) node[midway,above,font=\scriptsize]{$L_{\text{net,launch}}$};
+
+  % Capture branch
+  \node[buf] (bc1) at (7.7,-1.1) {};
+  \node[buf] (bc2) at (8.9,-1.1) {};
+  \node[ff] (ff2) at (10.1,-1.1) {FF2};
+  \draw[->] (bp) |- (bc1.west);
+  \draw[->] (bc1.east) -- (bc2.west);
+  \draw[->] (bc2.east) -- (ff2.west);
+  \node[font=\scriptsize,below=12pt] at (8.3,-1.1) {$L_{\text{net,capture}}$};
+
+  % Data path between FF1 and FF2
+  \node[draw,rounded corners,fill=yellow!15,minimum width=1.4cm,minimum height=0.8cm,font=\scriptsize,align=center] (comb) at (12.1,0) {组合逻辑\\数据路径};
+  \draw[->,thick,blue!70!black] (ff1.east) -| (comb.north);
+  \draw[->,thick,blue!70!black] (comb.south) |- (ff2.east);
+
+  % Braces for Source & Network Latency
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (-0.75,-1.55) -- (3.3,-1.55) node[midway,below=5pt,align=center,font=\scriptsize]{源延迟 $L_{\text{src}}$\\（片外/定义点之前）};
+  \draw[decorate,decoration={brace,amplitude=4pt,mirror}] (3.4,-1.95) -- (10.55,-1.95) node[midway,below=5pt,align=center,font=\scriptsize]{网络延迟 $L_{\text{net}}$（芯片内时钟树）；$\text{skew} = L_{\text{capture}} - L_{\text{launch}}$};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{itemize}
-  \item \textbf{源延迟}（source latency）：从“真正的时钟源”到 SDC 里\textbf{定义时钟的那个点}（通常是芯片的时钟输入端口，或 PLL 输出）的延迟。它在设计之外，工具看不见，只能由你告诉它。
-  \item \textbf{网络延迟}（network latency）：从时钟定义点，穿过时钟树，到触发器时钟端的延迟。它在设计之内。
+  \item \textbf{源延迟}（source latency，$L_{\text{src}}$）：从实际时钟源到达 SDC 定义点（如芯片输入引脚或 PLL 输出引脚）的传输延迟。该部分位于当前分析网表之外，必须由设计者显式指定；
+  \item \textbf{网络延迟}（network latency，$L_{\text{net}}$）：从时钟定义点穿过芯片内部时钟缓冲树到达目标触发器时钟端（CK）的延迟。
 \end{itemize}
 
 \[
-\text{某触发器的时钟延迟} = \text{源延迟} + \text{网络延迟}
+L_{\text{total}} = L_{\text{src}} + L_{\text{net}}
 \]
 
 \begin{tryit}
@@ -82,7 +93,7 @@ set_clock_latency 0.50 [get_clocks clk]          ;# 时钟树的估计值：CTS 
 
 \subsection{CTS 之前：理想时钟}
 
-在综合和布局阶段，时钟树还没有建（建时钟树叫\textbf{时钟树综合}，Clock Tree Synthesis，CTS，见《时钟树综合 CTS》一章）。这时网表里时钟端口直接连着几十万个触发器，扇出巨大，如果真的去算这根线的延迟，会得到一个荒谬的大数。
+在综合与布局阶段，时钟树综合（Clock Tree Synthesis，CTS）尚未执行，时钟输入端口直接驱动数十万个触发器，未缓冲的高扇出网络会产生严重失真的 RC 延迟。
 
 所以这一阶段用\textbf{理想时钟}（ideal clock）：工具认为时钟的网络延迟就是你给的估计值（用命令 \code{set\_clock\_latency} 设置）（不给就是 0），并且所有触发器\textbf{同时}收到时钟。时序报告里会写：
 \begin{lstlisting}
@@ -99,7 +110,8 @@ set_propagated_clock [all_clocks]   ;# CTS 之后打开
 
 切换后报告里变成 \code{clock network delay (propagated)}，而 \code{set\_clock\_latency} 给的\textbf{网络延迟估计值会被忽略}（真实值已经算出来了），但\textbf{源延迟仍然有效}（片外那段工具还是看不见）。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
   buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,fill=blue!10,minimum size=0.5cm,inner sep=0pt},
   ff/.style={draw,fill=gray!10,minimum width=0.6cm,minimum height=0.45cm,font=\scriptsize}]
@@ -137,16 +149,14 @@ set_propagated_clock [all_clocks]   ;# CTS 之后打开
     \node[align=center,font=\scriptsize] at (2.2,-2.4) {逐级算出的真实延迟各不相同，\\最大偏差 $0.63-0.46=0.17$\,ns（示意）};
   \end{scope}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{keypoint}
-CTS 前：理想时钟，网络延迟用估计值，偏差靠 uncertainty 预留。\\
-CTS 后：传播时钟，网络延迟和偏差都是真实算出来的。\\
-\textbf{CTS 之后忘了打开 \code{set\_propagated\_clock}}，是新人最常见的错误之一：报告看起来很漂亮，其实没算时钟树。
+CTS 前采用理想时钟，网络延迟用固定估计值，偏差由 uncertainty 预留；CTS 后必须切换为传播时钟（\code{set\_propagated\_clock}），使工具沿真实时钟树计算各级延迟与偏差。若 CTS 后漏开传播时钟，报告将掩盖时钟树偏差引入的时序违例。
 \end{keypoint}
 
 \begin{casestudy}[：OpenROAD 的 gcd 例子，换成传播时钟以后]
-OpenSTA 源码里自带了一个 sky130 工艺的小设计 \code{gcd}（求最大公约数，OpenROAD 的“Hello World”），带有布线后的网表（已经插好时钟树）和寄生参数文件 SPEF，SDC 里只写了时钟周期 5\,ns、输入输出延迟各 1\,ns（周期的 20\%），\textbf{没有}写 \code{set\_propagated\_clock}。
+OpenSTA 源码自带了 sky130 工艺的标准示例设计 \code{gcd}（求最大公约数），包含已插好时钟树的布线后网表与寄生参数文件 SPEF；其默认 SDC 仅设定了周期 5\,ns 与输入输出延迟各 1\,ns（周期的 20\%），而\textbf{未}添加 \code{set\_propagated\_clock}。
 
 笔者用 OpenSTA（OpenROAD 26Q2 自带的版本）实际跑了两遍：
 \begin{center}
@@ -184,10 +194,11 @@ OpenSTA 源码里自带了一个 sky130 工艺的小设计 \code{gcd}（求最�
 \end{keypoint}
 
 \begin{pitfall}
-skew 的正负号在不同书和工具里约定并不统一。例如 OpenSTA 的 \code{report\_clock\_skew} 打印的是“source latency $-$ target latency”（发射减捕获，再加上 uncertainty），和本书定义正好反号。看到一个 skew 数字，先搞清楚它的定义，再判断好坏。最稳妥的办法：不看 skew 的符号，直接看 slack。
+skew 的正负号在不同教材和 EDA 工具中约定并不统一。例如 OpenSTA 的 \code{report\_clock\_skew} 按发射时钟延迟减去捕获时钟延迟（再计入 uncertainty）计算，与本书定义相反。读取报告中的 skew 数值前须先核对其符号定义，或直接以 slack 作为最终判据。
 \end{pitfall}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikztimingtable}[timing/xunit=7mm,timing/yunit=5mm,timing/slope=0.06]
 CLK（源头）     & 1L 3H 3L 3H 3L \\
 FF1.CK（发射）  & 2L 3H 3L 3H 2L \\
@@ -200,7 +211,7 @@ FF2.CK（捕获）  & 3L 3H 3L 3H 1L \\
 \draw[<->,green!45!black,thick] (2,-2.5) -- (3,-2.5) node[right,font=\scriptsize]{skew $=L_{capture}-L_{launch}>0$：捕获时钟更晚};
 \draw[<->,blue!70!black] (1,-4.6) -- (3,-4.6) node[right,font=\scriptsize]{$L_{capture}$};
 \end{tikztimingtable}
-\end{center}
+\end{figure}
 
 \subsection{把延迟加进公式}
 
@@ -222,9 +233,9 @@ FF2.CK（捕获）  & 3L 3H 3L 3H 1L \\
 \text{slack}_{hold} = (\text{理想时钟时的 hold slack}) - \text{skew}
 \]
 
-\textbf{正偏差帮 setup、害 hold；负偏差帮 hold、害 setup}。一个数，两头作用相反——这是本章最重要的一句话。
+\textbf{正偏差改善 setup、恶化 hold；负偏差改善 hold、恶化 setup}——同一时钟偏差对两类约束的作用方向完全相反。
 
-直观理解：捕获时钟晚到，相当于“终点线往后挪了”，赶路的人（setup）多了时间；但同时，“旧数据要保持到更晚”，抢跑的人（hold）更容易犯规。
+物理机制上，正 skew（$L_{capture} > L_{launch}$）使捕获沿相对于发射沿向后推迟 $\text{skew}$：一方面延长了单周期内数据到达的可用窗口（$RT_{setup}$ 增加 $\text{skew}$），另一方面却把 FF2 保持旧数据所需的窗口结束时刻后移 $\text{skew}$（$RT_{hold}$ 增加 $\text{skew}$），从而压窄了同一沿新旧数据的间隔。
 
 \subsection{算例 1：同一条路径，三种偏差}
 
@@ -246,7 +257,8 @@ $L_{capture}$ & skew & setup 要求 & setup 到达 & setup slack & hold 要求 &
 
 看表格：skew 从 $-0.10$ 变到 $+0.10$，setup slack 从 $-0.10$ 升到 $+0.10$，hold slack 从 $+0.19$ 降到 $-0.01$。两者\textbf{一个涨一个跌，幅度完全相同}。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
   \begin{axis}[width=0.72\textwidth,height=5.2cm,
     xlabel={skew $=L_{capture}-L_{launch}$ (ns)}, ylabel={slack (ns)},
@@ -263,9 +275,9 @@ $L_{capture}$ & skew & setup 要求 & setup 到达 & setup slack & hold 要求 &
     \node[font=\scriptsize,green!35!black,align=center] at (axis cs:0.045,0.23) {两者都满足\\的窗口};
   \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-这张图把算例画了出来：只有 skew 落在 $[0,\,0.09]$\,ns 之间，setup 和 hold 才同时满足。这个“窗口”的宽度，就是由长路径和短路径的差距决定的。
+上图描绘了该算例的约束空间：仅当 skew 落在 $[0,\,0.09]$\,ns 区间内，setup 与 hold 才能同时满足。该可行窗口宽度由最长路径与最短路径的延迟差决定。
 
 \subsection{偏差从哪来}
 
@@ -279,15 +291,16 @@ CTS 的主要目标之一就是让偏差尽量小。但偏差不可能为 0，�
 
 \subsection{共同路径与 CRPR（简介）}
 
-FF1 和 FF2 的时钟往往从同一个根出发，前面一段缓冲器是\textbf{共用}的，到某个分叉点才分开。考虑片上偏差时，工具会让发射路径取“慢”、捕获路径取“快”来做最坏分析——但共用的那一段不可能同时既快又慢。工具把这部分多算的悲观量扣回来，叫\textbf{时钟重汇聚悲观去除}（Clock Reconvergence Pessimism Removal，CRPR，也叫 CPPR）。时序报告里的 \code{clock reconvergence pessimism} 那一行就是它。细节在《工艺角、片上偏差与时序修复》一章讲。
+FF1 和 FF2 的时钟通常由同一时钟根出发，经过一段\textbf{共用}的时钟树主干，至分叉点后才各自独立到达触发器。在片上偏差（OCV）分析中，工具分别对发射路径取最慢（late）与捕获路径取最快（early）延迟；但共用段在同一时钟沿下无法同时既慢又快，因此必须扣除这部分重复计入的悲观量，即\textbf{时钟重汇聚悲观去除}（Clock Reconvergence Pessimism Removal，CRPR，也称 CPPR），对应时序报告中的 \code{clock reconvergence pessimism} 行（详见《工艺角、片上偏差与时序修复》一章）。
 
 \section{抖动 jitter}
 
 \subsection{什么是抖动}
 
-偏差是\textbf{空间上}的：同一个时钟沿到达不同触发器的时间不同。抖动是\textbf{时间上}的：同一个触发器，本该每隔 $T$ 来一个沿，实际上每个沿都前后晃一点。
+偏差是\textbf{空间上}的到达时间差（同一时钟沿到达不同触发器）；抖动（jitter）是\textbf{时间上}的周期稳定性误差（同一触发器相邻时钟沿间隔围绕标称周期 $T$ 的随机偏移）。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,x=1cm,y=0.9cm]
   \draw[thick] (0,0) -- (1,0);
   \foreach \k/\d in {0/0,1/0.12,2/-0.10,3/0.06} {
@@ -304,9 +317,9 @@ FF1 和 FF2 的时钟往往从同一个根出发，前面一段缓冲器是\text
   \draw[<->] (1,1.8) -- (3.72,1.8) node[midway,above,font=\scriptsize]{$T+0.12$};
   \draw[<->] (3.72,2.5) -- (6.1,2.5) node[midway,above,font=\scriptsize]{$T-0.22$};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-图里第二个沿晚了 0.12，第三个沿早了 0.10，于是这两个沿之间的周期只有 $T-0.22$（数值为示意，单位任意）。setup 检查恰好就是“相邻两个沿之间的赛跑”，周期被吃掉一截，setup 就更紧。
+图里第二个沿晚了 0.12，第三个沿早了 0.10，导致相邻两个沿之间的有效周期缩短为 $T-0.22$（示意数值），直接压缩 setup 检查的可用时间窗。
 
 几种常见的说法：
 \begin{itemize}
@@ -322,13 +335,13 @@ FF1 和 FF2 的时钟往往从同一个根出发，前面一段缓冲器是\text
   \item \textbf{hold}：检查的是同一个沿，这个沿早也好晚也好，发射和捕获一起早、一起晚，抖动基本抵消。所以很多流程给 hold 的不确定性里\textbf{不含}周期抖动（这是常见做法，具体以项目规范为准）。
 \end{itemize}
 
-这又一次印证了上一章的结论：hold 是“同一个沿”上的事，和周期相关的东西（周期本身、周期抖动）都管不到它。
+这再次印证了 hold 检查针对同一时钟沿的特性：与周期长度及周期抖动相关的参数均不影响同一沿上的相对竞争。
 
 \section{不确定性 uncertainty}
 
-\subsection{一个“打包”的余量}
+\subsection{不确定性的构成与公式修正}
 
-\textbf{时钟不确定性}（clock uncertainty）是一个“打包”的余量：凡是工具算不出来、或者暂时还没法算的时钟误差，都用它预留。SDC 里写作：
+\textbf{时钟不确定性}（clock uncertainty）用于将尚未被时序图显式建模的时钟误差（未建树前的预估偏斜、PLL 抖动及设计裕量）合并为一条全局保守余量：
 \begin{lstlisting}[language=SDC]
 set_clock_uncertainty -setup 0.10 [get_clocks clk]
 set_clock_uncertainty -hold  0.03 [get_clocks clk]
@@ -341,11 +354,12 @@ set_clock_uncertainty -hold  0.03 [get_clocks clk]
 \[
 \text{slack}_{hold} = (L_{launch} + T_{cq} + T_{comb,min}) - (L_{capture} + T_h + U_{hold})
 \]
-setup 的要求时间往\textbf{前}挪 $U_{setup}$，hold 的要求时间往\textbf{后}挪 $U_{hold}$——两边都是“收紧”。
+setup 的要求时间提前 $U_{setup}$，hold 的要求时间推迟 $U_{hold}$，两侧同时收紧约束边界。
 
 \subsection{CTS 前后代表的东西不一样}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}
   \begin{axis}[xbar stacked, width=0.82\textwidth, height=4.6cm, bar width=14pt,
     xlabel={setup uncertainty (ps，示意)}, xmin=0, xmax=120,
@@ -360,7 +374,7 @@ setup 的要求时间往\textbf{前}挪 $U_{setup}$，hold 的要求时间往\te
     \addlegendentry{额外设计余量 margin}
   \end{axis}
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \begin{itemize}
   \item \textbf{CTS 前}（理想时钟）：时钟树还不存在，偏差算不出来，只能\textbf{预估}一个值放进 uncertainty。所以此时 uncertainty $\approx$ 预估偏差 + 抖动 + 余量。
@@ -381,10 +395,10 @@ CTS 之后 & $30+20 = 50$\,ps & 余量，如 20\,ps \\
 \bottomrule
 \end{tabular}
 \end{center}
-CTS 前 setup 的 100\,ps 占了周期的 8\%。这就是为什么综合阶段的时序要“比签核更紧”：给后面的步骤留出空间。
+CTS 前 setup uncertainty 为 100\,ps，占周期的 8\%，目的是在综合阶段采用比签核更严格的约束目标，为后续物理实现留出时序收敛裕量。
 
 \begin{backend}
-项目的模块级 STA 脚本 \code{rtl/impl/asic/sta\_modules.py} 有一个参数 \code{--near-slack}，不指定时默认取 \code{0.1 * a.period}，也就是周期的 10\%。它被传给 \code{sta\_endpoints.tcl}，用来统计“slack 小于这个值的\textbf{临界终点}”（near-critical endpoints）的个数，和负 slack 终点数一起输出。这体现了同一个思路：slack 刚好为正还不够安全，后续步骤（CTS、布线、签核角）还会吃掉余量，所以要把“差一点就违例”的终点也盯住。它和 uncertainty 是两回事：uncertainty 改变的是 slack 的计算，near-slack 只是统计报告时的一条门槛。
+项目的模块级 STA 脚本 \code{rtl/impl/asic/sta\_modules.py} 提供了 \code{--near-slack} 参数，默认取 \code{0.1 * a.period}（即周期的 10\%），传入 \code{sta\_endpoints.tcl} 统计 slack 低于该阈值的\textbf{临界终点}（near-critical endpoints）数。尽管这些终点当前 slack 为正，但后续 CTS、布线与签核工艺角仍会消耗裕量，因此需重点监控。注意 near-slack 仅作为报告筛选阈值，不改变 slack 本身的数值计算。
 \end{backend}
 
 \begin{pitfall}
@@ -397,9 +411,10 @@ CTS 前 setup 的 100\,ps 占了周期的 8\%。这就是为什么综合阶段�
 
 \section{有用偏差 useful skew}
 
-前面说偏差“帮 setup、害 hold”。反过来想：如果某条路径 setup 很紧、hold 很宽裕，能不能\textbf{故意}制造偏差来帮它？可以，这叫\textbf{有用偏差}（useful skew）。
+基于正偏差改善 setup、恶化 hold 的特性，当某条路径 setup 裕量不足而相邻级联路径裕量充裕时，可以\textbf{主动引入}局部时钟偏差来平衡两级时序，这一技术称为\textbf{有用偏差}（useful skew）。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
   ff/.style={draw,thick,fill=gray!10,minimum width=0.9cm,minimum height=1.1cm},
   cl/.style={draw,fill=yellow!15,rounded corners,minimum width=2.3cm,minimum height=0.8cm,align=center}]
@@ -411,16 +426,16 @@ CTS 前 setup 的 100\,ps 占了周期的 8\%。这就是为什么综合阶段�
   \draw[->] (f1) -- (c1); \draw[->] (c1) -- (f2); \draw[->] (f2) -- (c2); \draw[->] (c2) -- (f3);
   \draw[->] (-1.2,-1.6) node[left]{CLK} -| (f1.south);
   \draw[->] (-1.2,-1.6) -| (f3.south);
-  \draw (3.0,-1.6) node[circ]{} -- (3.0,-2.5);
+  \draw (3.0,-1.6) node[circle,fill,inner sep=1.2pt]{} -- (3.0,-2.5);
   \node[draw,isosceles triangle,isosceles triangle apex angle=60,fill=red!20,minimum size=0.55cm,inner sep=0pt] (d) at (4.0,-2.5) {};
   \draw (3.0,-2.5) -- (d.west); \draw[->] (d.east) -| (f2.south);
   \node[red!70!black,anchor=west] at (5.4,-2.5) {延迟单元：给 FF2 的时钟故意多加 0.15\,ns};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection{算例 3}
 
-周期 $T=1.25$\,ns。为了简单，把“$T_{cq}+T_{comb,max}+T_{su}$”合称为路径所需时间：第一级（FF1$\to$FF2）需要 1.35\,ns，第二级（FF2$\to$FF3）需要 1.00\,ns（示意）。
+周期 $T=1.25$\,ns。为简化表述，将 $T_{cq}+T_{comb,max}+T_{su}$ 合并记为路径所需时间：第一级（FF1$\to$FF2）需 1.35\,ns，第二级（FF2$\to$FF3）需 1.00\,ns（示意）。
 
 \textbf{不加偏差}：
 \[
@@ -432,14 +447,14 @@ CTS 前 setup 的 100\,ps 占了周期的 8\%。这就是为什么综合阶段�
 \text{第一级 slack} = -0.10 + 0.15 = +0.05\ \text{\ok}\qquad \text{第二级 slack} = +0.25 - 0.15 = +0.10\ \text{\ok}
 \]
 
-两级都满足了。本质上是把第二级富余的时间“借”给了第一级。
+两级约束均满足，本质上是将第二级的正时序裕量通过局部时钟延迟调节转移至第一级。
 
 \subsection{代价}
 
 \begin{itemize}
   \item 第一级的 hold 变紧了（FF2 作为捕获端，正偏差害 hold），要重新检查；
   \item 时钟树结构变复杂，不同工艺角下偏差的变化可能不一致；
-  \item 只能在相邻几级之间“挪时间”，总账不变：如果一个环路上每一级都很紧，偏差帮不上忙。
+  \item 仅能在相邻寄存器级之间局部转移时间裕量，环路总周期约束不变；若整个反馈环路每一级均无正裕量，则有用偏差无法奏效。
 \end{itemize}
 
 现代的布局布线工具（包括 OpenROAD 的 CTS 后优化）都支持在 CTS 时自动利用有用偏差，入门阶段知道原理即可。
@@ -461,9 +476,10 @@ set_clock_groups -asynchronous -group {clk_core} -group {clk_usb}
 
 \subsection{亚稳态}
 
-触发器在 setup/hold 窗口内采到一个正在变化的信号，输出可能既不是 0 也不是 1，在中间电平停留一段不确定的时间才倒向某一边，这叫\textbf{亚稳态}（metastability）。打个比方：一枚硬币立在桌上，迟早会倒，但不知道往哪边倒、什么时候倒。
+触发器在 setup/hold 窗口内采样到正在跳变的输入信号时，内部主从锁存器的正反馈交叉耦合反相器对可能停留在亚稳平衡点附近，经过一段服从指数分布的不确定恢复时间后才倒向稳定的 0 或 1 电平，这一物理现象称为\textbf{亚稳态}（metastability）。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,x=1cm,y=0.9cm]
   \draw[thick] (0,2) -- (1.5,2) -- (1.5,3) -- (3.5,3) -- (3.5,2) -- (5.5,2) -- (5.5,3) -- (7,3);
   \node[left] at (0,2.5) {CLK\_B};
@@ -478,13 +494,14 @@ set_clock_groups -asynchronous -group {clk_core} -group {clk_usb}
   \draw[<->] (1.9,-2.5) -- (3.9,-2.5) node[midway,below,font=\scriptsize]{停在中间电平，时间不确定};
   \node[font=\scriptsize,red!70!black,align=left,anchor=west] at (4.2,-1.6) {最终倒向 1（也可能倒向 0，虚线）};
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 \subsection{两级同步器}
 
-最常用的解决办法是\textbf{两级触发器同步器}（2-flop synchronizer）：单比特信号进入新时钟域后，先连续经过两个用目标时钟的触发器，再给后面的逻辑用。第一级即使进入亚稳态，也有整整一个周期的时间“倒下来”，第二级采到稳定值的概率极高。
+最常用的解决办法是\textbf{两级触发器同步器}（2-flop synchronizer）：单比特信号进入目标时钟域后，连续经过两级由目标时钟驱动的触发器再输出至后续组合逻辑。第一级即便进入亚稳态，也有整整一个目标时钟周期用于恢复至合法逻辑电平，使第二级采样到稳定值的概率极高。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
   ff/.style={draw,thick,minimum width=0.9cm,minimum height=1.1cm}]
   \fill[blue!6] (-0.3,-1.6) rectangle (2.6,1.2);
@@ -503,7 +520,7 @@ set_clock_groups -asynchronous -group {clk_core} -group {clk_usb}
   \draw[->] (4.0,-1.3) -| (s2.south);
   \draw[dashed,thick] (2.6,-1.6) -- (2.6,1.2);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
 衡量同步器好坏的指标是\textbf{平均无故障时间}（MTBF）。常用的模型是
 \[
@@ -514,12 +531,13 @@ set_clock_groups -asynchronous -group {clk_core} -group {clk_usb}
 \begin{keypoint}
 \begin{itemize}
   \item 两级同步器只适用于\textbf{单比特}信号（或格雷码这类每次只变一位的信号）。
-  \item 多比特数据（比如一个 32 位数）直接每位各打两拍是错的：各位在不同的周期才稳定下来，会采到“新旧混合”的值。多比特要用握手协议或\textbf{异步 FIFO}。
+  \item 多比特数据（如 32 位总线）不可对每位独立使用两级同步器：各比特亚稳态恢复周期数互相独立，目标域可能采样到新旧混合的非法状态。多比特跨越异步域必须使用握手协议或\textbf{异步 FIFO}。
   \item 同步器的第一、二级之间要\textbf{尽量近、中间没有逻辑}，给亚稳态最多的恢复时间。后端工具通常会把同步器单元识别出来并特殊处理。
 \end{itemize}
 \end{keypoint}
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikzpicture}[font=\small,>=Stealth,
   blk/.style={draw,thick,rounded corners,align=center}]
   \fill[blue!6] (-0.6,-2.7) rectangle (5.4,1.9);
@@ -541,18 +559,18 @@ set_clock_groups -asynchronous -group {clk_core} -group {clk_usb}
   \node[font=\scriptsize,below] at (7.4,-1.9) {读指针送往写域（判满）};
   \draw[dashed,thick] (5.4,-2.7) -- (5.4,0.3);
 \end{tikzpicture}
-\end{center}
+\end{figure}
 
-异步 FIFO 的关键在于：数据本身不过同步器，只有\textbf{读写指针}过同步器；指针用\textbf{格雷码}（Gray code）计数，每次只变一位，即使同步时采到了“变化中”的值，也只会是相邻的新值或旧值，不会错得离谱。
+异步 FIFO 的核心原则是：数据本身不经过同步器，仅将\textbf{读写指针}同步到对侧时钟域；指针采用\textbf{格雷码}（Gray code）编码，每次递增仅翻转 1 位，即使采样瞬间发生亚稳态跳变，结果也只会落在新值或相邻旧值上，不会出现多比特混合的虚假指针值。
 
 \begin{casestudy}[：OpenTitan 的时钟管理与同步器]
 OpenTitan 是 lowRISC 主导的开源安全芯片项目，其 Earl Grey 芯片的时钟管理模块（clkmgr）文档写得很清楚：
 \begin{itemize}
   \item 有四个来自模拟模块 AST 的\textbf{源时钟}：\code{main} 100\,MHz、\code{io} 96\,MHz、\code{usb} 48\,MHz、常开的 \code{aon} 200\,kHz。文档明确写道：这些源时钟\textbf{彼此异步}（asynchronous to each other）。
-  \item 另有一个\textbf{派生时钟} \code{io\_div4}，是 \code{io} 四分频得到的。文档要求它“必须约束为由源时钟生成的时钟”——这正是 SDC 里 \code{create\_generated\_clock} 的用途（见《SDC 时序约束》一章）。派生时钟和源时钟同步，STA 可以检查它们之间的路径。
-  \item clkmgr 还负责时钟门控：有可由软件开关的时钟和带“提示”（hint）的时钟，用来在模块空闲时关掉时钟省电。
+  \item 另有一个\textbf{派生时钟} \code{io\_div4}，由 \code{io} 四分频产生。文档要求将其约束为由源时钟生成的派生时钟——对应 SDC 的 \code{create\_generated\_clock}（见《SDC 时序约束》一章）。派生时钟与源时钟保持同步，STA 可直接检验两者间路径。
+  \item clkmgr 还集成了时钟门控管理：包含软件可控门控时钟与带提示（hint）信号的门控时钟，用于在模块空闲时关断时钟以降低功耗。
 \end{itemize}
-OpenTitan 的基础元件库里有一个两级同步器 \code{prim\_flop\_2sync}：两个 \code{prim\_flop} 串联，都用目标时钟。有意思的是，在仿真时它还会插入一个 \code{prim\_cdc\_rand\_delay} 模块，随机地让数据早一拍或晚一拍到达，用来在仿真中暴露“设计依赖了同步延迟恰好是几拍”这种 CDC 隐患——因为在真实芯片上，过同步器到底要几拍是不确定的。
+OpenTitan 基础元件库中的两级同步器 \code{prim\_flop\_2sync} 由两个采用目标时钟的 \code{prim\_flop} 串联而成。在仿真中，该模块还会插入 \code{prim\_cdc\_rand\_delay} 随机提前或推迟一拍信号到达，用以暴露设计中隐含假设同步延迟为固定拍数的 CDC 缺陷——因为真实硅片中亚稳态恢复并穿过同步器的实际周期数存在随机性。
 
 \textit{来源}：lowRISC/opentitan 仓库 \code{hw/top\_earlgrey/ip\_autogen/clkmgr/README.md}、\code{hw/ip/prim\_generic/rtl/prim\_flop\_2sync.sv}。
 \end{casestudy}
@@ -573,11 +591,12 @@ Berkeley 的 Rocket Chip（Chipyard 中 Rocket、BOOM 等处理器所用的 SoC 
 
 \subsection{为什么要门控时钟}
 
-时钟每拍都在翻转，是芯片里最耗电的信号之一。如果某个模块这段时间不干活，把它的时钟关掉，就能省下可观的动态功耗。这叫\textbf{时钟门控}（clock gating）。
+时钟网络每周期均发生翻转，是芯片动态功耗的主要来源。在模块处于空闲状态时关断其时钟以降低动态功耗的技术称为\textbf{时钟门控}（clock gating）。
 
-最朴素的做法是用一个与门：\code{GCLK = CLK \& EN}。但如果 EN 在 CLK 为高的时候变化，GCLK 上就会出现一个被“切掉一半”的窄脉冲，叫\textbf{毛刺}（glitch），后面的触发器可能被它误触发。
+最基础的组合门控结构为与门 \code{GCLK = CLK \& EN}。若使能信号 EN 在 CLK 高电平期间发生跳变，GCLK 输出端将被截断并产生窄脉冲毛刺（glitch），导致下游触发器误采样。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{tikztimingtable}[timing/xunit=6mm,timing/yunit=5mm,timing/slope=0.05]
 CLK           & 1L 2H 2L 2H 2L 2H 2L \\
 EN（高电平时变化）& 6.6L 6.4H \\
@@ -588,15 +607,16 @@ GCLK = CLK\&EN & 6.6L 0.4H 2L 2H 2L \\
 \end{background}
 \node[red!70!black,font=\scriptsize,anchor=west] at (7.2,-4.7) {$\leftarrow$ 只剩一小截的毛刺};
 \end{tikztimingtable}
-\end{center}
+\end{figure}
 
 所以 STA 要做\textbf{时钟门控检查}（clock gating check）：对于与门型的门控，EN 必须在 CLK 上升沿\textbf{之前}稳定（门控 setup），并且要等 CLK 下降沿\textbf{之后}才能变（门控 hold），也就是 EN 只能在 CLK 为低的时候变化。工具会自动识别门控结构并做这项检查；OpenSTA 中可以用 \code{report\_check\_types -clock\_gating\_setup -clock\_gating\_hold} 查看。
 
 \subsection{集成门控单元 ICG}
 
-实际设计中几乎不用裸与门，而是用标准单元库里的\textbf{集成时钟门控单元}（Integrated Clock Gating cell，ICG）：里面是一个低电平透明的锁存器加一个与门。锁存器在 CLK 为高时“锁住” EN，从结构上保证 EN 不会在 CLK 高电平期间变化，从而不产生毛刺。这样门控检查就变成了锁存器的 setup/hold 检查。
+实际电路采用标准单元库提供的\textbf{集成时钟门控单元}（Integrated Clock Gating cell，ICG），其内部由低电平透明的 D 锁存器与与门构成。锁存器在 CLK 高电平期间锁存 EN 值，从电路结构上杜绝 EN 在 CLK 为高时传播至与门输入端，从而将门控毛刺约束转化为锁存器输入端的标准 setup/hold 检查。
 
-\begin{center}
+\begin{figure}[htbp]
+\centering
 \begin{circuitikz}[font=\small]
   \draw (0,0) node[draw,minimum width=2.6cm,minimum height=1.4cm,fill=gray!8,align=center] (lat) {锁存器\\（CLK 低时透明）};
   \draw (3.6,-0.25) node[and port] (g) {};
@@ -608,7 +628,7 @@ GCLK = CLK\&EN & 6.6L 0.4H 2L 2H 2L \\
   \draw[dashed,gray] (-2.1,-2.1) rectangle (4.7,1.1);
   \node[gray,anchor=south east] at (4.7,1.1) {ICG 单元};
 \end{circuitikz}
-\end{center}
+\end{figure}
 
 \begin{backend}
 项目的 \code{rtl/impl/asic/check\_clock\_gate.md} 记录了一个与时钟门控有关的 STA 流程回归测试。文档列出的失效模式之一是：在按模块建时序模型的流程里，如果时钟门控单元被当成一个时序边界单元，\textbf{门控之后的时钟就丢了}，下游 \code{tensor\_dot\_core} 的操作数 setup 路径会\textbf{悄无声息地变成 \code{INF}}（无约束）。测试的做法是：先在临时副本里去掉相关规则，确认 \code{a\_i}、\code{b\_i}、\code{d\_i} 的 setup 路径全是 \code{INF}；再用原始工具重跑，确认这些路径都变成有限值。
@@ -616,9 +636,9 @@ GCLK = CLK\&EN & 6.6L 0.4H 2L 2H 2L \\
 这个例子提醒我们：报告里\textbf{没有违例}不代表时序好，也可能是\textbf{时钟没传到}，路径根本没被检查。OpenSTA 的 \code{check\_setup} 命令可以帮你找出没有时钟的寄存器和无约束的终点。
 \end{backend}
 
-\section{把所有项合起来}
+\section{含非理想时钟参数的完整 STA 公式}
 
-到这里，一条同时钟 reg2reg 路径的完整 setup/hold 公式是：
+综合源延迟、网络延迟与不确定性，同源时钟 reg2reg 路径的完整 setup 与 hold 计算式为：
 \begin{keypoint}
 \[
 \begin{aligned}
@@ -655,14 +675,11 @@ RT &= 0.30 + 0.48 + 0.02 + 0.02 = 0.82\\
 
 \begin{summary}
 \begin{enumerate}
-  \item 时钟延迟 = 源延迟（片外，工具看不见，用 \code{-source} 告诉它）+ 网络延迟（时钟树）。
-  \item CTS 前用理想时钟，网络延迟用估计值；CTS 后用传播时钟，真实计算（命令 \code{set\_propagated\_clock}）。
-  \item skew $=L_{capture}-L_{launch}$：正偏差帮 setup、害 hold，负偏差相反，幅度相等；各工具的符号约定不同。
-  \item jitter 是时钟沿在时间上的晃动，主要影响 setup；hold 检查同一个沿，周期抖动基本抵消。
-  \item uncertainty 是打包的余量：CTS 前 $\approx$ 预估偏差 + 抖动 + 余量，CTS 后要去掉偏差部分。
-  \item 有用偏差：故意调整时钟延迟，把一级的富余时间借给相邻一级，要同时检查 hold。
-  \item 异步时钟之间 STA 不检查，靠同步器（单比特两/三级触发器）、握手或异步 FIFO（格雷码指针）保证正确。
-  \item 时钟门控要求 EN 只在时钟为低时变化，实际用 ICG 单元；当心时钟没传过门控导致路径“无约束”。
+  \item 总时钟延迟 $= L_{\text{src}} + L_{\text{net}}$；CTS 前采用理想时钟与估算 $L_{\text{net}}$，CTS 后须启用 \code{set\_propagated\_clock} 计算真实时钟树延迟。
+  \item $\text{skew} = L_{\text{capture}} - L_{\text{launch}}$ 对 setup 与 hold 产生等幅反向影响：正 skew 放宽 setup、收紧 hold。
+  \item jitter 表征时钟沿时间随机抖动，主要恶化 setup；uncertainty 在 CTS 前含估算 skew+jitter+margin，CTS 后应剔除 skew 估算以避免重复计入。
+  \item 有用偏差通过局部延迟调节向邻级转移裕量；异步时钟域需经 \code{set\_clock\_groups} 隔离并由同步器或格雷码异步 FIFO 保证可靠性。
+  \item 时钟门控采用基于锁存器的 ICG 单元消除毛刺，需核查门控后时钟是否完整传播以免路径无约束。
 \end{enumerate}
 \end{summary}
 
@@ -671,11 +688,11 @@ RT &= 0.30 + 0.48 + 0.02 + 0.02 = 0.82\\
 
 \begin{enumerate}
   \item 某路径：$T=1.0$，$T_{cq}=0.08$，$T_{comb,max}=0.80$，$T_{comb,min}=0.05$，$T_{su}=0.04$，$T_h=0.03$，$L_{launch}=0.50$，$L_{capture}=0.62$，不考虑 uncertainty（ns）。求 skew、setup slack 和 hold slack。
-  \item 接上题，CTS 工程师说：“我可以把 FF2 的时钟延迟调成任意值。”为了让 setup 和 hold 都至少有 0.02\,ns 余量，$L_{capture}$ 的允许范围是多少？
+  \item 接上题，若 CTS 工程师计划将 FF2 的时钟延迟调整为目标可调值，为使 setup 与 hold 均至少保留 0.02\,ns 裕量，$L_{capture}$ 的允许范围是多少？
   \item 综合阶段 setup uncertainty 设为 0.12\,ns，CTS 之后同事没改，直接带着 0.12 和传播时钟做分析，发现几百条路径违例。你认为问题出在哪？应该怎样改？
   \item 两个时钟：\code{clk\_a} 是 PLL 输出的 500\,MHz，\code{clk\_b} 是 \code{clk\_a} 二分频得到的 250\,MHz，\code{clk\_c} 来自另一个独立晶振的 48\,MHz。哪些时钟之间的路径 STA 能正常检查？哪些需要同步器？
   \item 同事把一个 16 位计数器的值从 A 时钟域传到 B 时钟域，每一位都各接了一个两级同步器。这样做有什么问题？给出两种正确的做法。
-  \item 判断对错并说明：“只要报告里 WNS 和 TNS 都是 0，并且 hold 也没有违例，时序就一定没问题。”
+  \item 判断对错并说明：只要时序报告中 setup 的 WNS 与 TNS 均为 0，且 hold 无违例，芯片时序即完全满足签核要求。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -694,7 +711,7 @@ hold：
 AT = 0.50 + 0.08 + 0.05 = 0.63,\quad RT = 0.62 + 0.03 = 0.65,\quad \text{slack} = -0.02\ \text{\bad}
 \]
 
-验证一下“相反作用”：如果没有偏差（$L_{capture}=0.50$），setup slack 是 $1.0-0.04-0.88=+0.08$，hold slack 是 $0.13-0.03=+0.10$。加上 $+0.12$ 的偏差后，setup 变成 $+0.08+0.12=+0.20$，hold 变成 $+0.10-0.12=-0.02$，完全吻合。正偏差把 setup 养肥了，却把 hold 推成了违例。
+验证相反作用：若无偏差（$L_{capture}=0.50$），setup slack 为 $1.0-0.04-0.88=+0.08$，hold slack 为 $0.13-0.03=+0.10$。引入 $+0.12$ 偏差后，setup 变为 $+0.08+0.12=+0.20$，hold 变为 $+0.10-0.12=-0.02$，正偏差等幅增加了 setup 裕量并恶化了 hold 裕量。
 
 \subsection*{第 2 题：偏差窗口}
 
@@ -708,7 +725,7 @@ hold slack $\ge 0.02$：
 \]
 所以 $0.44 \le L_{capture} \le 0.58$\,ns，即 skew 在 $[-0.06,\,+0.08]$ 之间。
 
-窗口宽 0.14\,ns。它等于“最长路径和最短路径的差，再扣掉 setup、hold 余量和周期之外的部分”。如果长短路径差距太大，窗口会变成负的——那就说明无论怎么调时钟，setup 和 hold 不能同时满足，必须改数据路径（比如在短路径上插延迟）。
+窗口宽 0.14\,ns，等于最长路径与最短路径之差扣除 setup、hold 要求与余量后的可用偏差区间。若长短路径差距过大导致窗口为负，则任何时钟延迟调整均无法同时满足 setup 与 hold，必须修改数据路径（如在短路径插入延迟单元）。
 
 \subsection*{第 3 题：uncertainty 没改}
 
@@ -723,28 +740,28 @@ hold slack $\ge 0.02$：
   \item \code{clk\_c} 与另外两个：来自独立晶振，\textbf{异步}。相位关系随时间漂移，STA 无法给出有意义的结论，应该用 \code{set\_clock\_groups -asynchronous} 把它们分开，跨域信号必须经过同步器或异步 FIFO。
 \end{itemize}
 
-注意：\code{clk\_c} 的 48\,MHz 和 \code{clk\_a} 的 500\,MHz 看上去“差不多是整数比”也没用，关键是\textbf{是否同源}。
+注意：\code{clk\_c} 的 48\,MHz 与 \code{clk\_a} 的 500\,MHz 频率即使接近整数比也仍属异步，判定依据是\textbf{是否同源}。
 
 \subsection*{第 5 题：多比特同步}
 
-问题：16 位各自经过同步器，每一位“在第几拍稳定下来”是独立随机的。当计数器从 \code{0x00FF} 变成 \code{0x0100} 时，9 位同时翻转，B 域可能在某一拍看到 \code{0x01FF}、\code{0x0000} 之类从未出现过的值。
+问题：16 位独立经过同步器时，每一位在目标域稳定下来的采样拍数相互独立且具有随机性。当计数器从 \code{0x00FF} 跳变为 \code{0x0100}（9 位同时翻转）时，B 域可能在某周期采样到 \code{0x01FF} 或 \code{0x0000} 等从未出现的错误中间状态。
 
 正确做法有：
 \begin{enumerate}
   \item \textbf{格雷码}：计数器在 A 域转成格雷码，每次只变一位，再逐位同步，B 域收到后转回二进制。同步时最坏也只是看到相邻的旧值或新值。这正是异步 FIFO 指针的做法（Rocket Chip 的 \code{GrayCounter}）。
-  \item \textbf{握手}：A 域先把数据放进一个稳定的寄存器，再发一个单比特的“有效”信号；这个单比特信号经同步器到 B 域，B 域看到它以后才去采数据（此时数据早已稳定），采完再回一个应答。
+  \item \textbf{握手}：A 域先将数据写入稳定保持的寄存器，再发送单比特有效指示（valid）信号；该单比特信号经同步器进入 B 域后，B 域再采样数据寄存器并回传应答（ack）。
 \end{enumerate}
 如果数据量大、连续流动，用异步 FIFO。
 
 \subsection*{第 6 题：判断对错}
 
-\textbf{错}。至少有三种情况会让报告“看起来干净”而实际有问题：
+\textbf{错}。至少存在三类使报告表面无违例但实际隐藏失效风险的情形：
 \begin{enumerate}
-  \item \textbf{路径根本没被检查}：时钟没定义、时钟没传过门控单元（项目 \code{check\_clock\_gate.md} 记录的就是这种）、输入输出没设延迟、被错误地设成了 false path。这些路径的 slack 是 \code{INF}，不会出现在违例里。应先跑 \code{check\_setup} 一类的命令，确认没有无时钟寄存器和无约束终点。
-  \item \textbf{约束本身不对}：比如 CTS 后忘了 \code{set\_propagated\_clock}，或 uncertainty 设得太小。
-  \item \textbf{跨异步时钟域}：STA 不检查，必须另外做 CDC 检查。
+  \item \textbf{路径未被约束覆盖}：时钟未定义、时钟未穿透门控单元（如项目 \code{check\_clock\_gate.md} 记录情形）、输入输出未设延迟或误设 false path。此类路径 slack 为 \code{INF}，不会进入违例统计，需先执行 \code{check\_setup} 排查无时钟寄存器与无约束终点。
+  \item \textbf{约束模型不准确}：例如 CTS 后遗漏 \code{set\_propagated\_clock}，或 uncertainty 设定过小。
+  \item \textbf{跨异步时钟域}：STA 不检查异步 CDC 路径，必须借助专门的 CDC 结构审查工具验证。
 \end{enumerate}
-此外，只在一个工艺角下分析也不够（见《工艺角、片上偏差与时序修复》一章）。“没报违例”和“没问题”之间，隔着“约束是否完整、正确”。
+此外，单一工艺角通过亦不足以签核（见《工艺角、片上偏差与时序修复》一章），必须确保约束完备且覆盖所有签核工艺角。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}

@@ -15,7 +15,7 @@
 \usepackage{graphicx}
 \usepackage[american,siunitx]{circuitikz}
 \usepackage{tikz-timing}
-\usetikzlibrary{positioning,calc,decorations.pathreplacing,arrows.meta,shapes,patterns,fit,backgrounds,matrix,bending,chains}
+\usetikzlibrary{positioning,calc,decorations.pathreplacing,arrows.meta,shapes,patterns,fit,backgrounds,matrix,bending,chains,external}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
 \usepackage{listings}
@@ -52,7 +52,8 @@
     get_cells,set_load,set_driving_cell,set_max_transition,set_max_fanout,all_inputs,all_outputs},
 }
 
-% 方框
+% 方框（shield externalize 防止 tcolorbox 自身被外置拆分，保留 breakable 跨页）
+\tcbset{shield externalize}
 \newtcolorbox{goal}{colback=blue!4,colframe=blue!50!black,fonttitle=\sffamily\bfseries,title=本课目标,breakable}
 \newtcolorbox{backend}{colback=green!4,colframe=green!40!black,fonttitle=\sffamily\bfseries,title=和后端的联系,breakable}
 \newtcolorbox{keypoint}{colback=orange!6,colframe=orange!70!black,fonttitle=\sffamily\bfseries,title=关键点,breakable}
@@ -60,6 +61,28 @@
 \newtcolorbox{casestudy}[1][]{colback=purple!4,colframe=purple!50!black,fonttitle=\sffamily\bfseries,title={案例#1},breakable}
 \newtcolorbox{tryit}{colback=cyan!4,colframe=cyan!40!black,fonttitle=\sffamily\bfseries,title=动手试试,breakable}
 \newtcolorbox{pitfall}{colback=red!4,colframe=red!50!black,fonttitle=\sffamily\bfseries,title=常见误区,breakable}
+
+% TikZ 外置缓存：全书与单章 \includeonly 共享按章节命名的 PDF 缓存
+\ifdefined\DISABLETIKZEXT\else
+  \tikzexternalize[prefix=tikz-cache/, up to date check=md5]
+  \ifdefined\TIKZLISTANDMAKE
+    \tikzset{external/mode=list and make}
+  \fi
+  \tikzset{
+    external/system call={xelatex -8bit \tikzexternalcheckshellescape -halt-on-error -interaction=batchmode -jobname "\image" "\string\def\string\tikzexternalrealjob{讲义}\ifdefined\EXTINCLUDEONLY\string\includeonly{\EXTINCLUDEONLY}\fi\string\input{main}"}
+  }
+  \AddToHook{env/tikztimingtable/begin}{\tikzexternaldisable}
+  \AddToHook{env/circuitikz/begin}{\tikzexternaldisable}
+  \makeatletter
+  \let\orig@include\@include
+  \def\@include#1 {%
+    \filename@parse{#1}%
+    \edef\tikz@chap@figname{\filename@base-fig-}%
+    \expandafter\tikzsetfigurename\expandafter{\tikz@chap@figname}%
+    \orig@include#1 %
+  }
+  \makeatother
+\fi
 
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\ok}{\textcolor{green!50!black}{\checkmark}}

@@ -15,7 +15,7 @@
 \usepackage{graphicx}
 \usepackage[american,siunitx]{circuitikz}
 \usepackage{tikz-timing}
-\usetikzlibrary{positioning,calc,decorations.pathreplacing,arrows.meta,shapes,patterns,fit,backgrounds,matrix}
+\usetikzlibrary{positioning,calc,decorations.pathreplacing,arrows.meta,shapes,patterns,fit,backgrounds,matrix,bending,chains}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.18}
 \usepackage{listings}
@@ -25,6 +25,14 @@
 \setlist{nosep}
 \renewcommand{\arraystretch}{1.25}
 \graphicspath{{figures/}}
+\raggedbottom
+\renewcommand{\topfraction}{0.85}
+\renewcommand{\bottomfraction}{0.75}
+\renewcommand{\textfraction}{0.10}
+\renewcommand{\floatpagefraction}{0.70}
+\setcounter{topnumber}{3}
+\setcounter{bottomnumber}{2}
+\setcounter{totalnumber}{4}
 
 % 代码：\begin{lstlisting}[language=Verilog] ... \end{lstlisting}
 \lstset{
@@ -45,13 +53,13 @@
 }
 
 % 方框
-\newtcolorbox{goal}{colback=blue!4,colframe=blue!50!black,fonttitle=\sffamily\bfseries,title=本课目标}
-\newtcolorbox{backend}{colback=green!4,colframe=green!40!black,fonttitle=\sffamily\bfseries,title=和后端的联系}
-\newtcolorbox{keypoint}{colback=orange!6,colframe=orange!70!black,fonttitle=\sffamily\bfseries,title=关键点}
-\newtcolorbox{summary}{colback=gray!6,colframe=gray!60!black,fonttitle=\sffamily\bfseries,title=本章小结}
+\newtcolorbox{goal}{colback=blue!4,colframe=blue!50!black,fonttitle=\sffamily\bfseries,title=本课目标,breakable}
+\newtcolorbox{backend}{colback=green!4,colframe=green!40!black,fonttitle=\sffamily\bfseries,title=和后端的联系,breakable}
+\newtcolorbox{keypoint}{colback=orange!6,colframe=orange!70!black,fonttitle=\sffamily\bfseries,title=关键点,breakable}
+\newtcolorbox{summary}{colback=gray!6,colframe=gray!60!black,fonttitle=\sffamily\bfseries,title=本章小结,breakable}
 \newtcolorbox{casestudy}[1][]{colback=purple!4,colframe=purple!50!black,fonttitle=\sffamily\bfseries,title={案例#1},breakable}
 \newtcolorbox{tryit}{colback=cyan!4,colframe=cyan!40!black,fonttitle=\sffamily\bfseries,title=动手试试,breakable}
-\newtcolorbox{pitfall}{colback=red!4,colframe=red!50!black,fonttitle=\sffamily\bfseries,title=常见误区}
+\newtcolorbox{pitfall}{colback=red!4,colframe=red!50!black,fonttitle=\sffamily\bfseries,title=常见误区,breakable}
 
 \newcommand{\code}[1]{\texttt{#1}}
 \newcommand{\ok}{\textcolor{green!50!black}{\checkmark}}

@@ -2,19 +2,13 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 用 ORFS 自带的 \code{gcd} 示例，从 RTL 一路跑到 GDS。
-  \item 知道 synth $\to$ floorplan $\to$ place $\to$ cts $\to$ route $\to$ finish 每一步运行什么、生成哪些文件、该看哪些报告。
-  \item 把每一步和本书前面各章的知识对上号。
-  \item 会用 OpenROAD GUI 和 KLayout 看版图。
-  \item 动手改时钟周期和利用率，看懂时序、面积、拥塞的变化趋势。
+  \item 使用 ORFS 基准设计 \code{gcd} 执行完整 RTL-to-GDS 六阶段流程（\code{synth} $\to$ \code{floorplan} $\to$ \code{place} $\to$ \code{cts} $\to$ \code{route} $\to$ \code{finish}）；
+  \item 掌握各阶段输入/输出文件（\code{.odb}、\code{.sdc}、\code{.v}、\code{.spef}、\code{.gds}）与质量报告（时序、面积、拥塞、DRC/天线）判读方法；
+  \item 掌握 OpenROAD GUI 与 KLayout 版图检视，并通过控制变量实验量化时钟周期与核心利用率对 PPA 及布线拥塞的影响。
 \end{itemize}
 \end{goal}
 
-上一章装好了“厨房”。这一章我们照着菜谱做第一道菜。
-
-打个比方：第一次做红烧肉，最好的办法不是自己乱试，而是\textbf{照着菜谱一步不差地做一遍}，边做边看：这一步锅里是什么样子、下一步之前要检查什么。等第一次做成了，再去改火候、改调料，看看味道怎么变。
-
-本章就是这样安排的：前半部分按 ORFS 的六个阶段一步一步走，每一步都看“输入、命令、产物、报告”；后半部分做两个实验，改时钟周期和利用率，观察结果的变化。
+本章以 ORFS 内置的 \code{gcd} 为对象，完整执行从 RTL 到 GDS 的六个自动化阶段，对照各阶段的执行命令、中间数据库快照与质量报告，并通过两组控制变量实验量化时钟周期与核心利用率对面积、时序及布线拥塞的影响。
 
 \begin{pitfall}
 本章出现的日志和报告片段，格式参照 ORFS/OpenROAD 官方文档和脚本，\textbf{其中的数字都是示意}，不是某次真实运行的结果。你自己跑出来的数字会不同，这很正常：工具版本、平台、机器都会影响结果。文件名以 2026 年 12 月 ORFS master 分支的 \code{flow/Makefile} 为准，老版本的文件名可能略有不同。
@@ -61,9 +55,9 @@ make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk
 
 ORFS 给每个阶段编了号：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。阶段里的小步骤再编第二个号，例如 \code{2\_1\_floorplan}、\code{2\_2\_floorplan\_macro}。日志、结果、报告的文件名都以这个编号开头，所以\textbf{看文件名就知道它属于哪一步}。
 
-\subsection{Make 的依赖：像多米诺骨牌}
+\subsection{Makefile 阶段依赖与断点续跑机制}
 
-ORFS 是用 Makefile 写的。Makefile 的核心思想是“依赖”：要生成 \code{3\_place.odb}，必须先有 \code{2\_floorplan.odb}；要生成 \code{2\_floorplan.odb}，必须先有 \code{1\_synth.odb}……见图~\ref{s8-02:fig-files}。
+ORFS 基于 Makefile 文件时间戳依赖驱动构建：目标 \code{3\_place.odb} 依赖前一步产物 \code{2\_floorplan.odb}，依此类推回溯至起始产物 \code{1\_synth.odb}（图~\ref{s8-02:fig-files}）。
 
 \begin{figure}[htbp]
 \centering
@@ -91,7 +85,7 @@ ORFS 是用 Makefile 写的。Makefile 的核心思想是“依赖”：要生�
 这带来两个好处：
 
 \begin{enumerate}
-  \item \textbf{可以分步跑}。\code{make synth} 只跑到综合，\code{make floorplan} 跑到布局规划，依此类推。新人建议第一次就分步跑，每一步停下来看结果。
+  \item \textbf{可以分步跑}。\code{make synth} 只跑到综合，\code{make floorplan} 跑到布局规划，依此类推。初次调试建议分步执行并检视每步中间报告。
   \item \textbf{可以断点续跑}。中途失败，修好以后再敲一次 \code{make}，前面的成果不会浪费。如果想重做某一步，有对应的清理目标：\code{clean\_synth}、\code{clean\_floorplan}、\code{clean\_place}、\code{clean\_cts}、\code{clean\_route}、\code{clean\_finish}，全部清掉用 \code{clean\_all}。
 \end{enumerate}
 
@@ -109,7 +103,7 @@ make elapsed          # 打印每一步花了多长时间
 
 \section{认识主角：gcd}
 
-\code{gcd} 是“最大公约数”（greatest common divisor）计算器。它的 RTL 源码在 \path{flow/designs/src/gcd/gcd.v}，文件头注释说它最初由 PyMTL 生成，后来为适配 OpenROAD 做过少量修改。顶层端口如下：
+\code{gcd} 为最大公约数（greatest common divisor）计算器。其 RTL 源码位于 \path{flow/designs/src/gcd/gcd.v}，文件头注释表明其最初由 PyMTL 生成，后经少量适配修改以对接 OpenROAD。顶层端口如下：
 
 \begin{lstlisting}[language=Verilog]
 module gcd
@@ -220,7 +214,7 @@ export PDN_TCL ?= $(DESIGN_HOME)/$(PLATFORM)/$(DESIGN_NAME)/grid_strategy-M1-M4-
 
 \subsection{做了什么}
 
-Yosys 读入 \code{gcd.v}，完成《逻辑综合原理》一章讲的“翻译 $\to$ 优化 $\to$ 映射”，把 RTL 变成由 nangate45 标准单元组成的门级网表。然后 OpenROAD 把网表和约束读进数据库，存成 \code{1\_synth.odb}。
+Yosys 读入 \code{gcd.v}，执行《逻辑综合原理》一章所述的翻译、逻辑优化与工艺映射，将 RTL 转化为由 nangate45 标准单元构成的门级网表。随后 OpenROAD 读入网表与 SDC 约束并写入数据库 \code{1\_synth.odb}。
 
 \begin{lstlisting}[language=bash]
 make synth
@@ -230,7 +224,7 @@ make synth
 
 \begin{table}[htbp]
 \centering
-\caption{综合阶段的主要文件（\code{<平台>/<设计>/base/} 前缀省略）}
+\caption{综合阶段的主要文件（\code{<platform>/<design>/base/} 前缀省略）}
 \label{s8-02:tab-synth}
 \small
 \begin{tabularx}{\textwidth}{llX}
@@ -249,7 +243,7 @@ make synth
 
 \subsection{该看哪些报告}
 
-先看 \code{synth\_check.txt}：有没有“多驱动”“未驱动的线”之类的问题。这些在《读懂综合报告与案例分析》一章讲过，是 RTL 写错的信号，必须在往下走之前解决。
+先检查 \code{synth\_check.txt}：排查多驱动冲突、悬空未驱动线网等结构警告（见《读懂综合报告与案例分析》一章），此类 RTL 编码缺陷须在进入物理实现前清除。
 
 再看 \code{synth\_stat.txt}。它是 Yosys \code{stat} 命令的输出，格式大致如下（数字为示意）：
 
@@ -270,14 +264,14 @@ make synth
 要看三样东西：\textbf{总面积}（下一步算 core 大小要用）、\textbf{触发器数量}（gcd 的 A、B 寄存器各 16 位，再加状态机的几位，大约三十几个触发器是合理的；如果是 0 或远多于此，就要怀疑 RTL 或综合出了问题）、\textbf{单元种类分布}。
 
 \begin{backend}
-\textbf{对应前面的知识}：综合把 RTL 的“功能”变成了门的“结构”。这一步的面积是只算单元、不算线的“纯单元面积”；这一步的时序只能用线负载模型或者不考虑线延迟来估计，所以\textbf{综合后的时序只是乐观的估计}，后面布局、布线后还会变差。这在《读懂综合报告与案例分析》一章强调过。
+\textbf{对应前面的知识}：综合将 RTL 行为级描述转化为门级结构。该阶段报告的面积仅为纯标准单元面积（不含布线开销），且时序仅基于理想或统计线负载模型估计，因此\textbf{综合后时序通常偏乐观}，后续布局与布线阶段会引入真实互连 RC 延迟（见《读懂综合报告与案例分析》一章）。
 \end{backend}
 
 \section{第 2 步：布局规划（floorplan）}
 
 \subsection{做了什么}
 
-这一步决定芯片的“地基”，对应《布局规划 Floorplan》和《电源网络与 IR drop》两章。ORFS 把它分成四个小步骤：
+这一步确定芯片的物理版图边界与电源分配基础结构，对应《布局规划 Floorplan》和《电源网络与 IR drop》两章。ORFS 把它分成四个小步骤：
 
 \begin{description}[style=nextline,leftmargin=1.5em]
   \item[\code{2\_1\_floorplan}] 按 \code{CORE\_UTILIZATION} 算出 die 和 core 大小（\code{initialize\_floorplan}），画出标准单元行，生成布线轨道（tracks），设置布线层范围。
@@ -393,26 +387,26 @@ gcd 的配置里 \code{GPL\_PLACE\_IOS = 1}，意思是让全局布局把 IO 和
 \subsection{该看什么}
 
 \begin{itemize}
-  \item 报告有三份，文件名由 \code{report\_metrics} 按“阶段号\_时机”拼成：
+  \item 报告有三份，文件名由 \code{report\_metrics} 按阶段编号与检查时机命名：
   \begin{itemize}
     \item \path{3_global_place.rpt}：全局布局后；
     \item \path{3_resizer.rpt}：Resizer 修完后；
     \item \path{3_detailed_place.rpt}：详细布局后。
   \end{itemize}重点看 \textbf{worst slack 和 tns 在这几步之间怎么变}。布局后线长有了更真实的估计，时序通常会比综合后差一些；Resizer 修完又会好一些。
-  \item 日志 \code{3\_3\_place\_gp.log} 里，全局布局每迭代一次会打印一行“overflow”（重叠程度），它应该一路下降到目标值以下。
+  \item 日志 \code{3\_3\_place\_gp.log} 里，全局布局每迭代一次会打印一行 overflow（单元重叠度），它应该一路下降到目标值以下。
   \item 日志 \code{3\_4\_place\_resized.log} 里看 Resizer 插了多少缓冲器、改了多少单元尺寸。插得太多，说明线太长或扇出太大。
   \item \code{make gui\_place} 看单元分布，用 GUI 的热力图（heat map）看布局密度和预估拥塞。
 \end{itemize}
 
 \begin{backend}
-\textbf{对应前面的知识}：《延迟从哪来，时序违例怎么修》一章讲的“换大单元”“插缓冲器”，就是 Resizer 在这里自动做的事。\code{repair\_design} 先修“设计规则”（转换时间、电容、扇出），再由 \code{repair\_timing} 修建立/保持时间违例。
+\textbf{对应前面的知识}：《延迟从哪来，时序违例怎么修》一章所述的单元放大与缓冲器插入，即由 Resizer 在此自动执行。\code{repair\_design} 先修复设计规则违例（转换时间、电容、扇出），再由 \code{repair\_timing} 修复建立/保持时间违例。
 \end{backend}
 
 \section{第 4 步：时钟树综合（cts）}
 
 \subsection{做了什么}
 
-在这之前，时钟被当成“理想时钟”：同时到达所有触发器，没有延迟（约束里设的 0.07\,ns latency 是预估值）。CTS 这一步真正把时钟网络搭出来：从时钟端口出发，用缓冲器建一棵树，让时钟尽量同时到达 gcd 的三十几个触发器。对应《时钟树综合 CTS》一章。
+在此之前，时钟树尚未物理综合，工具按理想时钟处理：假设时钟零偏斜同时到达所有触发器（SDC 中的 0.07\,ns latency 为预估延迟）。CTS 阶段从时钟源端出发插入缓冲器树，平衡时钟到达 gcd 约三十余个触发器的插入延迟。对应《时钟树综合 CTS》一章。
 
 ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\code{clock\_tree\_synthesis} 建树 $\to$ 详细布局把新插入的缓冲器摆合法 $\to$ 用\textbf{实际传播的时钟}重新算时序 $\to$ \code{repair\_timing} 修违例（包括 hold 违例）。
 
@@ -448,9 +442,9 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 
 \begin{itemize}
   \item 报告 \code{4\_cts\_final.rpt}：其中有 \code{report\_clock\_skew}（时钟偏斜）的结果，还有 setup 和 hold 两个方向的时序。
-  \item \textbf{特别注意 hold}。理想时钟下几乎不会有 hold 问题，时钟树建好后有了真实的 skew，hold 违例才会冒出来。这正是《STA 基础：时序路径与 setup/hold》一章说的“hold 和频率无关、和 skew 有关”。
+  \item \textbf{特别注意 hold}。理想时钟下几乎不会有 hold 问题，时钟树建好后有了真实的 skew，hold 违例才会冒出来。这正是《STA 基础：时序路径与 setup/hold》一章所述的 hold 检查与时钟频率无关、直接受时钟偏斜（skew）影响的特性。
   \item 日志 \code{4\_1\_cts.log} 里能看到插了多少个时钟缓冲器、树有几级。
-  \item GUI 里可以显示时钟树（官方教程有“Tracing The Clock Tree”一节）。
+  \item GUI 支持高亮追踪时钟树拓扑（参见官方文档 Tracing The Clock Tree 章节）。
 \end{itemize}
 
 \section{第 5 步：布线（route）}
@@ -498,7 +492,7 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 \begin{itemize}
   \item 日志 \code{5\_1\_grt.log}：有没有 \textbf{overflow}（某些格子需要的线比能放的多）。gcd 这么小一般不会有；如果有，说明拥塞了，详细布线可能布不通。
   \item 报告 \code{congestion\_post\_*.rpt}：全局布线阶段在修复设计规则、修复时序之后各写一份拥塞报告。
-  \item 报告 \code{5\_global\_route.rpt}：全局布线后的时序。这是第一次用“比较真实的线”算出来的时序，比布局后的估计更可信。
+  \item 报告 \code{5\_global\_route.rpt}：全局布线后的时序。这是首次基于全局拓扑布线提取的近似真实走线 RC 计算出的时序，可信度显著高于布局阶段的估算。
   \item 报告 \code{5\_route\_drc.rpt}：详细布线后剩下的 DRC 违例。\textbf{理想情况是 0 个}。不为 0 的话，GUI 有 DRC Viewer 可以逐个定位。
   \item 日志 \code{grt\_antennas.log}、\code{drt\_antennas.log}：天线检查结果。
 \end{itemize}
@@ -517,7 +511,7 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 
 \begin{table}[htbp]
 \centering
-\caption{收尾阶段的最终产物（都在 \code{results/<平台>/<设计>/base/} 下）}
+\caption{收尾阶段的最终产物（均位于 \code{results/<platform>/<design>/base/} 下）}
 \label{s8-02:tab-final}
 \small
 \begin{tabularx}{\textwidth}{lX}
@@ -537,7 +531,7 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 最终报告是 \code{reports/.../6\_finish.rpt}，日志是 \code{logs/.../6\_report.log}。\code{6\_finish.rpt} 里的时序用的是提取出的寄生参数，是整个流程里\textbf{最接近签核}的数字。
 
 \begin{backend}
-\textbf{对应前面的知识}：《签核时序与 ECO》一章讲过，真正的签核要在多个工艺角下、用签核级的寄生提取和 STA 工具做。ORFS 的 \code{6\_finish.rpt} 只是在平台配置的角下做的分析，是“接近签核”，不等于签核。DRC/LVS 在 ORFS 里也有对应的目标（用 KLayout 规则），但不是每个平台都配了规则文件。
+\textbf{对应前面的知识}：《签核时序与 ECO》一章已指出，真正的流片签核必须在全量 MCMM 工艺角下由签核级提取与 STA 工具完成。ORFS 的 \code{6\_finish.rpt} 仅针对平台配置的默认角进行分析，属于实现后准签核评估而非完整签核。ORFS 亦提供基于 KLayout 规则的 DRC/LVS Makefile 目标，但并非所有开源平台均配备完整规则文件。
 \end{backend}
 
 \section{看版图：GUI 与 KLayout}
@@ -555,7 +549,7 @@ make gui_final         # 打开 6_final.odb
 make open_final        # 不开窗口，只进 openroad 的 Tcl 命令行
 \end{lstlisting}
 
-某一步失败时，ORFS 会保存一个失败时刻的数据库，可以用 \code{make gui\_<步骤>-failed} 打开，例如 \code{make gui\_3\_3\_place\_gp-failed}，这对排查问题很有用。
+某一步失败时，ORFS 会保存一个失败时刻的数据库，可以用 \code{make gui\_<step>-failed} 打开，例如 \code{make gui\_3\_3\_place\_gp-failed}，这对排查问题很有用。
 
 GUI 打开后，界面大致如图~\ref{s8-02:fig-gui} 所示。最下面的 Tcl 命令框可以直接敲命令，官方教程推荐的几个：
 
@@ -600,7 +594,7 @@ make klayout_6_final.gds
 # 等价于：klayout -nn objects/<平台>/gcd/base/klayout.lyt results/<平台>/gcd/base/6_final.gds
 \end{lstlisting}
 
-在 KLayout 里可以逐层打开、关闭金属层，看到每个标准单元内部的多边形。这就是代工厂最终拿去做光罩的东西，也是《芯片是怎么造出来的》一章里“版图”的真面目。
+在 KLayout 里可以逐层打开、关闭金属层，看到每个标准单元内部的多边形。这就是代工厂最终用于制作光刻掩模的物理版图（详见《芯片是怎么造出来的》一章）。
 
 \section{读一份时序报告}
 
@@ -655,14 +649,14 @@ Path Type: max
 
 \section{动手实验：改时钟周期、改利用率}
 
-照着菜谱做成了第一道菜，现在来改火候。我们做两个实验，每次只改一个变量。
+在跑通基准流程后，本节通过控制变量实验量化物理实现参数对最终 PPA 的影响，每次仅改变一个变量。
 
-\subsection{怎么改而不破坏原来的结果}
+\subsection{实验隔离方法}
 
 有两个技巧：
 
 \begin{enumerate}
-  \item \textbf{用 \code{FLOW\_VARIANT} 分开存放结果}。它默认是 \code{base}，改成别的名字，结果就会放到 \code{results/<平台>/gcd/<新名字>/} 下，互不覆盖。
+  \item \textbf{用 \code{FLOW\_VARIANT} 分开存放结果}。它默认是 \code{base}，改成别的名字，结果就会放到 \path{results/<platform>/gcd/<variant>/} 下，互不覆盖。
   \item \textbf{在命令行覆盖变量}。Make 的规则是命令行上给的变量优先于 Makefile 里的普通赋值。所以不用改官方的 \code{config.mk}。
 \end{enumerate}
 
@@ -750,7 +744,7 @@ done
 \begin{itemize}
   \item \textbf{周期放宽，slack 变好}。这是最直接的：要求时间 $=$ 周期 $+$ 时钟延迟 $-$ 建立时间，周期每加 0.1\,ns，要求时间就晚 0.1\,ns。但 slack 的增加\textbf{往往不是一比一}，见下一条。
   \item \textbf{周期收紧，面积变大}。周期紧时，综合和 Resizer 会拼命换大单元、插缓冲器、减少逻辑级数（《延迟从哪来，时序违例怎么修》一章的四种方法），这些都要面积。周期松时，工具会用小单元省面积，路径反而可能变慢一点，所以 slack 的增长比周期的增长少。
-  \item \textbf{周期紧到一定程度，再怎么优化也修不好}。曲线左端 slack 一直为负，就是工具“尽力了”。这时剩下的办法只有改 RTL（加流水线）或者换更快的工艺。
+  \item \textbf{周期紧到一定程度，再怎么优化也修不好}。曲线左端 slack 一直为负，说明物理可优化空间已耗尽。这时剩下的办法只有改 RTL（加流水线）或者换更快的工艺。
   \item 功耗也会随频率变化：动态功耗和频率成正比（《功耗、IR/EM 与可靠性签核》一章），周期紧的版本单元更大，功耗更高。可以用 \code{report\_power} 验证。
 \end{itemize}
 
@@ -796,11 +790,11 @@ done
 \section{真实案例}
 
 \begin{casestudy}[：官方教程里的 ibex（sky130hd）]
-ORFS 官方教程用 sky130hd 上的 \code{ibex}（一个开源 32 位 RISC-V 核）做示范。教程给出的设计目标是：die 尺寸 $798 \times 800\,\mu\text{m}$（core 为 \code{2 2 796 798}），满足时序需要的时钟周期是 17.4\,ns。教程称在“8 核、16\,GB 内存”的机器上大约 8 分钟跑完。
+ORFS 官方教程用 sky130hd 上的 \code{ibex}（一个开源 32 位 RISC-V 核）做示范。教程给出的设计目标是：die 尺寸 $798 \times 800\,\mu\text{m}$（core 为 \code{2 2 796 798}），满足时序需要的时钟周期是 17.4\,ns。教程称在 8 核、16\,GB 内存的机器上大约 8 分钟跑完。
 
-教程中展示的结果片段：\code{report\_design\_area} 输出“Design area 191262 u\^{}2 30\% utilization.”；时序是 worst slack $-0.99$、tns $-1.29$、wns $-0.99$。
+教程中展示的结果片段：\code{report\_design\_area} 输出 \code{Design area 191262 u\^{}2 30\% utilization.}；时序是 worst slack $-0.99$、tns $-1.29$、wns $-0.99$。
 
-值得注意的是：\textbf{官方教程的示例本身就有负 slack}。这说明“跑通”（生成了 GDS）和“收敛”（时序、DRC 全部满足）是两回事。新人第一次跑完看到 \code{6\_final.gds} 很兴奋，但一定要接着看 \code{6\_finish.rpt} 里的 slack 和 \code{5\_route\_drc.rpt} 里的违例数。
+值得注意的是：\textbf{官方教程的示例本身就有负 slack}。这说明流程跑通（生成了 GDS）与时序/物理收敛（WNS $\ge 0$、DRC 为 0）是两个不同层级的要求。得到 \code{6\_final.gds} 后必须立即核查 \code{6\_finish.rpt} 中的 slack 与 \code{5\_route\_drc.rpt} 中的违例数。
 
 来源：ORFS 官方文档 \emph{OpenROAD Flow Scripts Tutorial}（\url{https://openroad-flow-scripts.readthedocs.io/en/latest/tutorials/FlowTutorial.html}）。
 \end{casestudy}
@@ -808,28 +802,27 @@ ORFS 官方教程用 sky130hd 上的 \code{ibex}（一个开源 32 位 RISC-V �
 \begin{casestudy}[：Basilisk 的物理设计改进——利用率不是越低越安全]
 上一章提到的 Basilisk（ETH Zürich 用 Yosys + OpenROAD 在 IHP 130\,nm 上做的 Linux 级 RISC-V SoC），其论文报告：通过改进 OpenROAD 的布局布线流程（包括电源网格和布局的配合），他们让设计收敛到\textbf{零 DRC 违例}，同时把核心区利用率提高了约 10\%，die 面积减小了约 12\%。
 
-这和本章实验二是同一个主题：利用率越高，面积越省，但越难布通。新人常以为“利用率调低就安全”，但真实项目里面积就是钱。Basilisk 的经验说明，\textbf{把流程调好，可以在不牺牲可布线性的前提下提高利用率}。
+这和本章实验二是同一个主题：利用率越高，面积越省，但越难布通。盲目降低利用率虽能缓解拥塞，但在实际流片项目中会直接推高硅片成本。Basilisk 的经验说明，\textbf{优化物理实现流程可以在不牺牲可布线性的前提下提高利用率}。
 
 来源：P. Sauter 等，\emph{Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC}，arXiv:2405.03523。
 \end{casestudy}
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{误区 1：“生成了 GDS 就是成功。”} 还要看时序（\code{6\_finish.rpt}）、DRC（\code{5\_route\_drc.rpt}）、天线（\code{*\_antennas.log}）。
-  \item \textbf{误区 2：“综合后时序是正的，后面就没问题。”} 综合后的时序没算真实线延迟，是乐观的。要看布局后、CTS 后、布线后的数字一路怎么变。
-  \item \textbf{误区 3：“hold 违例在 CTS 前没出现，就不会有。”} 理想时钟下 skew 为 0，hold 很难违例；CTS 之后有了真实 skew，hold 才是真正的考验。
-  \item \textbf{误区 4：“改了 config.mk 再跑，结果自动更新。”} 如果旧结果还在，有些步骤可能不会重跑。最稳妥的是用新的 \code{FLOW\_VARIANT}，或先 \code{make clean\_all}。
-  \item \textbf{误区 5：“不同平台的报告数字可以直接比。”} asap7 的时间单位是 ps，nangate45 和 sky130 是 ns；面积单位也要看清。
+  \item \textbf{误区 1：生成 GDS 即代表实现成功。} 还必须核查时序（\code{6\_finish.rpt}）、DRC（\code{5\_route\_drc.rpt}）与天线检查（\code{*\_antennas.log}）。
+  \item \textbf{误区 2：综合后时序为正即无风险。} 综合阶段缺乏真实互连 RC 延迟而偏乐观，须持续跟踪布局后、CTS 后与布线后的时序收敛趋势。
+  \item \textbf{误区 3：CTS 前未现 hold 违例即不存在 hold 风险。} 理想时钟模式下偏斜为零；CTS 插入真实时钟树引入 skew 后，hold 违例才会充分暴露。
+  \item \textbf{误区 4：修改 \code{config.mk} 后直接重跑即可生效。} 若旧阶段产物时间戳仍新于依赖文件，Make 可能跳过部分阶段；规范做法是切换新 \code{FLOW\_VARIANT} 或先执行 \code{make clean\_all}。
+  \item \textbf{误区 5：跨平台直接对比报告原始数值。} asap7 时间单位为 ps，nangate45 与 sky130 为 ns，面积单位亦须先归一化再比较。
 \end{itemize}
 \end{pitfall}
 
 \begin{summary}
 \begin{itemize}
-  \item ORFS 的六个阶段：1 synth、2 floorplan、3 place、4 cts、5 route、6 finish，文件名都以阶段号开头。
-  \item 每个阶段的产物是 \code{results/} 下的 \code{.odb}（加同名 \code{.sdc}），报告在 \code{reports/}，日志在 \code{logs/}。
-  \item 关键报告：\code{synth\_stat.txt}、\code{2\_floorplan\_final.rpt}、\code{3\_*.rpt}、\code{4\_cts\_final.rpt}、\code{5\_global\_route.rpt}、\code{5\_route\_drc.rpt}、\code{6\_finish.rpt}。
-  \item \code{make gui\_<阶段>} 打开 GUI，\code{make klayout\_6\_final.gds} 用 KLayout 看 GDS。
-  \item 周期收紧 $\to$ 面积、功耗上升，过紧则修不好；利用率提高 $\to$ 面积下降、拥塞上升，过高则布不通。
+  \item ORFS 六个阶段为 1 synth、2 floorplan、3 place、4 cts、5 route、6 finish，各阶段产物（\code{.odb}、\code{.sdc}）位于 \code{results/}，报告与日志分别位于 \code{reports/} 和 \code{logs/}。
+  \item 核心质量报告依次为 \code{synth\_stat.txt}、\code{2\_floorplan\_final.rpt}、\code{3\_*.rpt}、\code{4\_cts\_final.rpt}、\code{5\_global\_route.rpt}、\code{5\_route\_drc.rpt} 与 \code{6\_finish.rpt}。
+  \item \code{make gui\_<stage>} 启动交互式 GUI，\code{make klayout\_6\_final.gds} 调用 KLayout 检视最终 GDS。
+  \item 时钟周期收紧推高单元面积与动态功耗，过紧则无法收敛；利用率提升减小 die 面积但加剧布线拥塞，过高将导致详细布线失败。
 \end{itemize}
 \end{summary}
 
@@ -840,7 +833,7 @@ ORFS 官方教程用 sky130hd 上的 \code{ibex}（一个开源 32 位 RISC-V �
   \item 你执行完 \code{make floorplan} 后，发现想改 \code{CORE\_UTILIZATION} 重新做布局规划。应该怎么做，才能既不重跑综合，又能让布局规划用上新值？
   \item 在 \code{3\_global\_place.rpt} 里 worst slack 是 $-0.02$\,ns，在 \code{3\_resizer.rpt} 里变成了 $+0.01$\,ns，到 \code{4\_cts\_final.rpt} 又变成了 $-0.01$\,ns。请解释每一次变化可能的原因。
   \item 用 nangate45 的 gcd 约束（周期 0.25\,ns、IO 延迟 20\%、时钟延迟 0.07\,ns）计算：一条从输入端口到触发器的路径，如果触发器建立时间是 0.04\,ns，CTS 后时钟到该触发器的实际延迟是 0.07\,ns，那么端口之后的组合逻辑最多能有多长延迟？（忽略 uncertainty）
-  \item 某同学做实验二，利用率 85\% 那一次在 \code{5\_1\_grt} 报错退出了。他问：“是不是工具坏了？”你怎么回答？他该看哪个文件？
+  \item 某同学做实验二，利用率 85\% 那一次在 \code{5\_1\_grt} 报错退出了。该现象是否由工具缺陷引起？他该看哪个文件定位原因？
   \item 为什么本章实验一建议用 \code{FLOW\_VARIANT}，而不是直接改 \code{constraint.sdc} 重跑？
   \item 打开 \code{6\_final.v} 和 \code{1\_2\_yosys.v} 比较，前者多了哪些单元？分别是哪一步加进去的？
 \end{enumerate}
@@ -860,7 +853,7 @@ make floorplan CORE_UTILIZATION=40
   \begin{itemize}
     \item 全局布局后 $-0.02$：单元有了位置，线长有了估计（\code{estimate\_parasitics}），比综合时更真实，暴露出违例。
     \item Resizer 后 $+0.01$：\code{repair\_design} 和 \code{repair\_timing} 换大了关键路径上的单元、插了缓冲器，修好了违例。
-    \item CTS 后 $-0.01$：时钟从“理想”变成“实际传播”。如果关键路径的捕获触发器时钟到得早、或发射触发器时钟到得晚（不利的 skew），setup 裕量就会减小。另外 CTS 后的详细布局会挪动一些单元，线长也可能变化。CTS 阶段的 \code{repair\_timing} 会再修一次，最后能否修好要看最终报告。
+    \item CTS 后 $-0.01$：时钟从理想零偏斜模式转为实际传播模式。如果关键路径的捕获触发器时钟到得早、或发射触发器时钟到得晚（不利的 skew），setup 裕量就会减小。另外 CTS 后的详细布局会挪动一些单元，线长也可能变化。CTS 阶段的 \code{repair\_timing} 会再修一次，最后能否修好要看最终报告。
   \end{itemize}
   这个过程说明：\textbf{时序在每一步都在变}，要一路跟踪，不能只看某一步。
 
@@ -876,15 +869,15 @@ make floorplan CORE_UTILIZATION=40
   \]
   也就是说 0.25\,ns 的周期里，只有 0.16\,ns 留给端口后面的逻辑和连线。这个算例说明 IO 约束会实实在在吃掉内部逻辑的时间。
 
-  \item \textbf{答}：多半不是工具坏了，而是利用率太高，\textbf{全局布线需要的布线资源超过了可用资源}（overflow 太大），ORFS 默认在这种情况下报错停止。要看：
+  \item \textbf{答}：多半不是工具缺陷，而是利用率太高，\textbf{全局布线需要的布线资源超过了可用资源}（overflow 太大），ORFS 默认在这种情况下报错停止。要看：
   \begin{itemize}
     \item \code{logs/.../5\_1\_grt.log}：最后几行的错误信息和 overflow 统计；
     \item \code{reports/.../congestion\_post\_*.rpt}：哪里拥塞；
     \item \code{make gui\_grt} 打开全局布线结果，用拥塞热力图看拥塞的位置。
   \end{itemize}
-  这正是实验想观察的现象：利用率过高就布不通。记录下“85\% 失败”这个结果就好。真实项目里则要降低利用率、降低 \code{PLACE\_DENSITY}、或调整布局规划。
+  这正是实验想观察的现象：利用率过高会导致布线拥塞失效（本例 85\% 即超出可布线极限）。真实项目里则要降低利用率、降低 \code{PLACE\_DENSITY}、或调整布局规划。
 
-  \item \textbf{答}：两个原因。第一，直接改 \code{constraint.sdc} 会\textbf{覆盖原来的结果}，你无法同时比较 0.25\,ns 和 0.50\,ns 两个版本。第二，ORFS 靠文件时间戳判断要不要重跑，改了 SDC 后哪些步骤会重跑、哪些不会，新人很难判断清楚，容易出现“前半段用旧约束、后半段用新约束”的混合结果。用不同的 \code{FLOW\_VARIANT}，每个实验从头到尾独立一套目录，干净可比。另外，不改官方文件，以后 \code{git pull} 更新 ORFS 时也不会冲突。
+  \item \textbf{答}：两个原因。第一，直接改 \code{constraint.sdc} 会\textbf{覆盖原来的结果}，你无法同时比较 0.25\,ns 和 0.50\,ns 两个版本。第二，ORFS 依据文件时间戳触发增量重跑，直接修改 SDC 难以精确控制重跑边界，容易出现前半段沿用旧约束产物、后半段应用新约束的混合状态。用不同的 \code{FLOW\_VARIANT}，每个实验从头到尾独立一套目录，干净可比。另外，不改官方文件，以后 \code{git pull} 更新 ORFS 时也不会冲突。
 
   \item \textbf{答}：\code{6\_final.v} 比综合网表多出来的主要有：
   \begin{itemize}
@@ -892,13 +885,13 @@ make floorplan CORE_UTILIZATION=40
     \item \textbf{时钟缓冲器}：CTS（\code{4\_1\_cts}）插入；
     \item \textbf{tie cell}：把常量 0/1 接到专门的 tie 单元上（布局规划脚本里的 \code{repair\_tie\_fanout}）。
   \end{itemize}
-  还有一类单元，版图里有，最终网表里却\textbf{看不到}：tap cell、endcap（\code{2\_3\_floorplan\_tapcell} 插入）和填充单元（\code{5\_3\_fillcell} 插入）。它们没有逻辑功能，属于“只有物理意义的单元”，ORFS 写网表时用下面这条命令把它们去掉了：
+  还有一类单元，版图里有，最终网表里却\textbf{看不到}：tap cell、endcap（\code{2\_3\_floorplan\_tapcell} 插入）和填充单元（\code{5\_3\_fillcell} 插入）。它们没有逻辑功能，属于仅具物理属性的辅助单元，ORFS 写网表时用下面这条命令把它们去掉了：
 \begin{lstlisting}[language=Tcl]
 write_verilog $::env(RESULTS_DIR)/6_final.v -remove_cells [find_physical_only_masters]
 \end{lstlisting}
 要看它们，得打开 \code{6\_final.def} 或 GDS。
 
-  这说明从综合网表到最终网表，后端会加入大量“非功能”的单元。它们不改变逻辑功能，但影响面积、时序和功耗。所以签核时要用最终网表，并且要做形式验证确认功能没变（《物理验证：DRC、LVS 与形式验证》一章）。
+  这说明从综合网表到最终网表，后端会加入大量非功能物理单元与缓冲器。它们不改变逻辑功能，但影响面积、时序和功耗。所以签核时要用最终网表，并且要做形式验证确认功能没变（《物理验证：DRC、LVS 与形式验证》一章）。
 \end{enumerate}
 
 \section*{延伸阅读}

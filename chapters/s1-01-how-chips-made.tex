@@ -2,418 +2,445 @@
 
 \begin{goal}
 \begin{itemize}
-  \item 说得出“从沙子到芯片”的大致过程：晶圆、光刻、刻蚀、掺杂各是干什么的
-  \item 分清前道 FEOL（做晶体管）和后道 BEOL（做金属连线），看懂芯片剖面图
-  \item 明白“28nm”这种工艺名字是什么意思、和真实尺寸是什么关系；看懂“1P8M”
-  \item 会估算一片晶圆能切多少颗芯片、良率多少、每颗多少钱，理解“面积就是钱”
-  \item 知道掩膜（mask）和流片（tapeout）是什么，为什么流片又贵又不能出错
+  \item 掌握单晶硅圆制备与平面工艺核心工序（薄膜沉积、光刻、刻蚀、离子注入、CMP）的物理过程与掩膜层叠原理
+  \item 区分前道（FEOL）晶体管器件层、中道（MOL）接触孔与后道（BEOL）多层金属互连结构，理解 \code{1P8M} 等金属栈规格
+  \item 理解工艺节点代号（如 28\,nm、7\,nm）与实际几何特征尺寸（CPP、MMP）的脱钩关系
+  \item 掌握晶圆有效裸片数（DPW）、泊松良率模型及单颗裸片制造成本的定量计算，理解流片（tapeout）与 MPW 的工程约束
 \end{itemize}
 \end{goal}
 
-第 1、2 章讲了逻辑门和延迟。门是由晶体管搭成的，那晶体管又是怎么“造”出来的？后端工程师不需要会造芯片，但要知道芯片是\textbf{一层一层叠起来的}，知道自己交出去的文件最后变成了什么。这一章不讲物理和化学细节，只讲一个大轮廓，以及其中\textbf{和后端最相关的几个数字}。
+前两章建立了逻辑门电路与 RC 延迟模型。在物理实现阶段，后端设计交付的 GDSII 版图本质上是按半导体工艺图层编号组织的多边形集合；晶圆代工厂将每一层多边形转化为光掩膜（photomask），通过数百道平面制造工序在单晶硅晶圆上逐层构建晶体管与多层金属互连。本章系统梳理集成电路制造的物理流程、工艺剖面结构、节点几何参数以及良率与成本定量模型。
 
-\section{打个比方：用照相的办法盖楼}
+\section{半导体制造全流程}
 
-想象你要在一块指甲盖大小的地方，盖一座几十亿个房间的楼，房间之间还要用几公里长的走廊连起来。一个个手工搭显然不行。芯片厂的办法很像\textbf{冲洗照片}：
-
-\begin{itemize}
-  \item 先把一层的“图纸”做成一张底片，这张底片叫\textbf{掩膜}（mask，也叫光罩、photomask）
-  \item 用光透过底片，把图案“印”到硅片表面
-  \item 按印出来的图案，该挖的地方挖掉，该填的地方填上
-  \item 一层做完再做下一层，重复几十次
-\end{itemize}
-
-后端工程师的工作成果，就是\textbf{每一层底片上该画什么图案}。这些图案最后打包成一个 GDSII 文件交给工厂，见《PDK、标准单元库与后端文件》一章。
-
-\section{从沙子到芯片：总流程}
+从原料硅提纯到芯片封装测试，集成电路制造按图~\ref{s1-01:fig-overall} 所示流程推进，其中掩膜版图形数据由版图设计端输入晶圆制造环节。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[
-  st/.style={draw, rounded corners, fill=blue!6, minimum width=2.3cm, minimum height=1.0cm, align=center, font=\small},
-  ar/.style={-{Stealth[length=2.5mm]}, thick}]
-  \node[st] (a) at (0,0) {沙子\\(二氧化硅)};
-  \node[st] (b) at (3.2,0) {提纯\\多晶硅};
-  \node[st] (c) at (6.4,0) {拉单晶\\硅锭};
-  \node[st] (d) at (9.6,0) {切片抛光\\晶圆};
-  \node[st, fill=orange!12] (e) at (9.6,-2.2) {晶圆厂加工\\(几百道工序)};
-  \node[st] (f) at (6.4,-2.2) {晶圆测试\\(CP)};
-  \node[st] (g) at (3.2,-2.2) {划片\\成一颗颗 die};
-  \node[st] (h) at (0,-2.2) {封装、成品\\测试(FT)};
+  st/.style={draw, rounded corners, fill=blue!6, minimum width=2.4cm, minimum height=1.0cm, align=center, font=\small},
+  ar/.style={-{Stealth[length=2.3mm]}, thick}]
+  \node[st] (a) at (0,0) {石英砂\\($\mathrm{SiO_2}$)};
+  \node[st] (b) at (3.2,0) {化学提纯\\电子级多晶硅};
+  \node[st] (c) at (6.4,0) {直拉法生长\\单晶硅锭};
+  \node[st] (d) at (9.6,0) {切片、研磨与\\CMP 抛光晶圆};
+  \node[st, fill=orange!12] (e) at (9.6,-2.2) {晶圆厂前/后道加工\\(数百道工序)};
+  \node[st] (f) at (6.4,-2.2) {晶圆级电性测试\\(CP)};
+  \node[st] (g) at (3.2,-2.2) {晶圆划片\\分离裸片 (die)};
+  \node[st] (h) at (0,-2.2) {封装与成品测试\\(FT)};
   \draw[ar] (a) -- (b); \draw[ar] (b) -- (c); \draw[ar] (c) -- (d);
   \draw[ar] (d) -- (e); \draw[ar] (e) -- (f); \draw[ar] (f) -- (g); \draw[ar] (g) -- (h);
-  \node[draw, dashed, fill=green!5, align=center, font=\small] (m) at (12.6,-2.2) {掩膜\\(来自设计)};
+  \node[draw, dashed, fill=green!8, align=center, font=\small, minimum width=2.3cm, minimum height=1.0cm] (m) at (12.8,-2.2) {光掩膜组\\(来自 GDSII)};
   \draw[ar, green!40!black] (m) -- (e);
 \end{tikzpicture}
-\caption{从沙子到芯片的大流程。设计公司交出的版图变成掩膜，从右边“喂”进晶圆厂}
+\caption{集成电路制造全流程。设计端交付的 GDSII 版图转化为光掩膜组输入晶圆加工环节}
 \label{s1-01:fig-overall}
 \end{figure}
 
-图~\ref{s1-01:fig-overall} 是整个过程，按顺序说一遍：
-
 \begin{enumerate}
-  \item \textbf{提纯}：沙子的主要成分是二氧化硅。把它还原、反复提纯，得到纯度极高的多晶硅（电子级硅要求“9 个 9”以上的纯度，也就是 99.9999999\%）。
-  \item \textbf{拉单晶}：把多晶硅熔化，用一小块“籽晶”慢慢旋转着往上提，硅原子按同一个方向排好队结晶，得到一根圆柱形的\textbf{单晶硅锭}（ingot）。
-  \item \textbf{切片}：把硅锭切成薄片，磨平抛光，就是\textbf{晶圆}（wafer）。现在主流的晶圆直径是 300mm（12 英寸），老一点的产线用 200mm（8 英寸）。
-  \item \textbf{晶圆厂加工}：在晶圆上反复做“镀膜—光刻—刻蚀—掺杂—清洗”，前后几百道工序，历时通常两三个月甚至更久。这是芯片制造最核心、最贵的部分。
-  \item \textbf{晶圆测试}：用探针扎在每颗芯片的焊盘上测一测，标出坏的（叫 CP，chip probing）。
-  \item \textbf{划片}：把晶圆切成一个个小方块，每一块叫一个 \textbf{die}（中文常叫“裸片”或“晶粒”）。
-  \item \textbf{封装与成品测试}：把 die 装进带引脚的外壳里，连好线，再测一遍（FT，final test），这才是我们平时见到的“芯片”。
+  \item \textbf{提纯}：将天然石英砂（$\mathrm{SiO_2}$）碳热还原并经精馏提纯，获得纯度达到 $99.9999999\%$（9N）以上的电子级多晶硅。
+  \item \textbf{单晶生长}：多晶硅在坩埚中熔融后，通过柴可拉斯基（Czochralski）直拉法沿籽晶晶向缓慢提拉结晶，形成圆柱形\textbf{单晶硅锭}（ingot）。
+  \item \textbf{晶圆制备}：将硅锭线切割为薄片，经边缘倒角、双面研磨及化学机械抛光（CMP）获得镜面级\textbf{晶圆}（wafer）。现代逻辑工艺主流晶圆直径为 300\,mm（12 英寸），部分成熟与功率工艺采用 200\,mm（8 英寸）。
+  \item \textbf{晶圆厂加工}：在晶圆表面循环执行薄膜沉积、光刻、刻蚀、离子注入、退火及 CMP 等数百道工序，逐层构建器件与金属连线，制造周期通常为 2--3 个月。
+  \item \textbf{晶圆测试（CP，Chip Probing）}：利用探针台接触每颗裸片上的测试焊盘（pad），执行基础功能与漏电筛选，标记失效裸片以指导后续分选。
+  \item \textbf{划片（Dicing）}：沿预先留设的划片槽（scribe line）将整片晶圆切割为独立的矩形芯片单元，每块称为一个\textbf{裸片}（\textbf{die}）。
+  \item \textbf{封装与成品测试（FT，Final Test）}：将合格裸片装入封装基板或引线框架并完成键合（wire bond / flip-chip bump）与塑封，随后进行全速功能、边界参数及可靠性测试，形成可焊接使用的集成电路成品。
 \end{enumerate}
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
-  \def\R{2.6}
+  \def\R{2.5}
   \fill[gray!12] (0,0) circle (\R);
   \draw[thick] (0,0) circle (\R);
   \foreach \i in {-6,...,5} {
     \foreach \j in {-6,...,5} {
-      \pgfmathsetmacro{\xa}{\i*0.42}
-      \pgfmathsetmacro{\ya}{\j*0.42}
-      \pgfmathsetmacro{\far}{max(sqrt(\xa*\xa+\ya*\ya), max(sqrt((\xa+0.42)*(\xa+0.42)+\ya*\ya), max(sqrt(\xa*\xa+(\ya+0.42)*(\ya+0.42)), sqrt((\xa+0.42)*(\xa+0.42)+(\ya+0.42)*(\ya+0.42)))))}
+      \pgfmathsetmacro{\xa}{\i*0.40}
+      \pgfmathsetmacro{\ya}{\j*0.40}
+      \pgfmathsetmacro{\far}{max(sqrt(\xa*\xa+\ya*\ya), max(sqrt((\xa+0.40)*(\xa+0.40)+\ya*\ya), max(sqrt(\xa*\xa+(\ya+0.40)*(\ya+0.40)), sqrt((\xa+0.40)*(\xa+0.40)+(\ya+0.40)*(\ya+0.40)))))}
       \ifdim \far pt < \R pt
-        \draw[fill=blue!25, draw=blue!50!black] (\xa+0.02,\ya+0.02) rectangle (\xa+0.40,\ya+0.40);
+        \draw[fill=blue!25, draw=blue!50!black] (\xa+0.02,\ya+0.02) rectangle (\xa+0.38,\ya+0.38);
       \else
-        \pgfmathsetmacro{\near}{sqrt((\xa+0.21)*(\xa+0.21)+(\ya+0.21)*(\ya+0.21))}
+        \pgfmathsetmacro{\near}{sqrt((\xa+0.20)*(\xa+0.20)+(\ya+0.20)*(\ya+0.20))}
         \ifdim \near pt < \R pt
           \begin{scope}
             \clip (0,0) circle (\R);
-            \draw[fill=red!20, draw=red!50!black] (\xa+0.02,\ya+0.02) rectangle (\xa+0.40,\ya+0.40);
+            \draw[fill=red!20, draw=red!50!black] (\xa+0.02,\ya+0.02) rectangle (\xa+0.38,\ya+0.38);
           \end{scope}
         \fi
       \fi
     }
   }
-  % notch
-  \fill[white] (0,-\R) circle (0.12);
-  \node[right, align=left, font=\small] at (3.0,1.2) {\textcolor{blue!50!black}{$\blacksquare$} 完整的 die：能用（如果没有缺陷）};
-  \node[right, align=left, font=\small] at (3.0,0.4) {\textcolor{red!50!black}{$\blacksquare$} 边缘不完整的 die：只能扔掉};
-  \node[right, align=left, font=\small] at (3.0,-0.4) {缺口（notch）：标记晶圆方向};
-  \node[right, align=left, font=\small] at (3.0,-1.2) {直径 300mm 的晶圆，示意图未按比例};
-  \draw[<->] (-\R,-\R-0.35) -- (\R,-\R-0.35) node[midway, below, font=\small] {300 mm};
+  \fill[white] (0,-\R) circle (0.11);
+  \node[right, align=left, font=\small] at (3.0,1.2) {\textcolor{blue!50!black}{$\blacksquare$} 完整矩形 die：具备封装条件（若无致命缺陷）};
+  \node[right, align=left, font=\small] at (3.0,0.4) {\textcolor{red!50!black}{$\blacksquare$} 晶圆边缘残缺 die：面积不完整，直接报废};
+  \node[right, align=left, font=\small] at (3.0,-0.4) {定位缺口（notch）：标记硅晶向以供设备对准};
+  \node[right, align=left, font=\small] at (3.0,-1.2) {标准 300\,mm 晶圆矩形阵列示意图（未按真实 die 比例）};
+  \draw[<->] (-\R,-\R-0.35) -- (\R,-\R-0.35) node[midway, below, font=\small] {300\,mm};
 \end{tikzpicture}
-\caption{一片晶圆上排满了一模一样的 die。边缘被切掉一角的 die 是废品}
+\caption{晶圆上的矩形 die 阵列排布。圆形边界处的边缘残缺 die 无法形成完整电路而损耗}
 \label{s1-01:fig-wafer}
 \end{figure}
 
-一片晶圆上会做出\textbf{几十到几千颗一模一样的芯片}，像图~\ref{s1-01:fig-wafer} 那样排成棋盘。注意圆形的边上那些被切掉一角的方块，它们是注定要扔掉的。这一点后面算成本时会用到。
+单张 300\,mm 晶圆上以矩形阵列排布数十至数千颗相同的 die（图~\ref{s1-01:fig-wafer}）。圆形边缘区域的网格被晶圆轮廓截断，成为无效边缘损耗，这是后续估算单芯片制造成本时必须扣除的几何项。
 
-\section{晶圆厂里的四个基本动作}
+\section{晶圆厂核心工艺模块}
 
-晶圆厂的几百道工序，翻来覆去就是几种基本动作的组合。我们只要知道四个：
+晶圆制造的数百道具体工序均由表~\ref{s1-01:tab-steps} 中的基础物理化学动作组合循环而成，辅以化学机械平坦化（CMP）保证多层堆叠时的表面平整度。
 
-\begin{center}
+\begin{table}[htbp]
+\centering
+\caption{晶圆制造基础工艺动作与物理机制}
+\label{s1-01:tab-steps}
 \begin{tabularx}{\textwidth}{l l X}
 \toprule
-动作 & 英文 & 大白话 \\
+工艺动作 & 英文术语 & 物理机制与工程作用 \\
 \midrule
-薄膜沉积 & deposition & 在整片晶圆表面铺一层材料（氧化物、金属等），像刷一层漆 \\
-光刻 & lithography & 用光把掩膜上的图案“印”到晶圆表面的光刻胶上，像冲照片 \\
-刻蚀 & etching & 把没被光刻胶保护的地方挖掉，像按模板雕刻 \\
-掺杂 & doping & 往硅里打进少量别的原子（硼、磷、砷等），改变硅的导电性质 \\
+薄膜沉积 & Deposition & 通过化学气相沉积（CVD）、物理气相沉积（PVD）或原子层沉积（ALD）在晶圆整面形成均匀的介质层（$\mathrm{SiO_2}$、$\mathrm{Si_3N_4}$、low-$k$）或导电层（多晶硅、W、Cu）。 \\
+光刻 & Lithography & 利用紫外光学投影系统将掩膜版图形缩微成像至晶圆表面的光刻胶层，经显影形成抗蚀保护图形。 \\
+刻蚀 & Etching & 利用等离子体轰击与化学反应（干法刻蚀）或酸碱溶液（湿法刻蚀），选择性移除未被光刻胶覆盖的目标薄膜区域。 \\
+离子注入 & Ion Implantation & 将硼（B）、磷（P）、砷（As）等杂质离子加速注入硅晶格指定深度与浓度，随后经快速热退火（RTA）激活载流子并修复晶格损伤。 \\
+化学机械平坦化 & CMP & 结合化学腐蚀与机械研磨消除前道或金属层沉积后产生的表面台阶起伏，满足后续光刻焦深要求。 \\
 \bottomrule
 \end{tabularx}
-\end{center}
+\end{table}
 
-\subsection{光刻：芯片厂的“冲照片”}
+\subsection{光学投影光刻与图案转移}
 
-光刻是最关键的一步，因为它决定了能做多细。图~\ref{s1-01:fig-litho} 是一次“图案转移”的五个步骤。
+光刻工艺决定了集成电路所能制造的最小几何特征尺寸。如图~\ref{s1-01:fig-litho} 所示，现代晶圆厂采用 4:1 步进扫描投影光刻机，配合沉积、曝光、显影、刻蚀与剥离五个环节将掩膜版图形转移至目标薄膜。
 
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[x=0.8cm,y=0.85cm]
-  \tikzset{sub/.style={fill=gray!30, draw=black}, film/.style={fill=green!30, draw=black},
+\begin{tikzpicture}[x=0.92cm, y=0.88cm]
+  % (a) Projection Lithography Optical Path
+  \begin{scope}[yshift=3.8cm]
+    \node[font=\small\bfseries, anchor=west] at (0,3.2) {(a) 缩微投影光刻光学系统};
+    % Optical column on left
+    \node[draw, fill=purple!12, minimum width=2.2cm, minimum height=0.55cm, font=\scriptsize] (src) at (3.2,2.7) {光源 ($\lambda$)};
+    \draw[fill=black] (1.3,1.85) rectangle (2.3,2.05);
+    \draw[fill=black] (2.7,1.85) rectangle (3.7,2.05);
+    \draw[fill=black] (4.1,1.85) rectangle (5.1,2.05);
+    \draw[gray, thick] (1.3,2.05) rectangle (5.1,2.18);
+    \node[font=\scriptsize, anchor=east] at (1.2,2.0) {4$\times$ 掩膜版};
+    % Projection lens
+    \draw[fill=cyan!15, draw=cyan!50!black, thick] (3.2,1.0) ellipse (1.6cm and 0.25cm);
+    \node[font=\scriptsize, anchor=east] at (1.5,1.0) {投影物镜 ($\mathrm{NA}$)};
+    % Rays
+    \draw[orange!80!black, thin] (2.5,2.42) -- (2.5,1.85) -- (2.7,1.0) -- (2.95,0.25);
+    \draw[orange!80!black, thin] (3.9,2.42) -- (3.9,1.85) -- (3.7,1.0) -- (3.45,0.25);
+    % Wafer stage
+    \draw[fill=gray!30] (1.5,-0.25) rectangle (4.9,0.05);
+    \draw[fill=green!25] (1.5,0.05) rectangle (4.9,0.18);
+    \draw[fill=red!35] (1.5,0.18) rectangle (4.9,0.32);
+    \fill[yellow!70] (2.9,0.18) rectangle (3.5,0.32);
+    \node[font=\scriptsize, anchor=east] at (1.4,0.05) {晶圆与光刻胶};
+    \draw[gray, thick] (1.3,-0.4) rectangle (5.1,-0.25);
+    \node[font=\scriptsize, align=center, anchor=north] at (3.2,-0.45) {缩微 4:1 成像};
+
+    % Right side: Rayleigh formula box
+    \node[draw, rounded corners, fill=blue!5, text width=7.4cm, align=left, font=\scriptsize, inner sep=6pt, anchor=north west] at (6.0,3.1) {
+      \textbf{瑞利判据与光刻物理极限：}\\[3pt]
+      $\displaystyle CD_{\min} = k_1 \frac{\lambda}{\mathrm{NA}}, \qquad \mathrm{DOF} = k_2 \frac{\lambda}{\mathrm{NA}^2}$\\[4pt]
+      $\bullet$ \textbf{DUV 浸没式}：$\lambda = 193\,\text{nm}$，$\mathrm{NA}=1.35$，单次曝光极限间距约 $76\text{--}80\,\text{nm}$；更小间距需借助\textbf{多重曝光}（LELE / SADP / SAQP）。\\
+      $\bullet$ \textbf{EUV}：$\lambda = 13.5\,\text{nm}$，$\mathrm{NA}=0.33$（反射式全真空光学），单次曝光即可支持 $36\,\text{nm}$ 及以下金属间距。
+    };
+  \end{scope}
+
+  % (b) 5-step pattern transfer cross-section
+  \node[font=\small\bfseries, anchor=west] at (0,2.4) {(b) 单层图形转移工艺剖面流程（以正性光刻胶为例）};
+  \tikzset{sub/.style={fill=gray!30, draw=black}, film/.style={fill=green!28, draw=black},
            pr/.style={fill=red!35, draw=black}}
   % 1 coat
   \begin{scope}[xshift=0cm]
-    \draw[sub] (0,0) rectangle (3,0.8);
-    \draw[film] (0,0.8) rectangle (3,1.2);
-    \draw[pr] (0,1.2) rectangle (3,1.6);
-    \node[font=\small, align=center] at (1.5,-0.6) {\textcircled{1} 镀膜、\\涂光刻胶};
+    \draw[sub] (0,0) rectangle (2.5,0.65);
+    \draw[film] (0,0.65) rectangle (2.5,1.05);
+    \draw[pr] (0,1.05) rectangle (2.5,1.45);
+    \node[font=\scriptsize, align=center] at (1.25,-0.55) {\textcircled{1} 薄膜沉积与\\旋涂光刻胶};
   \end{scope}
   % 2 expose
-  \begin{scope}[xshift=3.2cm]
-    \draw[sub] (0,0) rectangle (3,0.8);
-    \draw[film] (0,0.8) rectangle (3,1.2);
-    \draw[pr] (0,1.2) rectangle (3,1.6);
-    \fill[yellow!60] (1.1,1.2) rectangle (1.9,1.6);
-    \draw (1.1,1.2) rectangle (1.9,1.6);
-    \fill[black] (0,2.6) rectangle (1.1,2.8);
-    \fill[black] (1.9,2.6) rectangle (3,2.8);
-    \node[font=\scriptsize, right] at (3,2.7) {掩膜};
-    \foreach \x in {1.25,1.5,1.75} \draw[->, orange, thick] (\x,3.4) -- (\x,1.65);
-    \node[font=\small, align=center] at (1.5,-0.6) {\textcircled{2} 透过掩膜\\曝光};
+  \begin{scope}[xshift=3.1cm]
+    \draw[sub] (0,0) rectangle (2.5,0.65);
+    \draw[film] (0,0.65) rectangle (2.5,1.05);
+    \draw[pr] (0,1.05) rectangle (2.5,1.45);
+    \fill[yellow!70] (0.85,1.05) rectangle (1.65,1.45);
+    \draw (0.85,1.05) rectangle (1.65,1.45);
+    \fill[black] (0,1.85) rectangle (0.85,2.0);
+    \fill[black] (1.65,1.85) rectangle (2.5,2.0);
+    \foreach \x in {1.05,1.25,1.45} \draw[-{Stealth[length=1.4mm]}, orange!85!black, thick] (\x,2.35) -- (\x,1.48);
+    \node[font=\scriptsize, align=center] at (1.25,-0.55) {\textcircled{2} 掩膜对准\\投影曝光};
   \end{scope}
   % 3 develop
-  \begin{scope}[xshift=6.4cm]
-    \draw[sub] (0,0) rectangle (3,0.8);
-    \draw[film] (0,0.8) rectangle (3,1.2);
-    \draw[pr] (0,1.2) rectangle (1.1,1.6);
-    \draw[pr] (1.9,1.2) rectangle (3,1.6);
-    \node[font=\small, align=center] at (1.5,-0.6) {\textcircled{3} 显影：\\被照的胶溶掉};
+  \begin{scope}[xshift=6.2cm]
+    \draw[sub] (0,0) rectangle (2.5,0.65);
+    \draw[film] (0,0.65) rectangle (2.5,1.05);
+    \draw[pr] (0,1.05) rectangle (0.85,1.45);
+    \draw[pr] (1.65,1.05) rectangle (2.5,1.45);
+    \node[font=\scriptsize, align=center] at (1.25,-0.55) {\textcircled{3} 显影去除\\已曝光光刻胶};
   \end{scope}
   % 4 etch
-  \begin{scope}[xshift=9.6cm]
-    \draw[sub] (0,0) rectangle (3,0.8);
-    \draw[film] (0,0.8) rectangle (1.1,1.2);
-    \draw[film] (1.9,0.8) rectangle (3,1.2);
-    \draw[pr] (0,1.2) rectangle (1.1,1.6);
-    \draw[pr] (1.9,1.2) rectangle (3,1.6);
-    \foreach \x in {1.3,1.5,1.7} \draw[->, blue, thick] (\x,2.3) -- (\x,1.25);
-    \node[font=\small, align=center] at (1.5,-0.6) {\textcircled{4} 刻蚀：\\挖掉露出的膜};
+  \begin{scope}[xshift=9.3cm]
+    \draw[sub] (0,0) rectangle (2.5,0.65);
+    \draw[film] (0,0.65) rectangle (0.85,1.05);
+    \draw[film] (1.65,0.65) rectangle (2.5,1.05);
+    \draw[pr] (0,1.05) rectangle (0.85,1.45);
+    \draw[pr] (1.65,1.05) rectangle (2.5,1.45);
+    \foreach \x in {1.05,1.25,1.45} \draw[-{Stealth[length=1.4mm]}, blue!75!black, thick] (\x,1.85) -- (\x,1.08);
+    \node[font=\scriptsize, align=center] at (1.25,-0.55) {\textcircled{4} 各向异性\\等离子体刻蚀};
   \end{scope}
   % 5 strip
-  \begin{scope}[xshift=12.8cm]
-    \draw[sub] (0,0) rectangle (3,0.8);
-    \draw[film] (0,0.8) rectangle (1.1,1.2);
-    \draw[film] (1.9,0.8) rectangle (3,1.2);
-    \node[font=\small, align=center] at (1.5,-0.6) {\textcircled{5} 去胶：\\图案留在膜上};
+  \begin{scope}[xshift=12.4cm]
+    \draw[sub] (0,0) rectangle (2.5,0.65);
+    \draw[film] (0,0.65) rectangle (0.85,1.05);
+    \draw[film] (1.65,0.65) rectangle (2.5,1.05);
+    \node[font=\scriptsize, align=center] at (1.25,-0.55) {\textcircled{5} 剥离去胶\\图案转印完成};
   \end{scope}
   % legend
-  \begin{scope}[yshift=-2.1cm, xshift=2.5cm]
-    \draw[sub] (0,0) rectangle (0.5,0.3); \node[right,font=\small] at (0.5,0.15) {硅衬底};
-    \draw[film] (3,0) rectangle (3.5,0.3); \node[right,font=\small] at (3.5,0.15) {要做图案的薄膜};
-    \draw[pr] (7.5,0) rectangle (8,0.3); \node[right,font=\small] at (8,0.15) {光刻胶};
+  \begin{scope}[yshift=-1.6cm, xshift=3.2cm]
+    \draw[sub] (0,0) rectangle (0.45,0.28); \node[right,font=\scriptsize] at (0.5,0.14) {衬底 / 底层介质};
+    \draw[film] (3.2,0) rectangle (3.65,0.28); \node[right,font=\scriptsize] at (3.7,0.14) {目标图形薄膜};
+    \draw[pr] (6.4,0) rectangle (6.85,0.28); \node[right,font=\scriptsize] at (6.9,0.14) {光刻胶 (PR)};
   \end{scope}
 \end{tikzpicture}
-\caption{一次光刻加刻蚀：把掩膜上的图案转移到薄膜上（示意，以正性光刻胶为例）}
+\caption{缩微投影光刻光学原理与单层图形转移工艺剖面}
 \label{s1-01:fig-litho}
 \end{figure}
 
-\begin{enumerate}
-  \item 先铺一层要做图案的薄膜，上面涂一层\textbf{光刻胶}（photoresist），它是一种见光会变性的材料。
-  \item 光穿过掩膜，透明的地方光能过去，照到下面的胶；不透明的地方挡住了。
-  \item \textbf{显影}：被照过的胶被药水洗掉（正性胶的情况），胶上出现了掩膜的图案。
-  \item \textbf{刻蚀}：没有胶保护的地方，薄膜被挖掉。
-  \item 把剩下的胶洗掉，薄膜上就留下了和掩膜一样的图案。
-\end{enumerate}
+单次光刻--刻蚀循环仅能完成\textbf{单层}物理图形的转移。芯片包含数十层器件与互连结构，因此每一图形层均需独立的光掩膜与完整工艺循环。当特征间距突破 193\,nm 浸没式 DUV 的瑞利衍射极限（$CD_{\min} = k_1\lambda/\mathrm{NA}$，$k_1 \ge 0.25$）时，必须采用\textbf{多重曝光}（multiple patterning，例如 LELE 双重曝光或 SADP 自对准双重图形化）将单层密集金属拆分至两张及以上掩膜分步成型，或者直接引入 13.5\,nm EUV 光刻。这也是先进工艺节点掩膜数量与制造费用大幅攀升的直接物理原因。
 
-\textbf{每一层图案，都要一张掩膜、做一轮这样的流程。}一颗芯片有几十层，所以要几十张掩膜。
+\subsection{离子注入与晶体管阈值电压控制}
 
-光刻机能印多细，主要看光的波长。目前主力的深紫外（DUV）光刻用 193nm 波长的光，最先进的极紫外（EUV）光刻用 13.5nm 的光。用 193nm 的光印出几十纳米的线条，要靠各种技巧，其中一种叫\textbf{多重曝光}（multiple patterning）：一层图案拆成两三张掩膜分几次印。这就是为什么越先进的工艺掩膜越多、越贵。
+纯本征硅在室温下的载流子浓度极低。通过光刻胶遮挡界定注入窗口，向硅衬底高速注入三价硼（B）离子形成 P 型半导体（空穴多数载流子），或注入五价磷（P）/ 砷（As）离子形成 N 型半导体（电子多数载流子），再经快速热退火（RTA）激活杂质原子并恢复晶格周期性。NMOS 与 PMOS 晶体管的源/漏极重掺杂区（$n^+$ / $p^+$）及沟道区掺杂浓度分布均由此步骤精确控制。
 
-\subsection{掺杂：让硅“能开能关”}
+沟道掺杂剂量与栅电极功函数共同决定了晶体管的\textbf{阈值电压}（threshold voltage，$V_t$）。同一代逻辑工艺通常通过多套阈值注入掩膜提供多种 $V_t$ 规格的器件，对应标准单元库中的 LVT、RVT 与 HVT 单元族，详见《PDK、标准单元库与后端文件》一章。
 
-纯硅导电性很差。往里面打进一点硼，就变成 P 型硅；打进一点磷或砷，就变成 N 型硅。第 1 章的 NMOS、PMOS 晶体管，就是靠在不同区域做出不同类型的硅，才能实现“栅极加电压就导通”。现在最常用的掺杂方法是\textbf{离子注入}：把杂质原子加速成高速离子，像打靶一样射进硅里，哪里需要掺、哪里不要掺，同样用光刻胶挡着来控制。
+\section{前道（FEOL）与后道（BEOL）工艺分层}
 
-掺多少，会影响晶体管的\textbf{阈值电压}（threshold voltage，就是“开关打开需要的电压”）。同一个工艺里可以做出好几种阈值电压的晶体管，这就是后面单元库里 RVT、LVT、HVT 的来历，见《PDK、标准单元库与后端文件》一章。
-
-\section{前道与后道：先盖房子，再修路}
-
-晶圆厂的工序按顺序分成两大段：
+晶圆制造工艺按功能与垂直空间结构划分为两大主要阶段（其间由中道 MOL 衔接）：
 
 \begin{itemize}
-  \item \textbf{前道}（FEOL，Front-End-Of-Line）：在硅的表面做出\textbf{晶体管}本身，包括阱、源极、漏极、栅极。相当于\textbf{盖房子}。
-  \item \textbf{后道}（BEOL，Back-End-Of-Line）：在晶体管上面一层层地做\textbf{金属连线}，把几十亿个晶体管按电路图连起来。相当于\textbf{修路}。
+  \item \textbf{前道（FEOL，Front-End-Of-Line）}：在硅衬底表面制造有源器件与器件隔离结构，包括深/浅阱（N-well/P-well）、浅槽隔离（STI）、栅氧化层、栅电极及源/漏极掺杂区。
+  \item \textbf{中道（MOL，Middle-Of-Line）}：制备连接晶体管源、漏、栅端与底层金属（M1）的局部互连与垂直接触孔（Contact，钨塞工艺），在先进节点中用于缓解栅极与源漏接触区之间的微缩拥挤。
+  \item \textbf{后道（BEOL，Back-End-Of-Line）}：在层间介质（ILD）中逐层制备铜（或钴/钌）金属导线（M1 至 Mtop）及层间导电通孔（Via），实现数十亿晶体管之间的信号传输与电源分配。
 \end{itemize}
 
-（前后道之间连接晶体管和第一层金属的那一小段“接触孔”，有些资料单独叫中道 MOL，入门时可以先不管。）
-
 \begin{pitfall}
-“芯片后端设计”的“后端”和工厂的“后道 BEOL”\textbf{不是一回事}。后端设计（back-end design / physical design）是指设计流程中从网表到版图的那一段工作，它既要摆晶体管组成的单元（对应前道做的东西），也要画金属连线（对应后道做的东西）。名字像，别混了。
+物理设计中的\textbf{芯片后端设计}（back-end / physical design）与晶圆厂的\textbf{后道工艺}（BEOL）属于不同维度的划分：后端设计涵盖从门级网表到 GDSII 版图的全套 EDA 物理实现流程，其交付物既包括对应 FEOL 的标准单元/宏单元晶体管层摆放坐标，也包括对应 BEOL 的多层信号与电源布线图形。
 \end{pitfall}
 
-\subsection{芯片剖面长什么样}
+\subsection{CMOS 剖面结构与金属层叠}
 
-把芯片竖着切开，用电子显微镜看，大致是图~\ref{s1-01:fig-cross} 的样子。
+图~\ref{s1-01:fig-cross} 展示了 1P8M 工艺中一组构成 CMOS 反相器的 NMOS 与 PMOS 晶体管及其上方 8 层金属互连的典型垂直剖面。
 
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[x=0.95cm,y=0.95cm]
-  % substrate
-  \fill[gray!25] (0,0) rectangle (12,1.2);
-  \node[font=\small] at (0.9,0.4) {硅衬底};
-  % wells & S/D
-  \fill[red!15] (1.0,0.7) rectangle (5.6,1.2);
-  \fill[blue!15] (6.4,0.7) rectangle (11.0,1.2);
-  \node[font=\scriptsize] at (3.3,0.5) {P 阱};
-  \node[font=\scriptsize] at (8.7,0.5) {N 阱};
-  \foreach \x in {1.6,4.0} \fill[blue!45] (\x,0.95) rectangle (\x+1.0,1.2);
-  \foreach \x in {7.0,9.4} \fill[red!45] (\x,0.95) rectangle (\x+1.0,1.2);
-  % gates
-  \fill[orange!70] (2.75,1.25) rectangle (3.85,1.55);
-  \fill[orange!70] (8.15,1.25) rectangle (9.25,1.55);
-  \node[font=\scriptsize] at (3.3,1.75) {栅极};
-  \node[font=\scriptsize] at (8.7,1.75) {栅极};
-  \node[font=\scriptsize] at (3.3,0.15) {NMOS};
-  \node[font=\scriptsize] at (8.7,0.15) {PMOS};
-  % contacts
-  \foreach \x in {2.0,4.4,7.4,9.8} \fill[gray!70] (\x,1.2) rectangle (\x+0.2,2.2);
-  % metal layers: k / bottom y / thickness / block width / pitch
-  \foreach \k/\y/\t/\w/\p in {1/2.2/0.25/0.45/0.8, 2/2.75/0.25/0.45/0.8, 3/3.3/0.25/0.45/0.8, 4/3.85/0.25/0.45/0.8, 5/4.4/0.25/0.45/0.8, 6/4.95/0.45/0.9/1.6, 7/5.8/0.45/0.9/1.6, 8/6.65/0.8/1.8/3.2} {
-    \pgfmathtruncatemacro{\nmax}{floor((11.6-0.3-\w)/\p)}
+\begin{tikzpicture}[x=0.88cm, y=0.88cm]
+  % Substrate & Wells & STI
+  \fill[gray!22] (2.8,0) rectangle (11.2,1.3);
+  \node[font=\scriptsize] at (7.0,0.28) {P 型硅衬底 (P-Substrate)};
+  % Wells
+  \fill[red!14] (3.3,0.6) rectangle (6.5,1.3);
+  \fill[blue!14] (7.5,0.6) rectangle (10.7,1.3);
+  \node[font=\scriptsize] at (4.9,0.75) {P 阱 (P-Well)};
+  \node[font=\scriptsize] at (9.1,0.75) {N 阱 (N-Well)};
+  % STI trenches
+  \fill[cyan!22, draw=cyan!50!black] (2.8,0.85) rectangle (3.4,1.3);
+  \fill[cyan!22, draw=cyan!50!black] (6.4,0.85) rectangle (7.6,1.3);
+  \fill[cyan!22, draw=cyan!50!black] (10.6,0.85) rectangle (11.2,1.3);
+  \node[font=\scriptsize, cyan!60!black] at (7.0,1.08) {STI};
+  % Source / Drain S/D
+  \foreach \x in {3.6,5.4} \fill[blue!45, draw=blue!70!black] (\x,1.05) rectangle (\x+0.7,1.3);
+  \foreach \x in {7.9,9.7} \fill[red!45, draw=red!70!black] (\x,1.05) rectangle (\x+0.7,1.3);
+  \node[font=\scriptsize] at (3.95,1.18) {$n^+$};
+  \node[font=\scriptsize] at (5.75,1.18) {$n^+$};
+  \node[font=\scriptsize] at (8.25,1.18) {$p^+$};
+  \node[font=\scriptsize] at (10.05,1.18) {$p^+$};
+  % Gate dielectric & Gates
+  \fill[yellow!60] (4.45,1.3) rectangle (5.35,1.38);
+  \fill[orange!75, draw=orange!60!black] (4.45,1.38) rectangle (5.35,1.72);
+  \fill[yellow!60] (8.65,1.3) rectangle (9.55,1.38);
+  \fill[orange!75, draw=orange!60!black] (8.65,1.38) rectangle (9.55,1.72);
+  \node[font=\scriptsize, above] at (4.9,1.72) {栅极};
+  \node[font=\scriptsize, above] at (9.1,1.72) {栅极};
+  \node[font=\scriptsize] at (4.9,1.54) {\tiny NMOS};
+  \node[font=\scriptsize] at (9.1,1.54) {\tiny PMOS};
+
+  % ILD frame
+  \draw[gray!70, fill=gray!5] (2.8,1.3) -- (2.8,7.95) -- (11.2,7.95) -- (11.2,1.3);
+  % Re-draw gates and contacts on top of ILD fill
+  \fill[yellow!60] (4.45,1.3) rectangle (5.35,1.38);
+  \fill[orange!75, draw=orange!60!black] (4.45,1.38) rectangle (5.35,1.72);
+  \fill[yellow!60] (8.65,1.3) rectangle (9.55,1.38);
+  \fill[orange!75, draw=orange!60!black] (8.65,1.38) rectangle (9.55,1.72);
+  \node[font=\scriptsize] at (4.9,1.92) {栅极 (NMOS)};
+  \node[font=\scriptsize] at (9.1,1.92) {栅极 (PMOS)};
+
+  % MOL Contacts
+  \foreach \x in {3.85,5.65,8.15,9.95} \fill[gray!70, draw=black!60] (\x,1.3) rectangle (\x+0.2,2.35);
+
+  % Metal layers: k / bottom y / thickness / block width / pitch
+  \foreach \k/\y/\t/\w/\p in {1/2.35/0.26/0.45/0.8, 2/2.9/0.26/0.45/0.8, 3/3.45/0.26/0.45/0.8, 4/4.0/0.26/0.45/0.8, 5/4.55/0.26/0.45/0.8, 6/5.1/0.44/0.9/1.6, 7/5.95/0.44/0.9/1.6, 8/6.8/0.75/1.8/3.2} {
+    \pgfmathtruncatemacro{\nmax}{floor((10.9-3.1-\w)/\p)}
     \foreach \n in {0,...,\nmax} {
-      \fill[yellow!55!orange, draw=orange!60!black] ({0.3+\n*\p},\y) rectangle ({0.3+\n*\p+\w},\y+\t);
+      \fill[yellow!55!orange, draw=orange!65!black] ({3.1+\n*\p},\y) rectangle ({3.1+\n*\p+\w},\y+\t);
     }
-    \node[font=\scriptsize, right] at (12.05,\y+\t/2) {M\k};
+    \node[font=\scriptsize, right] at (11.25,\y+\t/2) {M\k};
   }
-  % a via stack connecting contact at x=2.0..2.2 upward
-  \foreach \ya/\yb in {2.45/2.75, 3.0/3.3, 3.55/3.85, 4.1/4.4, 4.65/4.95, 5.4/5.8, 6.25/6.65} \fill[gray!70] (2.0,\ya) rectangle (2.2,\yb);
-  \draw[red, thick, dashed, rounded corners] (1.75,1.15) rectangle (2.45,7.5);
-  \node[font=\scriptsize, red, align=center, fill=white, inner sep=1pt] at (3.6,7.85) {一串通孔把晶体管连到 M8};
-  \draw[gray] (0,1.2) rectangle (12,7.6);
-  % braces
-  \draw[decorate, decoration={brace, amplitude=6pt}] (-0.2,0.0) -- (-0.2,2.2) node[midway, left=8pt, align=right, font=\small] {前道 FEOL\\晶体管};
-  \draw[decorate, decoration={brace, amplitude=6pt}] (-0.2,2.25) -- (-0.2,7.6) node[midway, left=8pt, align=right, font=\small] {后道 BEOL\\金属互连};
-  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.8,2.2) -- (12.8,4.65) node[midway, right=6pt, align=left, font=\scriptsize] {细线层};
-  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.8,4.95) -- (12.8,6.25) node[midway, right=6pt, align=left, font=\scriptsize] {中等层};
-  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.8,6.65) -- (12.8,7.45) node[midway, right=6pt, align=left, font=\scriptsize] {粗线层};
+  % Via stack V1..V7 at x=3.85..4.05
+  \foreach \ya/\yb in {2.61/2.9, 3.16/3.45, 3.71/4.0, 4.26/4.55, 4.81/5.1, 5.54/5.95, 6.39/6.8} {
+    \fill[gray!75, draw=black!60] (3.85,\ya) rectangle (4.05,\yb);
+  }
+  \draw[red!80!black, thick, dashed] (3.65,1.25) rectangle (4.25,7.6);
+  \node[font=\scriptsize, red!80!black, align=center, fill=white, inner sep=1.5pt] at (5.3,8.25) {Contact + V1--V7 垂直通孔栈};
+
+  % Left braces: FEOL / MOL / BEOL
+  \draw[decorate, decoration={brace, amplitude=5pt}] (2.6,0.0) -- (2.6,1.72) node[midway, left=6pt, align=right, font=\small] {FEOL (前道)\\晶体管与 STI};
+  \draw[decorate, decoration={brace, amplitude=4pt}] (2.6,1.76) -- (2.6,2.35) node[midway, left=6pt, align=right, font=\small] {MOL (接触孔)};
+  \draw[decorate, decoration={brace, amplitude=5pt}] (2.6,2.39) -- (2.6,7.95) node[midway, left=6pt, align=right, font=\small] {BEOL (后道)\\金属互连};
+
+  % Right braces: Metal tiers
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.0,2.35) -- (12.0,4.81) node[midway, right=6pt, align=left, font=\scriptsize] {局部细线层\\(M1--M5)};
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.0,5.1) -- (12.0,6.39) node[midway, right=6pt, align=left, font=\scriptsize] {半全局层\\(M6--M7)};
+  \draw[decorate, decoration={brace, amplitude=4pt, mirror}] (12.0,6.8) -- (12.0,7.55) node[midway, right=6pt, align=left, font=\scriptsize] {全局粗线层\\(M8 / PDN)};
 \end{tikzpicture}
-\caption{芯片剖面示意（1P8M：一层多晶硅栅极，8 层金属）。灰色小柱是接触孔和通孔（via）。层数、厚度不按比例}
+\caption{CMOS 1P8M 工艺剖面结构（层数与垂直厚度未按真实比例绘制，硅衬底上方填充 ILD 绝缘介质）}
 \label{s1-01:fig-cross}
 \end{figure}
 
-从下往上看：
-
+由底层向上观察该三维互连层级，互连电阻电容的几何缩放规律直接约束物理布线策略：
 \begin{itemize}
-  \item \textbf{最底下是晶体管}：一个 NMOS、一个 PMOS（正好组成第 1 章的反相器）。蓝色、红色小块是源极和漏极，橙色是栅极。
-  \item \textbf{接触孔}（contact）把晶体管的源、漏、栅接到第一层金属上。
-  \item \textbf{金属层}从 M1 一直往上到 M8，层和层之间用\textbf{通孔}（via）上下连接。
-  \item \textbf{越往上的金属越粗、越厚、间距越大}。下面几层又细又密，用来连附近的单元；上面几层又粗又宽，电阻小，用来走长距离的线和电源。
+  \item \textbf{底层器件与隔离}：P 阱与 N 阱之间由填充二氧化硅的\textbf{浅槽隔离}（STI）隔开，防止相邻 NMOS 与 PMOS 之间产生漏电或闩锁效应（latch-up）。接触孔（Contact）负责将源、漏、栅连接至 M1。
+  \item \textbf{互连金属层分级}：从 M1 向上至 M8，导线宽度 $W$、金属厚度 $T$ 与线间距 $S$ 逐层增大，层间通过垂直\textbf{通孔}（via）互连。
+  \item \textbf{电阻与延时权衡}：金属方块电阻 $R_{\square} = \rho / T$ 随厚度增大而下降，单位长度电阻 $R' = R_{\square} / W$ 在上层金属显著降低，同时较大的线间距减小了相邻耦合电容。因此：
+    \begin{itemize}
+      \item \textbf{下层细金属（M1--M5）}：间距最密，布线轨道资源丰富，但单位长度电阻大，用于标准单元内部连接及相邻单元之间的短距局部信号布线；
+      \item \textbf{上层粗金属（M6--M8）}：电阻率与 $RC$ 延迟低、载流能力强，用于长距离跨模块关键信号、时钟树主干以及芯片电源分配网络（PDN）。信号从底层引脚攀升至高层金属需串联多层通孔栈，会引入额外的通孔接触电阻 $R_{\text{via}}$，因此短距信号通常留在低层金属以减少换层开销。
+    \end{itemize}
 \end{itemize}
-
-打个比方：下层金属是小区里的小路，四通八达但窄；上层金属是高速公路，宽、快，但出入口（通孔）少，不能随便上下。后端里“布线”一步要解决的就是\textbf{每根线走哪一层、怎么拐弯、在哪里打通孔}，见《布线 Routing 与设计规则》一章。
 
 \begin{keypoint}
-后端工程师交出的版图，\textbf{一大半的图案是后道的金属和通孔}。晶体管本身已经由单元库画好了（见下一章和《PDK、标准单元库与后端文件》），后端主要负责“把单元摆好”和“把线连好”。
+后端版图中绝大多数几何图形属于 BEOL 金属层与通孔层。晶体管级图形已封装于标准单元库与宏单元的 GDSII 中，物理实现工具的核心任务是确定单元摆放坐标，并在满足设计规则的前提下优化各金属层的互连拓扑。
 \end{keypoint}
 
-\subsection{“1P8M”是什么意思}
+\subsection{金属栈命名规则：\code{1P8M} 解析}
 
-工作区 \code{tensor\_slice} 的综合结果里写着库是“SMIC 28 nm HDC30P140 RVT standard cells, 1P8M”。其中 \textbf{1P8M} 就是描述这种“楼层结构”的：
-
-\begin{center}
-\begin{tabular}{lll}
-\toprule
-写法 & 含义 & 说明 \\
-\midrule
-1P & 1 层多晶硅（poly） & 早期栅极用多晶硅做，所以“P”层基本就是栅极层 \\
-8M & 8 层金属（metal） & M1 到 M8，图~\ref{s1-01:fig-cross} 画的就是这种 \\
-\bottomrule
-\end{tabular}
-\end{center}
-
-几点补充：
-
-\begin{itemize}
-  \item 28nm 及更先进的工艺，栅极多数已经改用金属做（高 k 金属栅，HKMG），但习惯上仍然叫“1P”。
-  \item 金属层数\textbf{不是工艺固定死的}，同一个工艺往往有多种层数可选（比如 1P6M、1P8M、1P10M），层数越多越好布线，但每多一层就要多几张掩膜、多几道工序，成本更高。例如有拆解报告指出，同为台积电 28nm 的不同芯片用了 11 层或 12 层金属。
-  \item 后端工具要知道有几层金属、每层多宽多密，这些信息写在 tech LEF 文件里，见《PDK、标准单元库与后端文件》一章。
-\end{itemize}
-
-\section{“28nm”到底是什么的 28 纳米}
-
-\subsection{一个容易误会的名字}
-
-很多人以为“28nm 工艺”就是“晶体管做到 28 纳米”。其实\textbf{早就不是了}。
-
-在很早以前（大约上世纪 90 年代以前），工艺名字确实对应芯片上某个真实尺寸，比如晶体管的栅极长度。后来各种尺寸缩小的速度不再一样，名字和实际尺寸就慢慢脱钩了。到今天，“28nm”“7nm”“3nm”只是一代代工艺的\textbf{代号}，而且不同厂家的同名工艺也不能直接比。
-
-那真实尺寸看什么？后端最关心两个间距（pitch，相邻两条线中心到中心的距离），图~\ref{s1-01:fig-pitch} 画出了它们：
-
-\begin{itemize}
-  \item \textbf{栅极间距}（contacted poly pitch，CPP）：相邻两根栅极的中心距。它决定了单元能做多窄。
-  \item \textbf{最小金属间距}（minimum metal pitch，MMP）：最密那层金属相邻两条线的中心距。它决定了线能排多密、单元能做多矮。
-\end{itemize}
-
-\begin{figure}[htbp]
-\centering
-\begin{tikzpicture}[x=1cm,y=1cm]
-  % gates vertical
-  \foreach \i in {0,...,4} {
-    \fill[orange!60] (1+\i*1.6,0) rectangle (1.3+\i*1.6,4.2);
-  }
-  % metal horizontal
-  \foreach \j in {0,...,5} {
-    \fill[blue!35, opacity=0.8] (0.3,0.35+\j*0.65) rectangle (8.4,0.6+\j*0.65);
-  }
-  % CPP arrow
-  \draw[<->, thick] (1.15,4.45) -- (2.75,4.45) node[midway, above, font=\small] {栅极间距 CPP};
-  % metal pitch arrow
-  \draw[<->, thick] (8.7,0.475) -- (8.7,1.125) node[midway, right, font=\small] {金属间距};
-  \node[font=\small, anchor=west] at (0.3,-0.5) {\textcolor{orange!80!black}{$\blacksquare$} 栅极（竖着排）\quad \textcolor{blue!60}{$\blacksquare$} 金属线（横着排）};
-  \node[font=\small, anchor=west] at (0.3,-1.0) {ASAP7（“7nm”预测工艺）：CPP = 54nm，M2 间距 = 36nm};
-\end{tikzpicture}
-\caption{俯视图：栅极间距和金属间距。真实芯片上没有任何一个尺寸叫“7nm”或“28nm”}
-\label{s1-01:fig-pitch}
-\end{figure}
-
-\subsection{几个查得到的真实数字}
+工作区 \code{tensor\_slice} 综合报告显示的工艺库标识为 \code{SMIC 28 nm HDC30P140 RVT standard cells, 1P8M}。其中的 \code{1P8M} 定义了该工艺的垂直层叠配置：
 
 \begin{center}
-\begin{tabularx}{\textwidth}{l l X}
+\begin{tabularx}{\textwidth}{llX}
 \toprule
-工艺名 & 真实尺寸 & 来源 \\
+代号 & 含义 & 工程说明 \\
 \midrule
-台积电 28nm & 栅极间距约 120nm & TechInsights 对多款 28nm 芯片的拆解测量 \\
-ASAP7（7nm 预测 PDK） & CPP = 54nm，M1–M3 金属间距 36nm & Clark 等，Microelectronics Journal，2016 \\
+\code{1P} & 1 层栅极（Poly） & 沿袭早期多晶硅栅极命名习惯，28\,nm 及以下 HKMG 金属栅仍记为 \code{1P} \\
+\code{8M} & 8 层金属（Metal） & 包含 M1 至 M8 共 8 层导电金属及中间 7 层通孔（V1--V7） \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
-看到了吧：“28nm”工艺的栅极间距是 120nm 左右，“7nm”工艺的金属间距是 36nm，\textbf{没有一个数字是名字里那个}。ASAP7 是亚利桑那州立大学和 ARM 合作做的一套“预测型”7nm 工艺设计包，不对应哪家真实工厂，但尺寸是按当时真实 7nm 工艺的水平估的，可以公开下载，本书后面会经常用它。
+同一代半导体工艺往往提供多种金属层选项（例如 1P6M、1P8M、1P10M）。增加顶部粗金属层可显著改善长距离布线资源与电源网络压降（IR drop），但每增加一层金属至少增加 2 张掩膜（1 层金属 + 1 层通孔）及对应沉积/CMP/刻蚀工序，直接推高晶圆加工成本。例如拆解分析表明，同属台积电 28\,nm 节点的不同商用 SoC 分别选用过 11 层或 12 层金属栈。各金属层的精确厚度、最小宽度与间距均定义在工艺库的 tech LEF 文件中。
 
-\begin{keypoint}
-工艺名字是“第几代”的代号，不是尺寸。比较工艺能做多密，要看 CPP、金属间距、单元高度、SRAM 单元面积这些真实数字。对后端来说，真正影响工作的是\textbf{单元库里单元的尺寸和 tech LEF 里各层金属的间距}。
-\end{keypoint}
+\section{工艺节点命名与实际几何特征尺寸}
 
-\subsection{工艺越先进，好在哪里}
+\subsection{节点代号与特征尺寸的脱钩}
 
-虽然名字不是尺寸，但新一代工艺通常确实：
+20 世纪 90 年代以前，工艺节点名称（如 $0.5\,\mu\text{m}$、$0.18\,\mu\text{m}$）大致对应晶体管的实际最小物理栅极长度（gate length）。此后由于短沟道效应与光刻限制，晶体管各几何参数不再等比例微缩（Dennard 缩放定律失效），自 28\,nm 及 FinFET（16/14\,nm、7\,nm）时代起，28\,nm、7\,nm、3\,nm 已演变为区分工艺代际的商业代号，且不同晶圆厂的同名节点在密度和电学性能上并无统一标准。
+
+在物理设计层面，真正决定芯片晶体管密度与布线密度的核心几何参数是以下两个周期性中心距（pitch，图~\ref{s1-01:fig-pitch}）：
 
 \begin{itemize}
-  \item \textbf{更密}：同样的电路面积更小，一片晶圆能出更多颗；
-  \item \textbf{更快、更省电}：晶体管更小，电容更小（回忆 $\text{延迟} \approx R\times C$），工作电压也更低（回忆 $P \propto CV^2f$）。
+  \item \textbf{栅极间距（CPP，Contacted Poly Pitch）}：相邻两根晶体管栅极的中心距，决定了标准单元在水平方向上的最小宽度步进（即单元 site 宽度）。
+  \item \textbf{最小金属间距（MMP，Minimum Metal Pitch）}：最密集信号金属层（通常为 M1 或 M2）相邻两条导线的中心距，决定了布线轨道（track）密度及标准单元高度。
 \end{itemize}
 
-代价是：每片晶圆更贵、掩膜更贵、设计规则更复杂。这就引出了下一节：成本。
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm, y=1cm]
+  \foreach \i in {0,...,4} {
+    \fill[orange!60] (1+\i*1.6,0) rectangle (1.3+\i*1.6,4.0);
+  }
+  \foreach \j in {0,...,5} {
+    \fill[blue!35, opacity=0.8] (0.3,0.3+\j*0.63) rectangle (8.4,0.55+\j*0.63);
+  }
+  \draw[<->, thick] (1.15,4.25) -- (2.75,4.25) node[midway, above, font=\small] {栅极间距 CPP};
+  \draw[<->, thick] (8.65,0.425) -- (8.65,1.055) node[midway, right, font=\small] {最小金属间距 MMP};
+  \node[font=\small, anchor=west] at (0.3,-0.45) {\textcolor{orange!80!black}{$\blacksquare$} 晶体管栅极（竖向等距排列）\quad \textcolor{blue!60}{$\blacksquare$} 底层金属线（横向等距排列）};
+  \node[font=\small, anchor=west] at (0.3,-0.95) {ASAP7（7\,nm 预测工艺）：CPP = 54\,nm，M1--M3 金属间距 = 36\,nm};
+\end{tikzpicture}
+\caption{工艺真实特征尺寸俯视图：CPP 与最小金属间距 MMP}
+\label{s1-01:fig-pitch}
+\end{figure}
 
-\section{die、晶圆、良率：面积就是钱}
+\subsection{典型工艺的实测几何参数}
 
-\subsection{一片晶圆能切多少颗}
+\begin{center}
+\begin{tabularx}{\textwidth}{l l X}
+\toprule
+工艺节点标识 & 实测或定义几何参数 & 来源 \\
+\midrule
+台积电 28\,nm & 栅极间距 $\mathrm{CPP} \approx 120\,\text{nm}$ & TechInsights 对多款 28\,nm 商用芯片的逆向拆解测量 \\
+ASAP7（7\,nm 预测 PDK） & $\mathrm{CPP} = 54\,\text{nm}$，M1--M3 $\mathrm{MMP} = 36\,\text{nm}$ & Clark 等，\textit{Microelectronics Journal}，2016 \\
+\bottomrule
+\end{tabularx}
+\end{center}
 
-先算最理想的情况：300mm 晶圆面积是
+上述数据表明，28\,nm 工艺的栅极中心距约为 120\,nm，而 7\,nm 工艺的最小金属间距为 36\,nm，均与节点代号数值不等。ASAP7 是亚利桑那州立大学与 ARM 合作发布的 7\,nm 预测型工艺设计包，基于当年行业对 7\,nm FinFET 的几何规格假设构建并公开，本书后续实战章节将采用该工艺平台进行演示。
+
+\begin{keypoint}
+工艺节点代号仅标识技术代际，不代表器件实际物理尺寸。评估工艺密度的工程指标为 CPP、MMP、标准单元高度（track 数）以及 SRAM 位单元面积；对物理实现而言，直接约束工具行为的是标准单元库尺寸与 tech LEF 中的各层几何规则。
+\end{keypoint}
+
+\subsection{工艺微缩的 PPA 收益与代价}
+
+尽管节点名称与几何尺寸脱钩，每一代先进工艺的推进仍带来显著的综合性能改善：
+\begin{itemize}
+  \item \textbf{更高集成度（Area）}：更小的 CPP 与 MMP 缩小标准单元面积，同等逻辑规模下裸片面积显著下降；
+  \item \textbf{更低延迟与动态功耗（Performance / Power）}：器件沟道长度与结电容减小使负载电容 $C$ 下降，加速开关速度（$t_d \approx R \cdot C$）；同时工作电压 $V_{DD}$ 降低，按 $P_{\text{dyn}} \propto C V_{DD}^2 f$ 显著压缩动态功耗。
+\end{itemize}
+对应的工程代价是：单晶圆制造价格、全套光掩膜费用与设计规则复杂度（如多重曝光、FinFET 量子化宽度约束、天线效应及电迁移限制）呈非线性上升。
+
+\section{裸片数量、良率模型与制造成本分析}
+
+\subsection{每片晶圆的理论裸片数（DPW）}
+
+直径为 $d = 300\,\text{mm}$ 的圆形晶圆总面积为
 \[
-\pi \times \left(\frac{300}{2}\right)^2 \approx 70\,686\ \text{mm}^2 .
+A_{\text{wafer}} = \pi \left(\frac{d}{2}\right)^2 = \pi \times 150^2 \approx 70\,686\ \text{mm}^2.
 \]
-如果一颗 die 是 $10\,\text{mm} \times 10\,\text{mm} = 100\,\text{mm}^2$，直接相除得到 707 颗。但圆形边上有一圈放不下完整方块（图~\ref{s1-01:fig-wafer} 里的红色），要扣掉。常用的估算公式是：
+若单颗裸片尺寸为 $10\,\text{mm} \times 10\,\text{mm} = 100\,\text{mm}^2$，简单面积相除可得 $706.9$ 颗。但矩形 die 阵列排布无法填满圆形边界（图~\ref{s1-01:fig-wafer} 红色边缘区域），必须扣除边缘几何损耗，行业常用的近似解析式为：
 
 \begin{keypoint}
 \[
-\text{每片晶圆的 die 数} \;\approx\; \frac{\pi (d/2)^2}{A} \;-\; \frac{\pi d}{\sqrt{2A}}
+\mathrm{DPW} \;\approx\; \frac{\pi (d/2)^2}{A} \;-\; \frac{\pi d}{\sqrt{2A}}
 \]
-其中 $d$ 是晶圆直径，$A$ 是一颗 die 的面积。第一项是“面积相除”，第二项是边缘浪费的估计。
+其中 $d$ 为晶圆直径，$A$ 为单颗裸片面积（单位一致，如 mm 与 mm$^2$）。第一项为理想面积比，第二项估算圆周边界截断损失的矩形 die 数量。
 \end{keypoint}
 
-代入 $d=300\,\text{mm}$，$A=100\,\text{mm}^2$：
+代入 $d = 300\,\text{mm}$、$A = 100\,\text{mm}^2$：
 \[
-\frac{70\,686}{100} - \frac{3.1416\times 300}{\sqrt{200}} = 706.9 - \frac{942.5}{14.14} = 706.9 - 66.6 \approx 640 \ \text{颗}
+\mathrm{DPW} \approx \frac{70\,686}{100} - \frac{3.1416 \times 300}{\sqrt{200}} = 706.9 - \frac{942.5}{14.14} = 706.9 - 66.6 \approx 640\ \text{颗}.
 \]
+实际制造中还需扣除晶圆最外圈（edge exclusion，约 2--3\,mm）、划片槽宽度及晶圆测试结构（PCM/TEG）占用的面积，真实可用数量略低于公式估算值。
 
-（这个公式是估算，实际还要扣掉划片槽、晶圆边上不能用的一圈、测试用的图形等，真实数字会少一些。）
+\subsection{随机缺陷与泊松良率模型}
 
-\subsection{良率：不是每颗都能用}
+晶圆制造过程中不可避免存在随机颗粒污染或局部图形缺陷。当一个致命缺陷落在某颗 die 的有效电路区域内时，该裸片失效。合格裸片占总切割裸片的比例称为\textbf{良率}（\textbf{yield}，$Y$）。
 
-晶圆厂再干净，晶圆上也总会落一些随机的\textbf{缺陷}（灰尘、杂质、图案没印好）。一颗 die 上只要有一个致命缺陷，这颗就坏了。能用的 die 占比叫\textbf{良率}（yield）。
-
-最简单的良率模型（泊松模型）是：
+假设致命缺陷在晶圆表面服从均匀随机分布，平均缺陷密度为 $D_0$（单位：个/cm$^2$），则面积为 $A$（单位：cm$^2$）的裸片包含零个致命缺陷的概率由\textbf{泊松良率模型}给出：
 
 \begin{keypoint}
 \[
 Y = e^{-D_0 \cdot A}
 \]
-$D_0$ 是缺陷密度（每平方厘米平均几个致命缺陷），$A$ 是 die 面积（单位换成 cm$^2$）。面积越大，碰上缺陷的概率越大，良率\textbf{指数式}下降。
+其中 $D_0$ 为单位面积致命缺陷数（cm$^{-2}$），$A$ 为单颗裸片面积（cm$^2$）。良率随芯片面积呈\textbf{指数衰减}。
 \end{keypoint}
 
-更精细的模型（如 Murphy 模型、负二项模型）会给出比泊松稍乐观的数，但趋势一样。图~\ref{s1-01:fig-defect} 直观地说明了为什么大芯片吃亏：同样的 12 个缺陷，撒在小 die 的晶圆上只坏了一小部分，撒在大 die 的晶圆上，坏掉的比例就大多了。
+实际晶圆上的缺陷往往存在空间聚集效应（clustering），工程中常使用更贴近实测分布的 Murphy 模型或负二项分布模型 $Y_{\text{NB}} = \left(1 + \frac{D_0 A}{\alpha}\right)^{-\alpha}$（其中 $\alpha$ 为聚集度参数，典型值 $2\text{--}4$；当 $\alpha \to \infty$ 时退化为泊松模型）。各类模型均表明同一趋势：在相同缺陷密度下，大面积 die 捕获缺陷的概率显著高于小 die（图~\ref{s1-01:fig-defect}）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
   \def\R{2.1}
   \def\defects{0.3/1.2,-1.1/0.5,1.4/-0.6,-0.4/-1.3,0.9/0.4,-1.5/-0.5,0.1/-0.2,1.2/1.3,-0.7/1.5,0.6/-1.6,-1.6/1.0,1.7/0.3}
-  \foreach \cx/\s/\lab in {0/0.42/小 die：坏的比例低, 6.5/1.05/大 die：坏的比例高} {
+  \foreach \cx/\s/\lab in {0/0.42/小面积 die：失效率低, 6.5/1.05/大面积 die：失效率高} {
     \begin{scope}[xshift=\cx cm]
       \fill[gray!10] (0,0) circle (\R); \draw[thick] (0,0) circle (\R);
       \begin{scope}
@@ -422,7 +449,6 @@ $D_0$ 是缺陷密度（每平方厘米平均几个致命缺陷），$A$ 是 die
         \foreach \i in {-\nmax,...,\nmax} \foreach \j in {-\nmax,...,\nmax} {
           \draw[blue!50!black, fill=blue!15] (\i*\s,\j*\s) rectangle (\i*\s+\s,\j*\s+\s);
         }
-        % shade bad dies
         \foreach \px/\py in \defects {
           \pgfmathsetmacro{\bi}{floor(\px/\s)}
           \pgfmathsetmacro{\bj}{floor(\py/\s)}
@@ -434,233 +460,214 @@ $D_0$ 是缺陷密度（每平方厘米平均几个致命缺陷），$A$ 是 die
     \end{scope}
   }
 \end{tikzpicture}
-\caption{同样 12 个缺陷（黑点）。缺陷落在哪颗 die 上，那颗就坏了（红色）。die 越大，坏掉的比例越高}
+\caption{相同 12 个随机缺陷（黑点）在不同裸片尺寸下的良率差异。红色表示因命中缺陷而失效的 die}
 \label{s1-01:fig-defect}
 \end{figure}
 
-\subsection{算一算：每颗芯片的制造成本}
+\subsection{单颗裸片制造成本定量分析}
 
-下面用一组\textbf{示意数字}走一遍完整的算法。假设：
-
+设定一组典型参考参数进行定量评估：
 \begin{itemize}
-  \item 晶圆直径 300mm，一片加工好的晶圆 3000 美元（示意。公开估算中，台积电 16/12nm 晶圆约 4000 美元、7nm 约 9300 美元、5nm 约 17000 美元，来自 CSET 2020 年报告）；
-  \item 缺陷密度 $D_0 = 0.1$ 个/cm$^2$（示意，成熟工艺的量级）。
+  \item 晶圆直径 $d = 300\,\text{mm}$，单片加工晶圆价格 $C_{\text{wafer}} = 3000\,\text{USD}$（示意基准；CSET 2020 年报告估算台积电 16/12\,nm 晶圆约 4000 美元、7\,nm 约 9300 美元、5\,nm 约 17000 美元）；
+  \item 成熟工艺典型缺陷密度 $D_0 = 0.1\,\text{cm}^{-2}$。
 \end{itemize}
 
 \begin{center}
 \begin{tabular}{rrrrr}
 \toprule
-die 面积 & 每片 die 数 & 良率 $e^{-D_0A}$ & 好 die 数 & 每颗好 die 成本 \\
+die 面积 $A$ & 每片 die 数（DPW） & 良率 $e^{-D_0 A}$ & 合格 die 数 & 单颗合格 die 晶圆成本 \\
 \midrule
-25 mm$^2$  & 2694 & 97.5\% & 2628 & \$1.14 \\
-100 mm$^2$ & 640  & 90.5\% & 579  & \$5.18 \\
-400 mm$^2$ & 143  & 67.0\% & 96   & \$31.2 \\
-814 mm$^2$ & 63   & 44.3\% & 28   & \$107 \\
+25\,mm$^2$  & 2694 & 97.5\% & 2628 & \$1.14 \\
+100\,mm$^2$ & 640  & 90.5\% & 579  & \$5.18 \\
+400\,mm$^2$ & 143  & 67.0\% & 96   & \$31.25 \\
+814\,mm$^2$ & 63   & 44.3\% & 28   & \$107.14 \\
 \bottomrule
 \end{tabular}
 \end{center}
 
-（表中“每颗好 die 成本”$=$ 晶圆价格 $\div$ 好 die 数，只算了晶圆，没算测试、封装。）
+（表中单颗成本按 $C_{\text{wafer}} / (\mathrm{DPW} \cdot Y)$ 计算，未计入掩膜分摊、CP/FT 测试及封装成本。）
 
-仔细看这张表：
-
-\begin{itemize}
-  \item 面积从 100 变成 400 mm$^2$（4 倍），每颗成本从 5.18 变成 31.2 美元（\textbf{6 倍}）。
-  \item 面积再翻一倍到 814 mm$^2$，成本又翻了 3 倍多。
-\end{itemize}
-
-这就是为什么说\textbf{面积就是钱}，而且大芯片的钱比面积涨得更快：一是每片放得少，二是良率掉得快。图~\ref{s1-01:fig-yield} 把它画成了曲线。
+分析数据可知：裸片面积从 $100\,\text{mm}^2$ 扩大 4 倍至 $400\,\text{mm}^2$ 时，单颗制造成本从 \$5.18 攀升至 \$31.25（约\textbf{6 倍}）；面积再倍增至 $814\,\text{mm}^2$ 时，成本上升逾 3.4 倍。这是因为面积增长同时触发了三重惩罚：每片晶圆可切割总数下降、圆形边缘截断比例上升、以及良率指数级跌落（图~\ref{s1-01:fig-yield}）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
 \begin{axis}[
   width=0.47\textwidth, height=5.2cm,
-  xlabel={die 面积 (mm$^2$)}, ylabel={良率 (\%)},
+  xlabel={die 面积 ($\mathrm{mm}^2$)}, ylabel={良率 (\%)},
   xmin=0, xmax=850, ymin=0, ymax=100, grid=major,
   legend style={font=\scriptsize, at={(0.97,0.97)}, anchor=north east},
   tick label style={font=\scriptsize}, label style={font=\small}]
   \addplot[blue, thick, domain=0:850, samples=60] {100*exp(-0.1*x/100)};
   \addplot[red, thick, dashed, domain=0:850, samples=60] {100*exp(-0.2*x/100)};
-  \legend{$D_0=0.1$/cm$^2$, $D_0=0.2$/cm$^2$}
+  \legend{$D_0=0.1/\mathrm{cm}^2$, $D_0=0.2/\mathrm{cm}^2$}
 \end{axis}
 \end{tikzpicture}\hfill
 \begin{tikzpicture}
 \begin{axis}[
   width=0.47\textwidth, height=5.2cm,
-  xlabel={die 面积 (mm$^2$)}, ylabel={每颗好 die 成本 (美元)},
+  xlabel={die 面积 ($\mathrm{mm}^2$)}, ylabel={单颗合格 die 成本 (USD)},
   xmin=0, xmax=850, ymin=0, ymax=260, grid=major,
   legend style={font=\scriptsize, at={(0.03,0.97)}, anchor=north west},
   tick label style={font=\scriptsize}, label style={font=\small}]
   \addplot[blue, thick, domain=20:850, samples=60] {3000/((pi*150^2/x - pi*300/sqrt(2*x))*exp(-0.1*x/100))};
   \addplot[red, thick, dashed, domain=20:850, samples=60] {3000/((pi*150^2/x - pi*300/sqrt(2*x))*exp(-0.2*x/100))};
-  \legend{$D_0=0.1$/cm$^2$, $D_0=0.2$/cm$^2$}
+  \legend{$D_0=0.1/\mathrm{cm}^2$, $D_0=0.2/\mathrm{cm}^2$}
 \end{axis}
 \end{tikzpicture}
-\caption{左：良率随面积下降；右：每颗好 die 的成本随面积“加速”上涨（晶圆价按 3000 美元示意）}
+\caption{裸片面积对良率（左）及单颗合格裸片成本（右）的非线性影响（按 3000 美元晶圆基准绘制）}
 \label{s1-01:fig-yield}
 \end{figure}
 
 \begin{backend}
-后端的每一个决定都和面积挂钩：
+物理实现的每项策略均直接影响芯片面积 $A$：
 \begin{itemize}
-  \item 布局规划时芯片框画多大，直接决定 $A$；
-  \item 修时序时把单元换大、插缓冲器，面积会涨（第 2 章讲过“不能全用 X4”）；
-  \item 布线太挤布不通，往往只能把芯片放大一点。
+  \item 布局规划（Floorplan）阶段划定的核心区（core）与裸片（die）尺寸直接确立 $A$；
+  \item 时序收敛过程中执行的单元上调（upsizing）与缓冲器（buffer）插入会增大总单元面积；
+  \item 若局部布线拥塞无法通过绕线解决，往往需要降低利用率、扩大芯片外框以释放布线轨道资源。
 \end{itemize}
-所以后端常说的 \textbf{PPA}（Power 功耗、Performance 性能、Area 面积）里，面积这一项背后就是成本。
+因此 \textbf{PPA}（Power 功耗、Performance 性能、Area 面积）中的面积优化直接决定芯片量产成本。
 \end{backend}
 
-\begin{casestudy}[：NVIDIA H100 —— 把面积做到极限的 GPU]
-NVIDIA 在 2022 年发布、并在 Hot Chips 34 上介绍的 Hopper 架构 GPU 核心 GH100，用台积电为 NVIDIA 定制的 4N 工艺制造，有约 800 亿个晶体管，die 面积约 814 mm$^2$（公开报道数字，如 Tom's Hardware、AnandTech 的发布报道）。
+\begin{casestudy}[：NVIDIA H100 —— 逼近光罩极限的大尺寸 GPU]
+NVIDIA 在 Hot Chips 34 公开的 Hopper 架构核心 GH100 采用台积电定制 4N 工艺制造，集成约 800 亿个晶体管，裸片面积达 $814\,\text{mm}^2$（逼近单次光刻视场 $26\,\text{mm}\times 33\,\text{mm}=858\,\text{mm}^2$ 的上限）。在此面积下，300\,mm 晶圆仅能排布约 60 余颗裸片；若按 $D_0 = 0.1\,\text{cm}^{-2}$ 估算，完全无缺陷的芯片不足一半。
 
-这已经接近一次光刻能曝光的最大面积。按上面的公式，300mm 晶圆上最多只能放下 60 多颗这么大的 die。如果套用 $D_0=0.1$ 的示意缺陷密度，完全没有缺陷的 die 还不到一半。
+为提升实际出货良率，大规模计算芯片普遍采用\textbf{架构级冗余}设计：制造多于规格数量的同构计算阵列，晶圆测试阶段通过熔丝（eFuse）屏蔽含缺陷的单元。据 NVIDIA 公开白皮书，完整 GH100 硅片包含 144 个 SM（流式多处理器），而 H100 SXM5 商用产品仅启用其中 132 个，使存在少量局部缺陷的 die 仍可作为合格产品交付。
 
-大芯片怎么对付良率？常用办法是\textbf{冗余}：多做几个一样的计算单元，出厂时把坏的关掉。NVIDIA 公布的 H100 白皮书中，完整的 GH100 有 144 个 SM（流式多处理器），而 H100 SXM5 产品只启用 132 个。这样一颗 die 上即使有个别 SM 有缺陷，也还能卖。
-
-\textbf{对后端的启发}：curryGPU 这类 GPU 设计也是由大量相同的计算阵列组成的（工作区里的 \code{tensor\_slice} 就是其中一“片”）。重复的结构对良率友好（可以做冗余），也对后端友好：一块做好了，可以复制很多份。
+\textbf{对物理设计的工程启示}：curryGPU 等 GPU 架构同样由大量重复的计算阵列构成（如工作区中的 \code{tensor\_slice}）。同构模块阵列不仅便于通过冗余机制提升良率，也允许物理设计采用层次化复用策略：单个模块完成时序、功耗与 DRC 收敛后，可通过矩阵实例复制组装顶层。
 \end{casestudy}
 
 \section{掩膜与流片}
 
-\subsection{掩膜：每一层一张“底片”}
+\subsection{光掩膜组（Mask Set）}
 
-前面说过，每一层图案要一张掩膜。一整套掩膜叫一个 \textbf{mask set}。掩膜是在石英板上用电子束一笔笔“写”出来的，精度要求极高，所以非常贵。28nm 一套掩膜有几十张，先进工艺因为多重曝光会更多。
+芯片制造所需的全套光刻模板称为\textbf{掩膜组}（\textbf{mask set}）。光掩膜通常在低热膨胀系数石英玻璃基板上涂覆遮光铬（Cr）或硅化钼（MoSi）吸收层，由高精度电子束直写设备根据设计端交付的 GDSII 数据经光学邻近效应修正（OPC）后逐图形曝光刻蚀制成。28\,nm 工艺全套掩膜通常包含 40--60 张；引入多重曝光的先进节点掩膜总数可达 80 张以上（图~\ref{s1-01:fig-maskset}）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
-  \foreach \i/\n/\c in {0/有源区/green!25, 1/阱/gray!20, 2/栅极(Poly)/orange!40, 3/接触孔/gray!45, 4/M1/blue!25, 5/V1/gray!45, 6/M2/blue!25, 7/$\cdots$/white, 8/M8/blue!35} {
-    \begin{scope}[shift={(\i*0.5,\i*0.5)}]
-      \draw[fill=\c, opacity=0.95] (0,0) -- (3,0) -- (3.8,1.0) -- (0.8,1.0) -- cycle;
-      \node[font=\scriptsize, anchor=west] at (3.9,0.75) {\n};
+  \foreach \i/\n/\c in {0/有源区 (OD)/green!25, 1/阱注入 (Well)/gray!20, 2/栅极 (Poly)/orange!40, 3/接触孔 (Contact)/gray!45, 4/金属 M1/blue!25, 5/通孔 V1/gray!45, 6/金属 M2/blue!25, 7/$\cdots$/white, 8/顶层金属 M8/blue!35} {
+    \begin{scope}[shift={(\i*0.5,\i*0.48)}]
+      \draw[fill=\c, opacity=0.95] (0,0) -- (3,0) -- (3.8,0.95) -- (0.8,0.95) -- cycle;
+      \node[font=\scriptsize, anchor=west] at (3.9,0.72) {\n};
     \end{scope}
   }
-  \node[align=left, font=\small] at (11.5,2.4) {一套掩膜（mask set）：\\ 每一层图案一张，\\ 28nm 大约几十张；\\ 一张出错，整套作废的\\ 风险都要担};
-  \draw[-{Stealth}, thick] (-0.6,0.5) -- (-0.6,4.4) node[midway, left, font=\small, align=right] {做的\\顺序};
+  \node[align=left, font=\small] at (11.2,2.4) {全套光掩膜组（Mask Set）：\\ 每层工艺图形对应至少 1 张掩膜；\\ 28\,nm 工艺通常需要 40--60 张；\\ 多重曝光工艺每层拆分为 2--3 张。};
+  \draw[-{Stealth}, thick] (-0.6,0.5) -- (-0.6,4.2) node[midway, left=4pt, font=\small, align=right] {工艺\\制造\\顺序};
 \end{tikzpicture}
-\caption{一套掩膜：从下往上，每一层一张（示意，真实的层数多得多）}
+\caption{光掩膜组层叠示意：从底层器件到顶层金属逐层匹配掩膜（真实工艺层数更多）}
 \label{s1-01:fig-maskset}
 \end{figure}
 
-\subsection{流片：把设计“交出去”}
+\subsection{流片（Tapeout）与制造周期}
 
-\textbf{流片}（tapeout）是指设计完成、把最终版图交给晶圆厂开始制造的那一刻。这个词来自早年把版图数据写在磁带（tape）上送出去的做法。
-
-流片之后发生什么，见图~\ref{s1-01:fig-tapeout}：
+\textbf{流片}（\textbf{tapeout}）指设计团队完成全部签核验证后，将最终 GDSII（或 OASIS）版图数据正式冻结并交付晶圆厂投片制造的里程碑（术语源于早期以磁带介质传输版图数据的历史）。流片后的制造周期与不可逆窗口如图~\ref{s1-01:fig-tapeout} 所示。
 
 \begin{figure}[htbp]
 \centering
-\begin{tikzpicture}[x=0.95cm]
+\begin{tikzpicture}[x=0.90cm]
   \draw[thick, -{Stealth}] (0,0) -- (15.2,0) node[right, font=\small] {时间};
-  \foreach \x/\t/\b in {0.3/后端完成/签核通过, 2.5/流片/交出 GDSII, 4.8/制掩膜/约数周, 7.6/晶圆加工/通常 2--3 个月, 11.0/封装测试/约数周, 13.6/芯片回来/开始测试} {
+  \foreach \x/\t/\b in {0.4/设计签核/签核指标全部通过, 2.6/流片冻结/交付 GDSII 数据, 5.0/制版 (Mask)/约 2--4 周, 7.8/晶圆制造/通常 2--3 个月, 11.1/CP 划片封装 FT/约 2--4 周, 13.8/样片回片/板级测试验证} {
     \fill (\x,0) circle (0.08);
     \node[above, font=\small] at (\x,0.15) {\t};
     \node[below, font=\scriptsize, gray] at (\x,-0.15) {\b};
   }
-  \draw[decorate, decoration={brace, amplitude=6pt, mirror}] (2.5,-0.7) -- (13.6,-0.7) node[midway, below=8pt, font=\small] {这期间发现问题也改不了：只能等芯片回来，再改设计、重新流片};
+  \draw[decorate, decoration={brace, amplitude=6pt, mirror}] (2.6,-0.7) -- (13.8,-0.7) node[midway, below=8pt, font=\small] {制造周期内硬件电路不可在线修改；发现功能或物理缺陷须改版并重新流片};
 \end{tikzpicture}
-\caption{流片后的时间线（量级示意，不同工艺和厂家差别很大）}
+\caption{流片至样片回片的工程时间线（各工艺节点与产能排队周期存在差异）}
 \label{s1-01:fig-tapeout}
 \end{figure}
 
-\subsection{为什么流片很贵，一次错误代价多大}
+\subsection{流片成本构成与工程风险}
 
-流片贵在三块：
-
+集成电路流片具有一次性工程费用（NRE）极高与硬件不可现场修复的特征，主要源自三方面工程约束：
 \begin{enumerate}
-  \item \textbf{掩膜费}：公开的行业估算里，28nm 一套掩膜在 100 万美元上下，7nm 在数百万到上千万美元，而且越先进越贵（各家估算差别很大，只看量级）。
-  \item \textbf{晶圆加工费}：即使只做一批工程样片，也要付一批晶圆的钱。
-  \item \textbf{时间}：一次流片到芯片回来要好几个月。如果芯片有错，改设计、再流片、再等几个月，产品上市就晚了半年，市场可能已经被别人占了。
+  \item \textbf{掩膜制版费（NRE 主体）}：行业公开估算显示，28\,nm 全套掩膜约在百万美元量级，7\,nm 可达数百万至上千万美元。若流片后修改电路逻辑或金属走线，至少涉及改版对应层次的掩膜重制。
+  \item \textbf{晶圆投片与封测费}：即使仅试产小批量工程样片（engineering lot），晶圆厂仍按整批晶圆（通常 12--25 片）起订收费。
+  \item \textbf{市场时间窗口损失}：从 GDSII 冻结到封装回片需要 3--4 个月，若需重新流片（re-spin），产品上市周期将推迟半年左右，可能导致错失目标市场窗口。
 \end{enumerate}
 
 \begin{keypoint}
-软件有 bug 可以发补丁；芯片的电路一旦做出来就\textbf{改不了}。后端的签核（signoff）之所以那么严格，就是因为流片前多花一周检查，比流片后发现错误便宜得多。
+集成电路一旦流片制造，物理硅片上的晶体管与金属互连结构即不可修改。因此流片前的多维度签核（STA、DRC、LVS、IR/EM、形式等价验证）具有最高工程优先级：流片前多投入一周验证，远比回片后付出重制掩膜与延期数月的代价经济。
 \end{keypoint}
 
-\begin{casestudy}[：Intel 的两次“昂贵的错误”]
-\textbf{Pentium 浮点除法错误（1994）}：早期 Pentium 处理器的浮点除法单元里，一张查找表漏了几项，导致某些除法结果有微小误差。Intel 最后决定召回更换，在 1994 年年报中为此计提了 4.75 亿美元的税前费用。这是第一次整颗处理器的全面召回。（来源：Intel 1994 年报，转引自维基百科“Pentium FDIV bug”词条；Ken Shirriff 2024 年在 righto.com 上用显微照片找到了出错的那部分电路。）
+\begin{casestudy}[：Intel 芯片硬件缺陷的巨额商业损失]
+\textbf{Pentium 浮点除法（FDIV）缺陷（1994）}：早期 Pentium 处理器浮点除法单元（SRT 除法器）的 PLA 查找表缺失少数表项，导致特定数值组合下的除法结果出现低位精度误差。Intel 最终决定全面召回并更换受影响处理器，1994 年年报为此计提 4.75 亿美元税前费用（来源：Intel 1994 年报；Ken Shirriff 2024 年基于芯片显微照片定位了该缺陷对应的电路区域）。
 
-\textbf{Cougar Point 芯片组 SATA 问题（2011）}：Intel 6 系列芯片组（代号 Cougar Point）里，一部分 SATA 接口电路中有个晶体管的设计会让接口随时间慢慢退化。Intel 在 2011 年 1 月宣布停止出货并修改设计，估计维修和更换的总成本约 7 亿美元。（来源：AnandTech、Tom's Hardware 2011 年报道。）
+\textbf{Cougar Point 芯片组 SATA 退化缺陷（2011）}：Intel 6 系列芯片组部分 SATA 接口时钟电路中晶体管栅氧长期承受偏置应力退化，导致 3\,Gbps SATA 端口失效率随使用时间上升。Intel 于 2011 年 1 月宣布停止出货并修改设计重流，总计更换与维修成本估计约 7 亿美元（来源：AnandTech、Tom's Hardware 2011 年报道）。
 
-这两个错误都不是后端流程本身的问题（第一个是表格内容错，第二个是电路设计问题），但它们说明了一件事：\textbf{芯片一旦出货，修一个小错误的代价可以是几亿美元}。所以每次流片前，团队都会花大量时间做各种检查。
+上述案例虽源于逻辑表项与模拟偏置设计问题，而非后端 EDA 工具本身错误，但直观说明硬件芯片交付量产后修复微小缺陷的代价可达数亿美元，凸显流片前全流程验证与签核的必要性。
 \end{casestudy}
 
-\subsection{省钱的办法：多项目晶圆（MPW）}
+\subsection{多项目晶圆（MPW）}
 
-学校、初创公司做一颗小芯片，不可能自己掏一整套掩膜钱。办法是\textbf{拼车}：很多个项目的设计拼在同一套掩膜上，大家分摊费用，每家只拿回自己那部分 die。这叫\textbf{多项目晶圆}（Multi-Project Wafer，MPW），也常叫“班车”（shuttle）。图~\ref{s1-01:fig-mpw} 是它的样子。
+针对高校研究、原型验证或初创团队的小面积芯片，单独承担整套掩膜 NRE 费用并不经济。晶圆代工厂与第三方服务平台为此提供\textbf{多项目晶圆}（\textbf{Multi-Project Wafer}，\textbf{MPW}，又称晶圆共享排期 shuttle）服务：将多个互不相关的设计版图合并拼入同一光刻曝光视场（reticle）并制作同一套掩膜，按各自占用的硅片面积比例分摊掩膜与晶圆制造费用，晶圆加工完毕切割后，各项目分别取回对应的测试裸片（图~\ref{s1-01:fig-mpw}）。
 
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}
   \draw[thick] (0,0) rectangle (6,4);
-  \node[font=\small, above] at (3,4) {一次曝光的区域（reticle）};
+  \node[font=\small, above] at (3,4) {单次光刻曝光视场 (Reticle)};
   \foreach \x/\y/\w/\h/\n/\c in {0.1/0.1/2.3/1.9/项目 A/red!20, 2.5/0.1/1.6/1.9/项目 B/green!20, 4.2/0.1/1.7/1.2/项目 C/blue!20, 4.2/1.4/1.7/2.5/项目 D/orange!25, 0.1/2.1/1.5/1.8/项目 E/purple!20, 1.7/2.1/2.4/1.8/项目 F/cyan!20} {
     \draw[fill=\c] (\x,\y) rectangle (\x+\w,\y+\h) node[midway, font=\small] {\n};
   }
-  \node[align=left, font=\small, right] at (6.6,2.0) {几个设计拼在同一套掩膜上，\\ 掩膜和晶圆费用按面积分摊；\\ 加工完切开，各拿各的 die。\\ 代价：只能拿到很少的片子，\\ 而且要等固定的“班车”日期。};
+  \node[align=left, font=\small, right] at (6.5,2.0) {多个独立设计共享同一套光掩膜组，\\ 掩膜与晶圆加工费按占地面积分摊；\\ 制造完成后按划片坐标分发各项目 die。\\ 工程约束：仅返回少量工程样片（数十颗），\\ 且交付节点受代工厂固定 MPW 排期限制。};
 \end{tikzpicture}
-\caption{多项目晶圆（MPW）：大家“拼车”流片}
+\caption{多项目晶圆（MPW）视场拼片示意}
 \label{s1-01:fig-mpw}
 \end{figure}
 
-\begin{casestudy}[：Google 与 Efabless 的免费开源流片班车]
-2020 年 11 月，Google 联合 Efabless 和 SkyWater 推出 Open MPW 计划：只要设计是完全开源的，就可以免费搭上 SkyWater 130nm（sky130）工艺的班车，制造、封装、评估板和运费都由 Google 出（来源：Google Open Source Blog、Efabless 官网）。
+\begin{casestudy}[：Google 与 Efabless Open MPW 开源流片计划]
+2020 年 11 月，Google 联合 Efabless 与 SkyWater 发起 Open MPW 计划，面向符合开源许可协议的芯片设计提供 SkyWater 130\,nm（sky130）工艺免费 MPW 流片、封装与测试评估板（来源：Google Open Source Blog、Efabless 官方文档）。
 
-每个项目都基于一个叫 \textbf{Caravel} 的“模板芯片”：Caravel 已经做好了 IO、一个管理用的小处理器和各种杂项，留给用户的设计区域是 2.92mm $\times$ 3.52mm（约 10mm$^2$），带 38 个 IO（来源：Caravel 文档）。用户只需要在这块地方放自己的设计。
-
-这个计划让很多学生第一次真正把自己的设计做成了芯片，用的全是开源工具（Yosys、OpenROAD、Magic、KLayout 等，见下一章）。注意它的工艺是 130nm，比工作区用的 28nm 老得多，晶体管慢、面积大，但对学习完整流程已经足够。
+各参赛设计统一嵌入名为 \textbf{Caravel} 的标准外围集成框架（harness chip）：框架内部已预先集成供电引脚、IO 焊盘环以及用于配置与检测的 RISC-V 管理处理器，向用户开放的嵌入式设计区域为 $2.92\,\text{mm} \times 3.52\,\text{mm}$（约 $10\,\text{mm}^2$），包含 38 个可用 GPIO（来源：Caravel 文档）。用户可使用 Yosys、OpenROAD、Magic、KLayout 等开源 EDA 工具完成从 RTL 到 GDSII 的物理实现。虽然 130\,nm 工艺的晶体管速度与集成密度远低于工作区使用的 28\,nm 工艺，但提供了完整的真实流片工程闭环。
 \end{casestudy}
 
-\begin{casestudy}[：香山开源处理器的两次流片]
-香山（XiangShan）是中国科学院计算技术研究所等单位主导的开源高性能 RISC-V 处理器项目。根据项目文档和公开报道：
-
+\begin{casestudy}[：香山开源高性能 RISC-V 处理器流片演进]
+香山（XiangShan）是由中国科学院计算技术研究所等机构主导的高性能开源 RISC-V 处理器项目。根据项目官方文档与公开报告：
 \begin{itemize}
-  \item 第一代“雁栖湖”架构在 2021 年 7 月流片，工艺 28nm，频率 1.3GHz；
-  \item 第二代“南湖”架构在 2023 年 11 月流片，工艺 14nm，目标频率 2GHz，双核。
+  \item 第一代雁栖湖微架构于 2021 年 7 月完成流片，采用 28\,nm 工艺，目标工作频率 1.3\,GHz；
+  \item 第二代南湖微架构于 2023 年 11 月完成流片，迁移至 14\,nm 工艺，双核配置目标频率提升至 2\,GHz。
 \end{itemize}
+（来源：xiangshan-doc.readthedocs.io，The Register 2021 年报道。）
 
-（来源：香山官方文档 xiangshan-doc.readthedocs.io，The Register 2021 年报道。）
-
-这个例子和 curryGPU 项目很接近：同样是 28nm 级工艺，同样是要把一个很大的开源 RTL 设计做成芯片。从 28nm 换到 14nm，频率从 1.3GHz 提到 2GHz，背后既有微架构的改进，也有工艺带来的晶体管变快。这也说明工艺选择是一个芯片项目最早、最贵的决定之一。
+该项目的工程路径与 curryGPU 在工艺层级上高度一致：均需将复杂开源 RTL 在 28\,nm 量级工艺下完成物理收敛。从 28\,nm 演进至 14\,nm 后频率提升至 2\,GHz，体现了微架构流水线优化与工艺特征微缩带来的双重要求与收益，印证了工艺节点选择作为项目早期核心架构决策的重要性。
 \end{casestudy}
 
 \section{和工作区的联系}
 
-把本章的概念对到 curryGPU 工作区里读到的信息上：
+将本章物理制造概念映射至 curryGPU 工作区中的实际工艺与工具输出参数：
 
 \begin{center}
 \begin{tabularx}{\textwidth}{l X}
 \toprule
-工作区信息 & 用本章的话说 \\
+工作区配置/输出信息 & 物理与工程含义 \\
 \midrule
-SMIC 28 nm & 用中芯国际（SMIC）的 28nm 这一代工艺。“28nm”是代号，不是哪个具体尺寸 \\
-1P8M & 1 层多晶硅（栅极），8 层金属。布线工具能用的金属是 M1–M8 \\
-RVT & 单元库用的是“常规阈值电压”的晶体管，见《PDK、标准单元库与后端文件》 \\
-\code{tensor\_slice} 的面积 & DC 跑超时，\code{summary.json} 里 \code{area\_um2} 为空，目前没有面积数据，自然也还没法估算成本 \\
+SMIC 28 nm & 采用中芯国际（SMIC）28\,nm 代际工艺节点；28\,nm 为代际标识而非真实金属线宽或栅极间距 \\
+1P8M & 1 层晶体管栅极（沿用 Poly 命名）配合 8 层 BEOL 金属互连（M1--M8）与 7 层通孔（V1--V7） \\
+RVT & 综合采用常规阈值电压（Regular $V_t$）标准单元库，在速度与亚阈值漏电间取折中 \\
+\code{tensor\_slice} 面积字段 & 当前 DC 综合因超时中止，\code{summary.json} 中 \code{area\_um2} 为空值，暂无法测算 DPW 与硅片成本 \\
 \bottomrule
 \end{tabularx}
 \end{center}
 
 \begin{pitfall}
 \begin{itemize}
-  \item \textbf{误区一：“28nm 就是晶体管有 28 纳米”}。不是。工艺名是代号，台积电 28nm 的栅极间距约 120nm。
-  \item \textbf{误区二：“后道 BEOL = 后端设计”}。不是。一个是工厂工序，一个是设计流程的一段。
-  \item \textbf{误区三：“面积大一倍，成本贵一倍”}。不止。大 die 每片放得少，良率还掉得快，成本涨得比面积快。
-  \item \textbf{误区四：“流片后发现问题，改改就行”}。改不了。只能重新改设计、重新做掩膜（至少是出错的那几层）、再等几个月。
-  \item \textbf{误区五：“金属层越多越好”}。层多好布线，但每层都要钱。层数是成本和可布线性的折中，通常在项目一开始就定好。
+  \item \textbf{误区一：将工艺节点数值等同于最小物理线宽}。28\,nm 等命名已与实际物理尺寸脱钩；评估工艺密度必须查阅 CPP、最小金属间距 MMP、标准单元高度及 SRAM 单元面积。
+  \item \textbf{误区二：混淆物理设计后端与晶圆制造后道（BEOL）}。物理后端设计涵盖前道标准单元布局与后道多层金属布线；BEOL 专指晶圆厂 M1 及以上的金属互连工序。
+  \item \textbf{误区三：假设芯片成本与面积呈线性比例}。受每片晶圆 DPW 减少、圆形边缘损耗比例上升以及良率 $e^{-D_0 A}$ 指数下降的共同影响，大尺寸芯片单颗成本增速远超面积增速。
+  \item \textbf{误区四：低估流片不可逆性与高金属层数成本}。GDSII 一旦投片便无法局部修补硬件；此外金属层数并非越多越好，每增加一层均伴随额外掩膜费用与制造工序，需在可布线性与成本间权衡。
 \end{itemize}
 \end{pitfall}
 
 \begin{summary}
 \begin{enumerate}
-  \item 芯片制造：沙子 $\to$ 提纯 $\to$ 单晶硅锭 $\to$ 晶圆 $\to$ 晶圆厂加工 $\to$ 测试 $\to$ 划片成 die $\to$ 封装
-  \item 晶圆厂反复做四件事：沉积、光刻、刻蚀、掺杂。每一层图案对应一张掩膜
-  \item 前道 FEOL 做晶体管，后道 BEOL 做金属互连。金属越往上越粗，适合长线和电源
-  \item 1P8M = 1 层多晶硅 + 8 层金属
-  \item “28nm”是工艺代号，不是真实尺寸；真实尺寸看栅极间距、金属间距
-  \item 每片 die 数 $\approx \pi(d/2)^2/A - \pi d/\sqrt{2A}$，良率 $\approx e^{-D_0A}$。面积越大，成本涨得比面积还快
-  \item 流片 = 把版图交给工厂。掩膜贵、周期长、错了改不了，所以签核必须严格。小项目可以搭 MPW 班车
+  \item 半导体制造流程：$\mathrm{SiO_2}$ 提纯 $\to$ 单晶硅锭 $\to$ 晶圆 $\to$ 前/后道工序 $\to$ CP 测试 $\to$ 划片为 die $\to$ 封装与 FT 测试。
+  \item 核心工艺由沉积、光刻、刻蚀、离子注入与 CMP 构成；单层图形转移需一张（或多重曝光多张）掩膜，瑞利判据 $CD_{\min} = k_1\lambda/\mathrm{NA}$ 决定光学分辨极限。
+  \item FEOL 制作掺杂阱、STI 隔离与晶体管器件；MOL 制作接触孔；BEOL 制作 M1--Mtop 金属线与通孔，底层细密适合局部连线，上层粗厚适合长距信号、时钟与 PDN。
+  \item 1P8M 指 1 层栅极与 8 层金属；28\,nm 等名称为工艺代号，真实密度取决于 CPP 与金属间距。
+  \item $\mathrm{DPW} \approx \frac{\pi(d/2)^2}{A} - \frac{\pi d}{\sqrt{2A}}$，良率 $Y = e^{-D_0 A}$；大面积芯片制造成本超线性增长。
+  \item 流片（tapeout）周期长、掩膜费用高且硅片不可更改，须通过严格签核规避重制风险；小团队可借助 MPW 拼片分摊 NRE 成本。
 \end{enumerate}
 \end{summary}
 
@@ -668,12 +675,12 @@ RVT & 单元库用的是“常规阈值电压”的晶体管，见《PDK、标�
 \addcontentsline{toc}{section}{练习}
 
 \begin{enumerate}
-  \item 用自己的话说出光刻的五个步骤，并解释为什么“一颗芯片要几十张掩膜”。
-  \item 一个同学说：“我们用的是 28nm 工艺，所以单元里最小的线宽就是 28nm。”这句话哪里不对？应该看哪些数字？
-  \item 画一个 1P6M 工艺的芯片剖面示意图，标出 FEOL、BEOL，并说明：一根要跑过半个芯片的长信号线，更适合走 M2 还是 M6？为什么？
-  \item 300mm 晶圆，die 是 $5\,\text{mm}\times 8\,\text{mm}$，缺陷密度 $D_0=0.2$/cm$^2$，晶圆价格 3000 美元（示意）。估算：每片 die 数、良率、好 die 数、每颗好 die 的成本。
-  \item 接上题，如果后端优化把面积缩小了 10\%（变成 36mm$^2$），每颗好 die 成本省了多少？如果一年卖 1000 万颗，一年省多少钱？
-  \item 什么是流片？列出流片“又贵又不能错”的三个原因，并说明为什么小团队通常选择 MPW。
+  \item 按顺序列出光刻图形转移的五个步骤，并结合芯片三维叠层结构与瑞利判据解释全套掩膜数量通常达到数十张的物理原因。
+  \item 试分析以下陈述的技术错误并给出修正标准：本项目采用 28\,nm 工艺，因此标准单元内部最小金属线宽就是 28\,nm。
+  \item 绘制 1P6M 工艺的 CMOS 剖面示意图，标注 FEOL（含衬底、阱、STI、栅极）、MOL（接触孔）与 BEOL（M1--M6 及通孔）；并结合金属厚度、电阻率与通孔开销，论证跨半个裸片的长距离关键信号应当优先布放在 M2 还是 M6。
+  \item 在 300\,mm 晶圆上制造尺寸为 $5\,\text{mm} \times 8\,\text{mm}$ 的裸片，已知致命缺陷密度 $D_0 = 0.2\,\text{cm}^{-2}$，单片晶圆加工成本为 3000 美元（基准估算）。计算每片理论 die 数（DPW）、泊松良率、合格 die 数及单颗合格 die 的晶圆成本。
+  \item 接上题，若经物理优化将裸片面积压缩 10\%（降至 $36\,\text{mm}^2$），单颗合格 die 成本降低多少美元及百分比？若年出货量达 1000 万颗，可节约多少晶圆制造成本？
+  \item 定义流片（tapeout），阐述其工程风险高且成本昂贵的三项主因，并说明中小规模设计选择 MPW 拼片流片的适用条件与限制。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -681,69 +688,57 @@ RVT & 单元库用的是“常规阈值电压”的晶体管，见《PDK、标�
 
 \textbf{第 1 题}
 
-五步是：(1) 在晶圆上铺一层要做图案的薄膜，再涂光刻胶；(2) 光透过掩膜照到胶上，掩膜透明处的胶被照到；(3) 显影，被照过的胶溶掉（正性胶），胶上出现图案；(4) 刻蚀，没有胶保护的薄膜被挖掉；(5) 去掉剩余的胶，图案就留在了薄膜上。
+图形转移五步：(1) 在硅片表面沉积目标薄膜并旋涂光刻胶；(2) 光线透过掩膜版对光刻胶执行投影曝光；(3) 显影去除已曝光区域光刻胶（正性胶），显露图形窗口；(4) 等离子体刻蚀移除未被光刻胶保护的目标薄膜；(5) 剥离残余光刻胶，将掩膜图形保留于目标薄膜上。
 
-一次光刻只能转移\textbf{一层}图案。而芯片是很多层叠起来的：阱、有源区、栅极、接触孔，然后每层金属和每层通孔都各是一层。比如 1P8M 的金属就有 8 层，通孔有 7 层，加上前道的十几层，很容易就几十层。每层至少一张掩膜；先进工艺中一层图案太密时还要拆成两三张掩膜分几次曝光（多重曝光），所以掩膜数量是“几十张”，越先进越多。
+掩膜数量原因：单次光刻仅能转印单个工艺层图形。芯片包含阱注入、有源区、STI、栅极、接触孔以及多层金属（如 1P8M 含 8 层金属与 7 层通孔）等数十个独立物理层；每层至少需要 1 张掩膜，在先进工艺中当图形间距小于单次曝光极限（受限于 $CD_{\min} = k_1\lambda/\mathrm{NA}$）时，还需通过多重曝光将单层版图拆分为 2--3 张掩膜，导致全套掩膜总数达数十张。
 
 \textbf{第 2 题}
 
-错在把工艺名当成了尺寸。“28nm”只是这一代工艺的代号，早就和具体某个尺寸脱钩了。比如 TechInsights 测量台积电 28nm 芯片，栅极间距约 120nm。要了解真正能做多密，应该看：栅极间距（CPP）、各层金属的最小宽度和间距（写在 tech LEF 和设计规则手册里）、标准单元的高度。对后端工作而言，最常打交道的就是 tech LEF 里每层金属的 \code{WIDTH}、\code{PITCH} 等数字，见《PDK、标准单元库与后端文件》一章。
+错误在于将工艺节点商业代号与具体物理尺寸混为一谈。自亚微米时代后期，28\,nm 等命名不再代表晶体管栅长或金属最小线宽（例如实测台积电 28\,nm 芯片栅极间距约为 120\,nm）。评估工艺密度和布线能力应查阅真实几何参数：栅极间距（CPP）、各层金属的最小宽度 \code{WIDTH} 与中心距 \code{PITCH}（定义于 tech LEF 与设计规则手册 DRM）、以及标准单元高度（track 数）。
 
 \textbf{第 3 题}
 
-剖面图：最下面是硅衬底和晶体管（源、漏、栅），这是 FEOL；往上是接触孔，然后 M1、V1、M2、V2……一直到 M6，这是 BEOL。画的时候注意 M5、M6 比 M1–M4 更粗、更厚、间距更大。
+剖面图应包含底层 P 衬底、N 阱/P 阱、STI 隔离槽、源漏掺杂与栅极（FEOL）；上方为连接源漏栅的钨接触孔（MOL）；继续向上为 M1、V1、M2……至 M6（BEOL），且 M5--M6 厚度、线宽与间距显著大于 M1--M4。
 
-长信号线更适合走 \textbf{M6}。原因：(1) 上层金属又宽又厚，单位长度电阻小，长线的 $R\times C$ 延迟小得多；(2) 下层金属很密，主要用来连附近的单元，让长线占着下层会挡住大量局部连线，造成布线拥塞。代价是要从单元引脚（一般在 M1）一路打通孔上去，每个通孔也有电阻，所以\textbf{短线}一般就走下层，不值得爬上去。
+长距离关键信号应优先使用 \textbf{M6}：(1) 高层金属厚度更大、线宽更宽，方块电阻 $R_{\square} = \rho/T$ 与单位长度电阻 $R'$ 显著低于 M2，且间距较大降低了邻线耦合电容，大幅压缩长线 $RC$ 传输延迟；(2) 低层金属（M1--M4）轨道用于高密度标准单元局部互联，若长线长期占用 M2 会造成严重的局部布线拥塞。工程权衡在于：信号从 M1 单元引脚爬升至 M6 须经过 V1--V5 五级通孔栈，会引入额外通孔串联电阻与通孔占位开销，因此短距离信号通常就地布放在 M2--M4。
 
 \textbf{第 4 题}
 
-面积 $A = 5\times 8 = 40\,\text{mm}^2 = 0.4\,\text{cm}^2$。
-
-每片 die 数：
-\[
-\frac{70\,686}{40} - \frac{942.5}{\sqrt{80}} = 1767.1 - \frac{942.5}{8.944} = 1767.1 - 105.4 \approx 1662
-\]
-
-良率：$Y = e^{-0.2\times 0.4} = e^{-0.08} \approx 0.923$，即 92.3\%。
-
-好 die 数：$1662 \times 0.923 \approx 1534$。
-
-每颗好 die 成本：$3000 / 1534 \approx 1.96$ 美元。
-
-讲解：注意单位，$D_0$ 是每平方厘米，所以面积要从 mm$^2$ 换成 cm$^2$（除以 100）。边缘损失项用的是 mm 单位（$d$ 和 $A$ 都是 mm），两项单位一致即可。
+单颗面积 $A = 5 \times 8 = 40\,\text{mm}^2 = 0.4\,\text{cm}^2$。
+\begin{itemize}
+  \item 每片晶圆 die 数：$\mathrm{DPW} = \frac{70\,686}{40} - \frac{3.1416 \times 300}{\sqrt{80}} = 1767.1 - 105.4 \approx 1662$ 颗；
+  \item 泊松良率：$Y = e^{-0.2 \times 0.4} = e^{-0.08} \approx 0.9231$（92.3\%）；
+  \item 合格 die 数：$1662 \times 0.9231 \approx 1534$ 颗；
+  \item 单颗晶圆成本：$3000 / 1534 \approx 1.96$ 美元。
+\end{itemize}
+计算时需严格统一单位：DPW 公式中 $d$ 与 $A$ 采用 mm 制，泊松指数中 $D_0$ 为 $\text{cm}^{-2}$，因此 $A$ 须换算为 $\text{cm}^2$（除以 100）。
 
 \textbf{第 5 题}
 
-$A = 36\,\text{mm}^2 = 0.36\,\text{cm}^2$。
-
-每片 die 数：$70\,686/36 - 942.5/\sqrt{72} = 1963.5 - 111.1 \approx 1852$。
-
-良率：$e^{-0.072} \approx 0.931$。好 die：$1852\times 0.931 \approx 1724$。
-
-每颗成本：$3000/1724 \approx 1.74$ 美元。
-
-每颗省了 $1.96 - 1.74 = 0.22$ 美元，约 11\%，比面积缩小的 10\% 还多一点（因为良率也略有提升）。一年 1000 万颗，省 $0.22 \times 10^7 = 220$ 万美元。
-
-讲解：这就是为什么后端工程师愿意花几周时间“抠面积”。对于大批量的芯片，每颗省几毛钱，乘上出货量就是一大笔钱。当然这里只算了晶圆成本；真实产品还有封装、测试等费用，但它们很多也和面积相关。
+压缩后面积 $A' = 36\,\text{mm}^2 = 0.36\,\text{cm}^2$：
+\begin{itemize}
+  \item $\mathrm{DPW}' = 70\,686 / 36 - 942.5 / \sqrt{72} = 1963.5 - 111.1 \approx 1852$ 颗；
+  \item 良率 $Y' = e^{-0.2 \times 0.36} = e^{-0.072} \approx 0.9305$（93.1\%）；
+  \item 合格 die 数：$1852 \times 0.9305 \approx 1723$ 颗；
+  \item 单颗晶圆成本：$3000 / 1723 \approx 1.74$ 美元。
+\end{itemize}
+单颗节约 $1.96 - 1.74 = 0.22$ 美元（降幅约 11.2\%，高于 10\% 的面积降幅，因为良率同时提高且边缘利用率略升）。年出货 1000 万颗累计节约 $0.22 \times 10^7 = 220$ 万美元晶圆制造成本。
 
 \textbf{第 6 题}
 
-流片就是设计完成后，把最终版图（GDSII 文件）交给晶圆厂开始制造。
+流片（tapeout）指完成全部物理实现与签核验证后，将最终 GDSII/OASIS 版图数据交付晶圆厂制造的阶段。其成本高且风险不可逆的原因：(1) \textbf{掩膜制版 NRE 极高}（28\,nm 百万美元级，先进节点数百万至千万美元），任何设计返工均需重制对应掩膜；(2) \textbf{制造与回片周期长}（2--4 个月），出错重流会导致数月产品延期；(3) \textbf{硅片电路物理不可变}，无法通过软件补丁修复硬件缺陷，批量交付后发现问题可能造成巨额召回损失。
 
-贵和不能错的三个原因：(1) \textbf{掩膜贵}：一套掩膜几十张，28nm 量级在百万美元上下，越先进越贵，而且设计一改掩膜就要重做；(2) \textbf{周期长}：从流片到拿到芯片要好几个月，出错一次就要再等几个月，产品窗口可能就错过了；(3) \textbf{改不了}：芯片做出来电路就固定了，不像软件能打补丁；如果错误流到用户手里，还可能像 Intel 那样付出几亿美元的召回代价。
-
-小团队选 MPW，是因为一整套掩膜的钱他们付不起，而且他们只需要几十颗样片做验证，用不着整片晶圆。MPW 让很多项目分摊掩膜和晶圆费用，代价是要按班车的时间表走、拿到的芯片数量少。
+MPW 将多项目设计拼合在同一套光掩膜组内按面积分摊 NRE 费用，适用于仅需少量验证样片、预算受限的研究机构与初创芯片原型；其限制在于单次获取裸片数量极少（通常数十颗）且须遵循晶圆厂固定的 MPW 排期窗口。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
 
 \begin{itemize}
-  \item L.~T.~Clark 等, “ASAP7: A 7-nm finFET predictive process design kit”, \textit{Microelectronics Journal}, vol.~53, 2016. ASAP7 的原始论文，有完整的工艺尺寸假设。
-  \item TechInsights, “A Review of TSMC 28 nm Process Technology”（techinsights.com 博客）：台积电 28nm 芯片的拆解测量。
-  \item S.~K.~Moore, “A Better Way to Measure Progress in Semiconductors”, \textit{IEEE Spectrum}, 2020：为什么节点名不再代表尺寸，以及新的衡量方式的提议。
-  \item S.~M.~Khan, A.~Mann, “AI Chips: What They Are and Why They Matter”, CSET, 2020：其中有按工艺节点估算的晶圆价格。
-  \item Ken Shirriff, “Intel's \$475 million error: the silicon behind the Pentium division bug”, righto.com, 2024。
-  \item Caravel Harness 文档：caravel-harness.readthedocs.io。
-  \item 香山处理器文档：xiangshan-doc.readthedocs.io。
-  \item J.~L.~Hennessy, D.~A.~Patterson, \textit{Computer Architecture: A Quantitative Approach}：第 1 章有集成电路成本（die 数与良率）的经典讲解。
+  \item L.~T.~Clark 等, \textit{ASAP7: A 7-nm finFET predictive process design kit}, \textit{Microelectronics Journal}, vol.~53, 2016（ASAP7 原始文献，含完整工艺几何参数定义）。
+  \item TechInsights, \textit{A Review of TSMC 28 nm Process Technology}（techinsights.com：台积电 28\,nm 器件与金属栈剖面拆解测量）。
+  \item S.~K.~Moore, \textit{A Better Way to Measure Progress in Semiconductors}, \textit{IEEE Spectrum}, 2020（探讨节点代号脱钩与逻辑密度新评估指标）。
+  \item S.~M.~Khan, A.~Mann, \textit{AI Chips: What They Are and Why They Matter}, CSET, 2020（含各工艺节点晶圆成本估算数据）。
+  \item Ken Shirriff, \textit{Intel's \$475 million error: the silicon behind the Pentium division bug}, righto.com, 2024。
+  \item Caravel Harness 文档（\url{https://caravel-harness.readthedocs.io}）与香山处理器文档（\url{https://xiangshan-doc.readthedocs.io}）。
+  \item J.~L.~Hennessy, D.~A.~Patterson, \textit{Computer Architecture: A Quantitative Approach}：第 1 章对 DPW 公式、良率模型及芯片成本定量建模有系统推导。
 \end{itemize}

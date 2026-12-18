@@ -615,6 +615,24 @@ ETH Zürich 的 RV64GC Linux SoC（Basilisk，IHP 130nm 工艺，Yosys + OpenROA
 来源：P.~Sauter 等，arXiv:2405.04257，2024。
 \end{casestudy}
 
+\begin{casestudy}[：实测底层金属容量下调（\code{layer\_adjustment}）对 AES 布线路径分配的影响]
+在 \code{examples/03\_aes\_pnr/grt\_adj\_compare.tcl} 中，我们对同一份高密度布局网表（\code{dense\_noadj} 的 \code{4\_cts.odb}，最终利用率 83.3\%、13\,954 个单元）分别执行两次全局布线对照：一组将所有布线层下调比例设为 0（不对理论轨道打折）；另一组按 Nangate45 规则通过 \code{set\_global\_routing\_layer\_adjustment} 将 \code{metal2-metal3} 容量下调 $50\%$、\code{metal4-metal10} 下调 $25\%$。实测分层资源与拥塞统计如下（详见 \code{examples/results/03\_aes\_pnr/grt\_adj\_compare.txt}）：
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{Xccccc}
+\toprule
+全局布线配置 & M2 资源使用率 & M4 资源使用率 & M5 资源使用率 & 总通孔数 & 总线长 ($\mu\text{m}$) \\
+\midrule
+无下调（\code{adj = 0.0 / 0.0}）   & 58.81\% & 24.90\% & 17.13\% & 82\,688  & 264\,736 \\
+分层下调（\code{adj = 0.5 / 0.25}） & 72.37\%（Ovf 2.39） & 60.35\% & 54.81\% & 116\,372 & 272\,365 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+对比两组报告可见清晰的机理差异：在无下调配置下，全局布线器将近一半的线网需求直接塞入最贴近引脚的 \code{metal2}（需求 24\,282）和 \code{metal3}（需求 27\,163），高层 \code{metal5/metal6} 使用率仅 14\%--17\%，表面上 \code{Total congestion} 为 0.00，实则底层通孔与引脚周边局部轨道高度拥挤；当对 \code{metal2-metal3} 施加 $50\%$ 折减后，\code{metal2} 理论可用容量由 41\,288 降至 20\,644，全局布线器主动通过新增通孔（总通孔数由 82\,688 增至 116\,372）将大量长中程连线抬升至 \code{metal4--metal6}（\code{metal4} 需求由 6\,722 增至 12\,220，\code{metal6} 由 4\,097 增至 11\,491），从而把 \code{metal2} 的绝对连线需求由 20\,229 压低至 10\,989（下降 45.7\%），代价是总线长略增 2.9\%（$264\,736 \to 272\,365\,\mu\text{m}$）、局部暴露 7.61 的感知拥塞提示以引导后续避让。合理设置 \code{layer\_adjustment} 的本质，正是用可预期的轻微上层跳线代价换取底层引脚区可布线性。
+\end{casestudy}
+
 \begin{backend}
 布线输出的精确金属版图是下一章《寄生参数与信号完整性》提取分布式 RC 网络（SPEF）的几何输入；版图中的几何与电气规则最终将由《物理验证：DRC、LVS 与形式验证》一章的签核工具依据完整 rule deck 验收。
 \end{backend}

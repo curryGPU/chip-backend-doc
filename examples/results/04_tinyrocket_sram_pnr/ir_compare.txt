@@ -1,0 +1,264 @@
+============================================================
+PDN_VARIANT: pdn_sparse
+============================================================
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Worstcase voltage: 1.04e+00 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Average IR drop  : 3.39e-02 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Worstcase IR drop: 6.05e-02 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Worstcase voltage: 7.25e-02 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Average IR drop  : 3.01e-02 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Worstcase IR drop: 7.25e-02 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.log:Design area 55732 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.log:[INFO GRT-0018] Total wirelength: 680756 um
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.log:repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.log:Took 19 seconds: repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.log:Design area 55732 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:[INFO DRT-0199]   Number of violations = 9417.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:[INFO DRT-0199]   Number of violations = 4026.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:[INFO DRT-0199]   Number of violations = 3659.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:[INFO DRT-0199]   Number of violations = 104.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:[INFO DRT-0199]   Number of violations = 0.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.log:Design area 55732 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__voltage__worst__net:VDD__corner:default": 1.03948,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__voltage__average__net:VDD__corner:default": 1.06612,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__drop__average__net:VDD__corner:default": 0.0338774,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__drop__worst__net:VDD__corner:default": 0.0605185,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__voltage__worst__net:VSS__corner:default": 0.0725481,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__voltage__average__net:VSS__corner:default": 0.0301425,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__drop__average__net:VSS__corner:default": 0.0301425,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design_powergrid__drop__worst__net:VSS__corner:default": 0.0725481,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__instance__count__class:timing_repair_buffer": 2349,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__instance__area__class:timing_repair_buffer": 2493.22,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__timing__setup__tns": -11.4674,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__timing__setup__ws": -0.115878,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__timing__hold__ws": 0.0709698,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__power__internal__total": 0.0401172,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__power__switching__total": 0.0194393,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__power__leakage__total": 0.00123815,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__power__total": 0.0607946,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__instance__utilization": 0.629483,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__instance__utilization__stdcell": 0.618799,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/6_report.json:	"finish__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors__iter:0": 9417,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength__iter:0": 502187,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors__iter:1": 4026,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength__iter:1": 498943,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors__iter:2": 3659,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength__iter:2": 498045,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors__iter:3": 104,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength__iter:3": 497888,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors__iter:4": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength__iter:4": 497884,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__drc_errors": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_2_route.json:	"detailedroute__route__wirelength": 497884,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__global_route__wirelength": 680756,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__dpl__total__moves": 61,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__total": 9.28,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__max": 5.08,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__dpl__hpwl__delta": 5.0415,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__dpl__legalize__runtime": 0.146213,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__global_route__wirelength": 680731,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__global_route__vias": 173160,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio": 1.00203,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__max": 1.78261,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__worst_1pct_mean": 1.07754,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__dpl__total__moves": 3569,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__total": 217.07,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__max": 6.17,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__dpl__hpwl__delta": 233.381,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__dpl__legalize__runtime": 0.360108,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__design__violations": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__global_route__wirelength": 682746,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__global_route__vias": 173555,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio": 1.0019,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__max": 1.78261,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__worst_1pct_mean": 1.08753,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__timing__setup__tns": -8.62778,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__timing__setup__ws": -0.117038,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__timing__hold__ws": 0.071376,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__power__internal__total": 0.0401356,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__power__switching__total": 0.0195769,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__power__leakage__total": 0.00123815,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__power__total": 0.0609507,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__design__instance__utilization": 0.629483,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__design__instance__utilization__stdcell": 0.618799,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_sparse/5_1_grt.json:	"globalroute__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,
+============================================================
+PDN_VARIANT: base
+============================================================
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Worstcase voltage: 1.09e+00 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Average IR drop  : 4.00e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Worstcase IR drop: 9.18e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Worstcase voltage: 7.78e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Average IR drop  : 3.38e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Worstcase IR drop: 7.78e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.log:Design area 55534 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.log:[INFO GRT-0018] Total wirelength: 686126 um
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.log:repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.log:Took 20 seconds: repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.log:Design area 55534 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:[INFO DRT-0199]   Number of violations = 9922.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:[INFO DRT-0199]   Number of violations = 4394.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:[INFO DRT-0199]   Number of violations = 4039.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:[INFO DRT-0199]   Number of violations = 187.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:[INFO DRT-0199]   Number of violations = 0.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.log:Design area 55534 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__voltage__worst__net:VDD__corner:default": 1.09082,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__voltage__average__net:VDD__corner:default": 1.096,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__drop__average__net:VDD__corner:default": 0.0040007,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__drop__worst__net:VDD__corner:default": 0.00918274,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__voltage__worst__net:VSS__corner:default": 0.00777672,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__voltage__average__net:VSS__corner:default": 0.00338102,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__drop__average__net:VSS__corner:default": 0.00338102,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design_powergrid__drop__worst__net:VSS__corner:default": 0.00777672,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__instance__count__class:timing_repair_buffer": 2353,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__instance__area__class:timing_repair_buffer": 2439.75,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__timing__setup__tns": -6.56779,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__timing__setup__ws": -0.111544,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__timing__hold__ws": 0.0716116,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__power__internal__total": 0.039955,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__power__switching__total": 0.0194204,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__power__leakage__total": 0.00122961,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__power__total": 0.060605,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__instance__utilization": 0.627253,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__instance__utilization__stdcell": 0.616506,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/6_report.json:	"finish__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors__iter:0": 9922,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength__iter:0": 506949,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors__iter:1": 4394,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength__iter:1": 503419,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors__iter:2": 4039,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength__iter:2": 502758,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors__iter:3": 187,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength__iter:3": 502546,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors__iter:4": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength__iter:4": 502546,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__drc_errors": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_2_route.json:	"detailedroute__route__wirelength": 502546,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__global_route__wirelength": 686126,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__dpl__total__moves": 221,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__total": 6.34,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__max": 3.04,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__dpl__hpwl__delta": 2.7085,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__dpl__legalize__runtime": 0.148598,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__global_route__wirelength": 686134,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__global_route__vias": 174292,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio": 1.00217,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__max": 1.88889,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__worst_1pct_mean": 1.0666,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__dpl__total__moves": 1926,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__total": 69.11,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__max": 4.7,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__dpl__hpwl__delta": 69.578,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__dpl__legalize__runtime": 0.318166,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__design__violations": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__global_route__wirelength": 687143,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__global_route__vias": 174499,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio": 1.00223,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__max": 1.88889,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__worst_1pct_mean": 1.07062,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__timing__setup__tns": -4.23545,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__timing__setup__ws": -0.110889,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__timing__hold__ws": 0.0720687,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__power__internal__total": 0.0399722,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__power__switching__total": 0.0195358,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__power__leakage__total": 0.00122961,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__power__total": 0.0607376,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__design__instance__utilization": 0.627253,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__design__instance__utilization__stdcell": 0.616506,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/base/5_1_grt.json:	"globalroute__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,
+============================================================
+PDN_VARIANT: pdn_dense
+============================================================
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Worstcase voltage: 1.10e+00 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Average IR drop  : 9.40e-04 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Worstcase IR drop: 3.35e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Worstcase voltage: 2.12e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Average IR drop  : 8.71e-04 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Worstcase IR drop: 2.12e-03 V
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.log:Design area 55715 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.log:[INFO GRT-0018] Total wirelength: 695719 um
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.log:repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.log:Took 13 seconds: repair_timing -setup_margin 0 -hold_margin 0 -phases PARALLEL_EVAL -repair_tns 100 -verbose
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.log:Design area 55715 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:[INFO DRT-0199]   Number of violations = 10215.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:[INFO DRT-0199]   Number of violations = 4471.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:[INFO DRT-0199]   Number of violations = 3953.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:[INFO DRT-0199]   Number of violations = 116.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:[INFO DRT-0199]   Number of violations = 0.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.log:Design area 55715 um^2 63% utilization.
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__voltage__worst__net:VDD__corner:default": 1.09665,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__voltage__average__net:VDD__corner:default": 1.09906,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__drop__average__net:VDD__corner:default": 0.000939655,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__drop__worst__net:VDD__corner:default": 0.00334736,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__voltage__worst__net:VSS__corner:default": 0.00211927,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__voltage__average__net:VSS__corner:default": 0.000870823,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__drop__average__net:VSS__corner:default": 0.000870823,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design_powergrid__drop__worst__net:VSS__corner:default": 0.00211927,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__instance__count__class:timing_repair_buffer": 2363,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__instance__area__class:timing_repair_buffer": 2511.04,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__timing__setup__tns": -14.5069,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__timing__setup__ws": -0.0977455,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__timing__hold__ws": 0.0753655,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__power__internal__total": 0.0400898,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__power__switching__total": 0.0195885,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__power__leakage__total": 0.00123765,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__power__total": 0.060916,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__instance__utilization": 0.629299,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__instance__utilization__stdcell": 0.618611,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/6_report.json:	"finish__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors__iter:0": 10215,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength__iter:0": 515091,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors__iter:1": 4471,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength__iter:1": 511747,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors__iter:2": 3953,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength__iter:2": 510976,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors__iter:3": 116,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength__iter:3": 510813,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors__iter:4": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength__iter:4": 510792,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__drc_errors": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_2_route.json:	"detailedroute__route__wirelength": 510792,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__global_route__wirelength": 695719,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__dpl__total__moves": 111,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__total": 4.77,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__dpl__instance__displacement__max": 1.78,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__dpl__hpwl__delta": 1.054,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__dpl__legalize__runtime": 0.150121,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__global_route__wirelength": 695761,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__global_route__vias": 176191,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio": 1.00295,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__max": 1.95455,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_design__global_route__detour__ratio__worst_1pct_mean": 1.08959,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__dpl__total__moves": 808,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__total": 40.19,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__dpl__instance__displacement__max": 5.08,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__dpl__hpwl__delta": 30.848,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__dpl__legalize__runtime": 0.344911,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__design__violations": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__global_route__wirelength": 697115,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__global_route__vias": 176227,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio": 1.00289,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__max": 1.95455,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__repair_timing__global_route__detour__ratio__worst_1pct_mean": 1.09085,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__timing__setup__tns": -11.8882,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__timing__hold__tns": 0,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__timing__setup__ws": -0.102376,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__timing__hold__ws": 0.0751231,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__power__internal__total": 0.0401065,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__power__switching__total": 0.0196743,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__power__leakage__total": 0.00123765,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__power__total": 0.0610185,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__design__instance__utilization": 0.629299,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__design__instance__utilization__stdcell": 0.618611,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__design__rows": 304,
+examples/04_tinyrocket_sram_pnr/work/logs/nangate45/tinyRocket/pdn_dense/5_1_grt.json:	"globalroute__design__rows:FreePDK45_38x28_10R_NP_162NW_34O": 304,

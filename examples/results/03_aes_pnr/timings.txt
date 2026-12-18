@@ -1,0 +1,3 @@
+base_elapsed_sec=215
+dense_noadj_elapsed_sec=515
+balanced_adj_elapsed_sec=254

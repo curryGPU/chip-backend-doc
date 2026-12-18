@@ -306,6 +306,66 @@ A & B & 和 S & 进位 C \\
   \item \textbf{PPA 权衡}：全程在性能（Performance）、功耗（Power）、面积（Area）之间进行多目标优化。
 \end{enumerate}
 
+\begin{casestudy}[：Nangate45、SKY130 与 ASAP7 中 4 管反相门与 6 管非反相门实测对比]
+在 \code{examples/01\_stdcell\_delay/} 中，使用 OpenSTA 分别读取 ORFS 内置的三种典型工艺库（均取 25°C、TT 角，输入转换时间设为统一基准，测试 2\,fF 与 10\,fF 负载下的最差延迟），实测标准单元参数如下表所示（详见 \code{examples/results/01\_stdcell\_delay/summary.txt}）：
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{Xlcccc}
+\toprule
+工艺库 & 单元 & 面积 ($\mu\text{m}^2$) & 输入电容 (fF) & 延迟@2\,fF (ps) & 延迟@10\,fF (ps) \\
+\midrule
+Nangate45 (45\,nm, 1.1\,V) & \code{INV\_X1}   & 0.5320 & 1.700 & 18.35 & — \\
+Nangate45 (45\,nm, 1.1\,V) & \code{NAND2\_X1} & 0.7980 & 1.599 & 20.25 & — \\
+Nangate45 (45\,nm, 1.1\,V) & \code{AND2\_X1}  & 1.0640 & 0.918 & 35.29 & — \\
+Nangate45 (45\,nm, 1.1\,V) & \code{OR2\_X1}   & 1.0640 & 0.947 & 50.28 & — \\
+\midrule
+SKY130HD (130\,nm, 1.8\,V) & \code{nand2\_1}  & 3.7536 & 2.375 & 50.68 & 101.13 \\
+SKY130HD (130\,nm, 1.8\,V) & \code{and2\_1}   & 6.2560 & 1.492 & 129.20 & 166.03 \\
+SKY130HD (130\,nm, 1.8\,V) & \code{or2\_1}    & 6.2560 & 1.543 & 215.47 & 263.40 \\
+\midrule
+ASAP7 RVT (7\,nm, 0.7\,V)  & \code{NAND2x1}  & 0.0875 & 0.990 & 17.39 & 49.19 \\
+ASAP7 RVT (7\,nm, 0.7\,V)  & \code{AND2x2}   & 0.0875 & 0.483 & 22.98 & 39.40 \\
+ASAP7 RVT (7\,nm, 0.7\,V)  & \code{OR2x2}    & 0.0875 & 0.496 & 26.00 & 41.17 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+实测结果直接印证了 CMOS 门的物理结构差异：在 Nangate45 中，4 管结构的 \code{NAND2\_X1}（0.7980\,$\mu\text{m}^2$）比 6 管级联的 \code{AND2\_X1}（1.0640\,$\mu\text{m}^2$）面积小 25\%、轻载延迟低 42.6\%；在 SKY130HD 中，\code{nand2\_1} 面积（3.7536\,$\mu\text{m}^2$）比 \code{and2\_1}（6.2560\,$\mu\text{m}^2$）节省 40\%，且在 2\,fF 负载下延迟从 129.20\,ps 降至 50.68\,ps（缩短 60.8\%）。由于 \code{AND2\_X1} 输入端仅驱动第一级内部节点或小尺寸反相输入级，其输入电容略小，但多出一级内部反相延迟，因此逻辑综合优先映射为 NAND/NOR/INV 拓扑。
+\end{casestudy}
+
+\begin{casestudy}[：Nangate45 驱动强度 X1/X2/X4/X8 实测 PPA 权衡]
+在相同 Nangate45 库下对 \code{INV\_X1/X2/X4/X8} 与 \code{NAND2\_X1/X2/X4} 分别施加 2\,fF（轻负载）与 30\,fF（重负载）电容并由 OpenSTA 求值，得到如下实测数据：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{Xccccc}
+\toprule
+单元名称 & 面积 ($\mu\text{m}^2$) & 面积倍率 & 输入电容 (fF) & 延迟@2\,fF (ps) & 延迟@30\,fF (ps) \\
+\midrule
+\code{INV\_X1}   & 0.5320 & 1.0$\times$ & 1.700 & 18.35 & 86.46 \\
+\code{INV\_X2}   & 0.7980 & 1.5$\times$ & 3.251 & 14.93 & 50.69 \\
+\code{INV\_X4}   & 1.3300 & 2.5$\times$ & 6.258 & 13.08 & 32.83 \\
+\code{INV\_X8}   & 2.3940 & 4.5$\times$ & 11.811 & 12.78 & 24.25 \\
+\midrule
+\code{NAND2\_X1} & 0.7980 & 1.0$\times$ & 1.599 & 20.25 & 88.25 \\
+\code{NAND2\_X2} & 1.3300 & 1.7$\times$ & 3.053 & 17.15 & 52.40 \\
+\code{NAND2\_X4} & 2.3940 & 3.0$\times$ & 5.955 & 15.00 & 34.14 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+两组关键工程结论：(1) \textbf{收益随负载而异}：在 2\,fF 轻负载下，\code{INV\_X1} 升级到 \code{INV\_X8} 面积暴涨 4.5 倍、输入电容增至 6.9 倍，延迟却仅从 18.35\,ps 降至 12.78\,ps（仅快 5.57\,ps）；而在 30\,fF 重负载下，延迟从 86.46\,ps 骤降至 24.25\,ps（缩短 72.0\%）。(2) \textbf{边际递减}：在 30\,fF 负载下，X1$\to$X2 换来 35.77\,ps 收益，X2$\to$X4 换来 17.86\,ps，而 X4$\to$X8 仅再快 8.58\,ps，面积却多耗 1.064\,$\mu\text{m}^2$。这解释了为何后端工具只对重负载关键路径局部放大单元。
+\end{casestudy}
+
+\begin{tryit}
+运行仓库配套脚本 \code{bash examples/01\_stdcell\_delay/run.sh}，打开生成结果 \code{examples/results/01\_stdcell\_delay/summary.txt}：
+\begin{enumerate}
+  \item 对比 Nangate45 中 \code{NOR2\_X1} 与 \code{NAND2\_X1} 在 30\,fF 负载下的延迟差异（171.25\,ps 对 88.25\,ps），解释为何串联 PMOS 结构对重负载更敏感；
+  \item 修改 \code{examples/01\_stdcell\_delay/measure\_stdcell.tcl} 中的负载值（例如改为 10\,fF 或 50\,fF）重跑，观察边际收益拐点如何移动。
+\end{enumerate}
+\end{tryit}
+
 \begin{summary}
 \begin{enumerate}
   \item 数字电路以高/低电压区间编码逻辑 1/0，CMOS 采用互补 NMOS/PMOS 开关网络，静态直流功耗极低。

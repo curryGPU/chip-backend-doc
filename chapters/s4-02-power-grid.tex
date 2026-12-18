@@ -708,6 +708,34 @@ pdngen
 
 生成以后，可以用 \code{check\_power\_grid -net VDD} 检查电源网有没有断开的部分（比如某块区域的条带没连上），用 \code{analyze\_power\_grid -net VDD} 做 IR drop 分析，加上 \code{-enable\_em} 还能同时检查电迁移。
 
+\begin{casestudy}[：实测电源条带间距对静态 IR Drop 与布线的影响（\code{tinyRocket}）]
+为了量化电源网络密度在压降控制与布线资源占用之间的权衡，我们在 \code{examples/04\_tinyrocket\_sram\_pnr/} 中基于 Nangate45 的 \code{tinyRocket} 处理器核（含 2 个 SRAM 宏、$V_{DD} = 1.10\,\text{V}$），保持相同的 floorplan 与宏单元位置，分别采用三组不同 \code{metal4} / \code{metal7} 条带间距运行完整布局布线与静态 IR Drop 分析，实测结果如下（详见 \code{examples/results/04\_tinyrocket\_sram\_pnr/ir\_compare.txt}）：
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{Xcccccc}
+\toprule
+PDN 方案 & M4/M7 pitch & VDD 最坏压降 & VDD 平均压降 & VSS 最坏地弹 & 线长 ($\mu\text{m}$) & DRC \\
+\midrule
+\code{pdn\_sparse}（稀疏） & 140/80\,$\mu\text{m}$ & \textbf{60.52\,mV} (5.50\%) & 33.88\,mV & \textbf{72.55\,mV} (6.60\%) & 497\,884 & 0 \\
+\code{base}（默认）        & 56/30\,$\mu\text{m}$  & \textbf{9.18\,mV} (0.83\%)  & 4.00\,mV  & \textbf{7.78\,mV} (0.71\%)  & 502\,546 & 0 \\
+\code{pdn\_dense}（加密）  & 28/15\,$\mu\text{m}$  & \textbf{3.35\,mV} (0.30\%)  & 0.94\,mV  & \textbf{2.12\,mV} (0.19\%)  & 510\,792 & 0 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+实测数据给出两点直接规律：(1) \textbf{稀疏网格的双向压降失控风险}：当 M4/M7 条带间距放宽至 140/80\,$\mu\text{m}$ 时，VDD 最坏压降升至 60.52\,mV（5.50\% $V_{DD}$），同时 VSS 最坏地弹高达 72.55\,mV（6.60\% $V_{DD}$）；两者叠加使局部晶体管承受的真实压差 $V_{DD}-V_{SS}$ 跌至 $1.10 - 0.0605 - 0.0725 = 0.967\,\text{V}$（折损 12.1\%），对应全设计 setup TNS 也从 $-6.57\,\text{ns}$ 恶化至 $-11.47\,\text{ns}$。(2) \textbf{加密电网的布线代价}：将间距从平台默认的 56/30\,$\mu\text{m}$ 减半为 28/15\,$\mu\text{m}$ 后，VDD 最坏压降进一步压低至 3.35\,mV，但信号线因需绕行更密集的电源条带与通孔柱，详细布线总长增加了 $8246\,\mu\text{m}$（$+1.64\%$），并使次优路径的总负裕量（TNS）回升至 $-14.51\,\text{ns}$。工程中需在 1\%--3\% 静态压降预算与信号布线通道之间取折中点。
+\end{casestudy}
+
+\begin{tryit}
+运行 \code{bash examples/04\_tinyrocket\_sram\_pnr/run.sh} 复现三组 PDN 对比实验，阅读 \code{examples/results/04\_tinyrocket\_sram\_pnr/ir\_compare.txt}：
+\begin{enumerate}
+  \item 核对 \code{pdn\_sparse}、\code{base}、\code{pdn\_dense} 三组各自对应的 VDD 与 VSS 最坏压降，验证 VSS 地弹在稀疏网格下甚至略高于 VDD 压降；
+  \item 修改 \code{pdn\_sparse.tcl}，只加密 \code{metal4} 而不改 \code{metal7}，观察最坏压降与布线总长分别对哪一层更敏感。
+\end{enumerate}
+\end{tryit}
+
 \begin{pitfall}
 \begin{itemize}
   \item \textbf{误区：IR drop 属于后期签核阶段任务，floorplan 时无需关注。} 电源网络的骨架是在 floorplan 阶段定的。到签核才发现压降超标，往往要改条带、动宏单元，牵一发动全身。floorplan 阶段就应该做一次静态 IR drop 估算。

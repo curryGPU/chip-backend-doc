@@ -1,0 +1,279 @@
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+=== NANGATE45_GATES (1.1V, 25C, TT, units: um2 / fF / ps) ===
+NG45 INV_X1     area=0.5320 um2  cap_in=1.7002 fF  delay_2fF=18.35 ps  delay_30fF=86.46 ps
+NG45 INV_X2     area=0.7980 um2  cap_in=3.2509 fF  delay_2fF=14.93 ps  delay_30fF=50.69 ps
+NG45 INV_X4     area=1.3300 um2  cap_in=6.2584 fF  delay_2fF=13.08 ps  delay_30fF=32.83 ps
+NG45 INV_X8     area=2.3940 um2  cap_in=11.8107 fF  delay_2fF=12.78 ps  delay_30fF=24.25 ps
+NG45 NAND2_X1   area=0.7980 um2  cap_in=1.5990 fF  delay_2fF=20.25 ps  delay_30fF=88.25 ps
+NG45 NAND2_X2   area=1.3300 um2  cap_in=3.0531 fF  delay_2fF=17.15 ps  delay_30fF=52.40 ps
+NG45 NAND2_X4   area=2.3940 um2  cap_in=5.9550 fF  delay_2fF=15.00 ps  delay_30fF=34.14 ps
+NG45 NOR2_X1    area=0.7980 um2  cap_in=1.7145 fF  delay_2fF=29.65 ps  delay_30fF=171.25 ps
+NG45 AND2_X1    area=1.0640 um2  cap_in=0.9181 fF  delay_2fF=35.29 ps  delay_30fF=104.03 ps
+NG45 OR2_X1     area=1.0640 um2  cap_in=0.9468 fF  delay_2fF=50.28 ps  delay_30fF=95.20 ps
+
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/sky130hd/lef/sky130_fd_sc_hd.tlef, created 13 layers, 25 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/sky130hd/lef/sky130_fd_sc_hd_merged.lef, created 441 library cells
+=== SKY130HD_GATES (130nm, 1.80V, 25C, TT, units: um2 / fF / ps) ===
+SKY130 sky130_fd_sc_hd__inv_1     area=3.7536 um2  cap_in=2.3900 fF  delay_2fF=46.12 ps  delay_10fF=91.79 ps
+SKY130 sky130_fd_sc_hd__nand2_1   area=3.7536 um2  cap_in=2.3750 fF  delay_2fF=50.68 ps  delay_10fF=101.13 ps
+SKY130 sky130_fd_sc_hd__nor2_1    area=3.7536 um2  cap_in=2.4670 fF  delay_2fF=88.22 ps  delay_10fF=187.16 ps
+SKY130 sky130_fd_sc_hd__and2_1    area=6.2560 um2  cap_in=1.4920 fF  delay_2fF=129.20 ps  delay_10fF=166.03 ps
+SKY130 sky130_fd_sc_hd__or2_1     area=6.2560 um2  cap_in=1.5430 fF  delay_2fF=215.47 ps  delay_10fF=263.40 ps
+
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/asap7/lef/asap7_tech_1x_201209.lef, created 30 layers, 9 vias
+[WARNING ODB-1220] LEF file: /OpenROAD-flow-scripts/flow/platforms/asap7/lef/asap7_tech_1x_201209.lef, rounded 36 conversions that are not on the 1000 DBU/micron grid (first: 0.01825 um -> 18 DBU near line 126). 4000 DBU/micron would represent them exactly.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/asap7/lef/asap7sc7p5t_28_R_1x_220121a.lef, created 212 library cells
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13178, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13211, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13244, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13277, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13310, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13343, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 13376, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 14772, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 14805, timing group from output port.
+[WARNING STA-1212] /OpenROAD-flow-scripts/flow/platforms/asap7/lib/NLDM/asap7sc7p5t_SIMPLE_RVT_TT_nldm_211120.lib.gz line 14838, timing group from output port.
+=== ASAP7_GATES (7nm, 0.70V, 25C, TT, units: um2 / fF / ps) ===
+ASAP7 INVx1_ASAP7_75t_R      area=0.0437 um2  cap_in=0.6199 fF  delay_2fF=13.83 ps  delay_10fF=45.45 ps
+ASAP7 INVx2_ASAP7_75t_R      area=0.0583 um2  cap_in=1.1928 fF  delay_2fF=9.41 ps  delay_10fF=25.36 ps
+ASAP7 INVx4_ASAP7_75t_R      area=0.0875 um2  cap_in=2.3361 fF  delay_2fF=7.48 ps  delay_10fF=15.53 ps
+ASAP7 NAND2x1_ASAP7_75t_R    area=0.0875 um2  cap_in=0.9902 fF  delay_2fF=17.39 ps  delay_10fF=49.19 ps
+ASAP7 NOR2x1_ASAP7_75t_R     area=0.0875 um2  cap_in=0.9637 fF  delay_2fF=16.14 ps  delay_10fF=47.36 ps
+ASAP7 AND2x2_ASAP7_75t_R     area=0.0875 um2  cap_in=0.4833 fF  delay_2fF=22.98 ps  delay_10fF=39.40 ps
+ASAP7 OR2x2_ASAP7_75t_R      area=0.0875 um2  cap_in=0.4955 fF  delay_2fF=26.00 ps  delay_10fF=41.17 ps
+
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+=== CASCADE_4fF: two_stage_x1_x1 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   1.5494    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X1)
+   1.7002    0.0094    0.0173    0.0173 ^ u1/ZN (INV_X1)
+             0.0094    0.0000    0.0173 ^ u2/A (INV_X1)
+   4.0000    0.0063    0.0110    0.0283 v u2/ZN (INV_X1)
+             0.0063    0.0000    0.0283 v y (out)
+                                 0.0283   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0283   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9717   slack (MET)
+
+
+=== CASCADE_4fF: two_stage_x1_x8 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   1.5494    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X1)
+  11.8107    0.0296    0.0428    0.0428 ^ u1/ZN (INV_X1)
+             0.0296    0.0000    0.0428 ^ u2/A (INV_X8)
+   4.0000    0.0069    0.0069    0.0497 v u2/ZN (INV_X8)
+             0.0069    0.0000    0.0497 v y (out)
+                                 0.0497   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0497   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9503   slack (MET)
+
+
+=== CASCADE_4fF: two_stage_x1_x16 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   1.5494    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X1)
+  25.2281    0.0600    0.0750    0.0750 ^ u1/ZN (INV_X1)
+             0.0600    0.0000    0.0750 ^ u2/A (INV_X16)
+   4.0000    0.0108    0.0034    0.0784 v u2/ZN (INV_X16)
+             0.0108    0.0000    0.0784 v y (out)
+                                 0.0784   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0784   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9216   slack (MET)
+
+
+=== CASCADE_4fF: two_stage_x2_x8 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   2.9433    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X2)
+  11.8107    0.0170    0.0288    0.0288 ^ u1/ZN (INV_X2)
+             0.0170    0.0000    0.0288 ^ u2/A (INV_X8)
+   4.0000    0.0048    0.0070    0.0358 v u2/ZN (INV_X8)
+             0.0048    0.0000    0.0358 v y (out)
+                                 0.0358   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0358   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9642   slack (MET)
+
+
+=== CASCADE_15fF: two_stage_x1_x1 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 ^ input external delay
+   1.7002    0.0200    0.0000    0.0000 ^ a (in)
+             0.0200    0.0000    0.0000 ^ u1/A (INV_X1)
+   1.5494    0.0063    0.0088    0.0088 v u1/ZN (INV_X1)
+             0.0063    0.0000    0.0088 v u2/A (INV_X1)
+  15.0000    0.0367    0.0436    0.0524 ^ u2/ZN (INV_X1)
+             0.0367    0.0000    0.0524 ^ y (out)
+                                 0.0524   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0524   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9476   slack (MET)
+
+
+=== CASCADE_15fF: two_stage_x1_x8 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   1.5494    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X1)
+  11.8107    0.0296    0.0428    0.0428 ^ u1/ZN (INV_X1)
+             0.0296    0.0000    0.0428 ^ u2/A (INV_X8)
+  15.0000    0.0086    0.0113    0.0541 v u2/ZN (INV_X8)
+             0.0086    0.0000    0.0541 v y (out)
+                                 0.0541   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0541   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9459   slack (MET)
+
+
+=== CASCADE_15fF: two_stage_x2_x8 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   2.9433    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X2)
+  11.8107    0.0170    0.0288    0.0288 ^ u1/ZN (INV_X2)
+             0.0170    0.0000    0.0288 ^ u2/A (INV_X8)
+  15.0000    0.0062    0.0106    0.0394 v u2/ZN (INV_X8)
+             0.0062    0.0000    0.0394 v y (out)
+                                 0.0394   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0394   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9606   slack (MET)
+
+
+=== CASCADE_15fF: two_stage_x4_x8 ===
+Startpoint: a (input port)
+Endpoint: y (output port)
+Path Group: path delay
+Path Type: max
+
+      Cap      Slew     Delay      Time   Description
+-------------------------------------------------------------------------------
+                       0.0000    0.0000 v input external delay
+   5.7001    0.0200    0.0000    0.0000 v a (in)
+             0.0200    0.0000    0.0000 v u1/A (INV_X4)
+  11.8107    0.0115    0.0214    0.0214 ^ u1/ZN (INV_X4)
+             0.0115    0.0000    0.0214 ^ u2/A (INV_X8)
+  15.0000    0.0049    0.0093    0.0306 v u2/ZN (INV_X8)
+             0.0049    0.0000    0.0306 v y (out)
+                                 0.0306   data arrival time
+
+                      10.0000   10.0000   max_delay
+                       0.0000   10.0000   output external delay
+                                10.0000   data required time
+-------------------------------------------------------------------------------
+                                10.0000   data required time
+                                -0.0306   data arrival time
+-------------------------------------------------------------------------------
+                                 9.9694   slack (MET)
+
+

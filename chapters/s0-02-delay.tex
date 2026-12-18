@@ -423,6 +423,65 @@ X4 单元版图面积远大于 X1。大规模集成电路包含数百万至上�
 
 上述门尺寸优化（gate sizing）由综合工具与布局布线工具基于时序约束自动完成；后端工程师负责制定准确约束、定位瓶颈路径并在工具局部陷入次优时人工干预。
 
+\begin{casestudy}[：OpenSTA 实测两级反相器级联——仅放大后级反而变慢]
+为了用真实标准单元库验证两级 RC 耦合效应，我们在 \code{examples/01\_stdcell\_delay/two\_stage\_rc.tcl} 中构建了由 \code{u1} 驱动 \code{u2} 的两级反相器电路（Nangate45 典型库、输入边沿转换时间 20\,ps），在 OpenSTA 中分别测试输出负载 $C_L = 4\,\text{fF}$ 与 $C_L = 15\,\text{fF}$ 下的分段延迟（图~\ref{s0-02:fig-cascade-measured} 与下表）：
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{cXcccc}
+\toprule
+负载 $C_L$ & 驱动组合 (\code{u1 -> u2}) & \code{u1} 负载电容 (fF) & 门 1 延迟 (ps) & 门 2 延迟 (ps) & 级联总延迟 (ps) \\
+\midrule
+4\,fF & \code{INV\_X1 -> INV\_X1}  & 1.700 & 17.3 & 11.0 & \textbf{28.3} \\
+4\,fF & \code{INV\_X1 -> INV\_X8}  & 11.811 & 42.8 & 6.9 & 49.7 (+75.6\%) \\
+4\,fF & \code{INV\_X1 -> INV\_X16} & 25.228 & 75.0 & 3.4 & 78.4 (+177.0\%) \\
+4\,fF & \code{INV\_X2 -> INV\_X8}  & 11.811 & 28.8 & 7.0 & 35.8 \\
+\midrule
+15\,fF & \code{INV\_X1 -> INV\_X1} & 1.549 & 8.8 & 43.6 & 52.4 \\
+15\,fF & \code{INV\_X1 -> INV\_X8} & 11.811 & 42.8 & 11.3 & 54.1 (+3.2\%) \\
+15\,fF & \code{INV\_X2 -> INV\_X8} & 11.811 & 28.8 & 10.6 & 39.4 (-24.8\%) \\
+15\,fF & \code{INV\_X4 -> INV\_X8} & 11.811 & 21.4 & 9.3 & \textbf{30.6 (-41.6\%)} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+从实测路径报告可直接读出物理因果：在 15\,fF 负载下，盲目将后级从 X1 放大到 X8 而保留前级为 X1（\code{X1 -> X8}），虽然 \code{u2} 自身延迟从 43.6\,ps 降至 11.3\,ps，但 \code{u1} 承受的负载电容由 1.549\,fF 跃升至 11.811\,fF、输入转换时间由 6.3\,ps 恶化至 29.6\,ps，使 \code{u1} 延迟暴增 34.0\,ps，总延迟反而从 52.4\,ps 恶化为 54.1\,ps。只有同步将前级逐级放大至 X2 或 X4（\code{X4 -> X8}），总延迟才能压低至 30.6\,ps。
+\end{casestudy}
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.92\linewidth]{s0-02-cascade-delay.pdf}
+\caption{Nangate45 OpenSTA 实测两级反相器级联在轻负载（4\,fF）与重负载（15\,fF）下的分段延迟分解}
+\label{s0-02:fig-cascade-measured}
+\end{figure}
+
+\begin{casestudy}[：跨工艺节点（130\,nm $\to$ 45\,nm $\to$ 7\,nm）门延迟实测演进]
+对比 \code{examples/results/01\_stdcell\_delay/summary.txt} 中三个开源工艺平台的 1 倍驱动反相器实测数据（25°C、TT 角、2\,fF 负载）：
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{lXccc}
+\toprule
+工艺节点 & 单元 & 标称电压 (V) & 输入电容 (fF) & 门延迟@2\,fF (ps) \\
+\midrule
+SKY130HD (130\,nm) & \code{sky130\_fd\_sc\_hd\_\_inv\_1} & 1.80 & 2.390 & 46.12 \\
+Nangate45 (45\,nm) & \code{INV\_X1}                  & 1.10 & 1.700 & 18.35 \\
+ASAP7 (7\,nm)      & \code{INVx1\_ASAP7\_75t\_R}     & 0.70 & 0.620 & 13.83 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+从 130\,nm 到 7\,nm，供电电压从 1.80\,V 降至 0.70\,V（使单次翻转的动态功耗因子 $V_{DD}^2$ 降至约 $15\%$），同时器件栅电容从 2.390\,fF 降至 0.620\,fF，固定 2\,fF 外负载下的门延迟从 46.12\,ps 缩减至 13.83\,ps。在实际芯片中，随着节点缩小，相邻单元间典型互连电容与扇出电容也同步减小，因此高阶节点上每级门的典型工作延迟往往进入个位数皮秒量级。
+\end{casestudy}
+
+\begin{tryit}
+运行 \code{bash examples/01\_stdcell\_delay/run.sh}，查看 \code{summary.txt} 末尾各级的完整 \code{report\_checks} 输出中的 \code{Cap} 与 \code{Slew} 列：
+\begin{enumerate}
+  \item 对比 \code{two\_stage\_x1\_x1} 与 \code{two\_stage\_x1\_x8} 中间节点 \code{u1/ZN} 的转换时间（Slew），验证前级过载不仅增加自身延迟，还因输出边沿变缓进一步推高后级内部延迟；
+  \item 在 \code{two\_stage\_rc.v} 中新增 \code{two\_stage\_x2\_x4} 模块并在 \code{two\_stage\_rc.tcl} 中测试 15\,fF 负载，比较面积与延迟的综合性价比。
+\end{enumerate}
+\end{tryit}
+
 \begin{summary}
 \begin{enumerate}
   \item CMOS 门延迟与转换时间由 RC 充放电决定：$t_{pd} \approx 0.69\, R_{\text{on}} C_L$，$t_r \approx 2.2\, R_{\text{on}} C_L$，其中 $C_L = C_{\text{self}} + C_{\text{wire}} + \sum C_{\text{in}}$。

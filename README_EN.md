@@ -9,7 +9,7 @@ Open-source lecture notes and reproducible lab suite taking readers from zero ba
 [![Built with XeLaTeX](https://img.shields.io/badge/Built%20with-XeLaTeX-008080.svg)](main.tex)
 [![EDA: OpenROAD / ORFS](https://img.shields.io/badge/EDA-OpenROAD%20%2F%20ORFS-orange.svg)](examples/)
 
-> **Language Note**: The LaTeX source files and compiled PDF ([`讲义.pdf`](讲义.pdf)) are written in **Simplified Chinese**. All lab scripts in [`examples/`](examples/) run out of the box using open-source EDA Docker containers regardless of host locale.
+> **Language Note**: The LaTeX source files and compiled PDF ([`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)) are written in **Simplified Chinese**. All lab scripts in [`examples/`](examples/) run out of the box using open-source EDA Docker containers regardless of host locale.
 
 ---
 
@@ -17,17 +17,17 @@ Open-source lecture notes and reproducible lab suite taking readers from zero ba
 
 This repository provides a structured textbook-style introduction to Digital Integrated Circuit Backend Design (Physical Design & Implementation). Built around **Static Timing Analysis (STA)** as the unifying thread, it bridges foundational hardware/EDA concepts with hands-on OpenROAD / OpenSTA / Yosys experiments and a real-world multi-hundred-million-gate GPU ASIC evaluation case study (`curryGPU`).
 
-The book spans **9 stages, 29 chapters, and 1 glossary appendix** (526 pages in [`讲义.pdf`](讲义.pdf)). Key highlights include:
+The book spans **9 stages, 30 chapters, and 1 glossary appendix** (compiled in [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)). Key highlights include:
 
 - **End-to-End Coverage**: Moves systematically from CMOS switches, cell delay, Verilog, Linux, and Tcl all the way through synthesis, floorplanning, PDN, placement, CTS, routing, and final signoff.
 - **STA-First Pedagogy**: Dedicates 5 chapters to timing paths, clock modeling, timing report dissection, SDC constraints, and Corner/OCV timing closure so readers understand *why* every physical design stage behaves the way it does.
-- **Reproducible Open-Source Labs**: [`examples/`](examples/) contains 5 Docker-backed experiments (`openroad/orfs:latest`) spanning ASAP7, SkyWater sky130, and Nangate45.
+- **Reproducible Open-Source Labs**: [`examples/`](examples/) contains 5 Docker-backed experiments (`openroad/orfs`, pinned by digest) spanning ASAP7, SkyWater sky130, and Nangate45.
 - **Real GPU Case Study**: Stage 8 analyzes the hierarchical ASIC synthesis/STA evaluation flow, distributed scheduling, and boundary timing modeling of the open-source `curryGPU` project.
 - **High-Density Vector Diagrams**: Diagrams and timing waveforms are authored natively in LaTeX using TikZ, PGFPlots, and CircuiTikZ, with parallel externalized caching (`tikz-cache/`) and single-chapter incremental builds.
 
 ## Reading the Notes
 
-- **Pre-built PDF**: Download or view [`讲义.pdf`](讲义.pdf) in the repository root.
+- **Pre-built PDF**: download [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf) from [Releases](https://github.com/curryGPU/chip-backend-doc/releases/latest) (built automatically by GitHub Actions).
 - **Suggested Pace**: Estimated at **~4 months** at 8–10 hours per week (readers with digital logic or Linux/Tcl experience may skim Stage 0).
 
 ## Learning Roadmap & Table of Contents
@@ -42,12 +42,12 @@ The book spans **9 stages, 29 chapters, and 1 glossary appendix** (526 pages in 
 | 5. Placement & CTS | Placement & Clocks | Global/detailed placement, congestion, clock tree synthesis | 2 weeks |
 | 6. Routing | Routing & SI | Global/detailed routing, DRC rules, parasitic extraction & SI | 1–2 weeks |
 | 7. Signoff | Closure & Verification | Signoff STA/ECO, DRC/LVS/LEC, power & EM/IR reliability | 2 weeks |
-| 8. Capstone Labs | OpenROAD & Case Study | OpenROAD setup, first RTL $\to$ GDS run, `curryGPU` case study | 2–3 weeks |
+| 8. Capstone Labs | OpenROAD & Case Study | OpenROAD setup, gcd/AES/tinyRocket RTL $\to$ GDS, `curryGPU` case study | 2–3 weeks |
 
 > ★ **STA is the backbone of backend design**: nearly every optimization performed in synthesis, placement, CTS, routing, and ECO exists to achieve timing closure.
 
 <details>
-<summary><strong>Expand Full Table of Contents (29 Chapters + Glossary Appendix)</strong></summary>
+<summary><strong>Expand Full Table of Contents (30 Chapters + Glossary Appendix)</strong></summary>
 
 - **Stage 0: Prerequisites**
   - Ch. 1: [From Switches to Logic Gates](chapters/s0-01-gates.tex) (`从开关到逻辑门`)
@@ -87,6 +87,7 @@ The book spans **9 stages, 29 chapters, and 1 glossary appendix** (526 pages in 
   - Ch. 27: [Setting Up OpenROAD](chapters/s8-01-openroad-setup.tex) (`搭建开源后端环境 OpenROAD`)
   - Ch. 28: [Your First RTL-to-GDSII Flow](chapters/s8-02-first-flow.tex) (`第一次跑通 RTL 到 GDS`)
   - Ch. 29: [Case Study: Backend Evaluation Flow in curryGPU](chapters/s8-03-currygpu-case.tex) (`案例：curryGPU 项目的后端流程`)
+  - Ch. 30: [Medium-Scale RTL-to-GDSII: AES and SRAM-Macro tinyRocket](chapters/s8-04-medium-pnr-cases.tex) (`实战进阶：中等规模 RTL 到 GDS 全流程`)
 - **Appendix**
   - Appendix A: [Glossary](chapters/appendix-glossary.tex) (`术语表`)
 
@@ -108,7 +109,7 @@ The [`examples/`](examples/) directory includes 5 reproducible experiments execu
 
 1. **Docker Image**: Install Docker and pull the official OpenROAD Flow Scripts image (see [`examples/Dockerfile`](examples/Dockerfile)):
    ```bash
-   docker pull openroad/orfs:latest
+   docker pull openroad/orfs@sha256:1293f4c35c3035974dbd9cc4ef9e78796e78ccc28eb513ab1e351f24573c7490
    ```
 2. **Optional Host Python** (only needed for host-side metric plotting scripts): Python `>= 3.10` with [`examples/requirements.txt`](examples/requirements.txt):
    ```bash
@@ -164,12 +165,11 @@ The [`examples/`](examples/) directory includes 5 reproducible experiments execu
 ├── preamble.tex          # Shared preamble (fonts, packages, boxes, TikZ externalization)
 ├── Makefile              # Parallel TikZ build, incremental build, and single-chapter rules
 ├── .latexmkrc            # Default XeLaTeX settings for latexmk
-├── 讲义.pdf              # Pre-compiled full lecture notes PDF (Simplified Chinese)
 ├── chapters/             # Chapter TeX sources (sX-YY-*.tex and appendix-glossary.tex)
 ├── figures/              # Externally generated figures and layout screenshots
 │   └── src/              # Python plotting scripts for external figures
 ├── examples/             # 5 reproducible OpenROAD / OpenSTA companion labs
-│   ├── Dockerfile        # Container definition based on openroad/orfs:latest
+│   ├── Dockerfile        # Container definition based on digest-pinned openroad/orfs
 │   ├── requirements.txt  # Host Python dependencies for plotting & metrics
 │   ├── run_all.sh        # Runner script for all 5 labs
 │   ├── run_in_orfs.sh    # Unified Docker execution wrapper

@@ -813,6 +813,54 @@ set_output_delay 0.2 -clock clk [all_outputs]
 该最小约束仍缺少 uncertainty、驱动/负载模型、设计规则约束及复位例外处理。若 SDC 误将真实多周期或伪路径按单周期要求，综合工具会消耗大量算力优化不可达目标——这也是排查综合超时时首先应当核查的约束项。
 \end{casestudy}
 
+\begin{casestudy}[：实测多时钟 SDC——\code{ethmac} 漏写时钟组的前后对比]
+ORFS 内置的以太网 MAC 控制器 \code{asap7/ethmac} 包含三个真实物理时钟：\code{wb\_clk\_i}（Wishbone 总线时钟，周期 1000\,ps）、\code{mtx\_clk\_pad\_i}（发送 MII 时钟，周期 300\,ps）和 \code{mrx\_clk\_pad\_i}（接收 MII 时钟，周期 300\,ps），以及各自对应的虚拟 IO 时钟。设计中存在大量经异步双稳态同步器或寄存器配置桥接的跨时钟域信号，合法 SDC 通过 \code{set\_clock\_groups -logically\_exclusive} 声明三组时钟相互独立。
+
+在 \code{examples/02\_multiclock\_sdc/} 中，我们先用 Yosys 综合生成门级网表，再用 OpenSTA 对比去掉该句声明前（BEFORE）与保留完整约束（AFTER）下的时序报告（单位 ps，完整日志见 \code{examples/results/02\_multiclock\_sdc/before\_after.txt}）：
+
+\begin{center}
+\footnotesize
+\begin{tabularx}{\linewidth}{XccX}
+\toprule
+统计指标（ASAP7 RVT TT 角） & BEFORE（漏写时钟组） & AFTER（完整 SDC） & 变化说明 \\
+\midrule
+跨时钟 \code{wb\_clk\_i -> mtx\_clk\_pad\_i} & \textbf{$-746.82$\,ps}（违例） & \code{No paths found} & 虚假 100\,ps 边沿差违例消除 \\
+跨时钟 \code{wb\_clk\_i -> mrx\_clk\_pad\_i} & \textbf{$-599.21$\,ps}（违例） & \code{No paths found} & 虚假跨域检查消除 \\
+跨时钟 \code{mtx\_clk\_pad\_i -> mrx\_clk\_pad\_i} & \textbf{$-62.59$\,ps}（违例） & \code{No paths found} & 虚假同频异步检查消除 \\
+全设计 \code{TNS (setup)} & $-4\,738\,902.00$\,ps & $-1\,074\,887.25$\,ps & 虚假负裕量总和缩减 77.3\% \\
+全设计 \code{WNS (hold)} & \textbf{$-125.29$\,ps}（违例） & \textbf{$+42.40$\,ps}（通过） & 虚假跨域 hold 违例彻底消失 \\
+真实同域 \code{mtx\_clk\_pad\_i} 内最差 setup & $-149.35$\,ps & $-149.35$\,ps & 真实瓶颈未被掩盖 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+摘录 BEFORE 模式下 OpenSTA 报出的最差跨时钟路径（1000\,ps 与 300\,ps 在 2000\,ps 和 2100\,ps 处算出仅 100\,ps 的虚假时间窗口）：
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+Startpoint: ethreg1.PACKETLEN_2.DataOut[3]$_DFFE_PP0P_ (clocked by wb_clk_i)
+Endpoint:   txethmac1.txcounters1.NibCnt[0]$_DFFE_PP0P_ (clocked by mtx_clk_pad_i)
+---------------------------------------------------------------------------
+2000.00  2000.00   clock wb_clk_i (rise edge)
+ 229.20  2229.20   clock network delay (ideal)
+ ...               (data path 647.55 ps)
+         2876.75   data arrival time
+2100.00  2100.00   clock mtx_clk_pad_i (rise edge)
+  55.66  2155.66   clock network delay (ideal)
+ -25.73  2129.93   library setup time
+         2129.93   data required time
+---------------------------------------------------------------------------
+         -746.82   slack (VIOLATED)
+\end{lstlisting}
+在完整约束中加入 \code{set\_clock\_groups} 后，上述跨时钟路径被工具安全剪枝，OpenSTA 与后续布局布线工具得以集中算力优化 \code{mtx\_clk\_pad\_i} 内部真实的 $-149.35$\,ps 路径，同时全设计 hold 违例由 $-125.29$\,ps 恢复为 $+42.40$\,ps。
+\end{casestudy}
+
+\begin{tryit}
+执行 \code{bash examples/02\_multiclock\_sdc/run.sh} 复现上述多时钟 SDC 对比实验，查看 \code{examples/results/02\_multiclock\_sdc/before\_after.txt}：
+\begin{enumerate}
+  \item 在 BEFORE 部分找出 \code{mtx\_clk\_pad\_i -> wb\_clk\_i} 的发射沿（900\,ps）与捕获沿（1000\,ps）时刻，验证工具是如何基于最小公倍数搜出最紧沿差的；
+  \item 核对为何 AFTER 模式下 \code{wb\_clk\_i} 域内最差路径的 slack 保持 467.21\,ps 完全不变，证明 \code{set\_clock\_groups} 不影响同步域内部检查。
+\end{enumerate}
+\end{tryit}
+
 \section{常见错误}
 
 \begin{pitfall}

@@ -597,6 +597,34 @@ ETH Zürich 采用开源工具流实现的 $34\ \text{mm}^2$ Linux SoC（Basilis
 来源：Y.~Lin 等，\textit{DREAMPlace: Deep Learning Toolkit-Enabled GPU Acceleration for Modern VLSI Placement}，DAC 2019。
 \end{casestudy}
 
+\begin{casestudy}[：实测布局密度与利用率对 AES 线长及布线代价的影响]
+在 \code{examples/03\_aes\_pnr/} 中，固定 Nangate45 平台与相同的 0.82\,ns 时钟约束，对约 1.4 万门的 \code{aes\_cipher\_top} 改变 core 利用率与布局密度配置（\code{base} 固定大面积 floorplan、\code{balanced\_adj} 设为 $55\%$、\code{dense\_noadj} 设为 $70\%$），完整跑至详细布线后得到如下实测对比（数据源见 \code{examples/results/03\_aes\_pnr/}）：
+
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabularx}{\linewidth}{Xcccccc}
+\toprule
+实验组 & 利用率 & 单元数 & HPWL ($\mu\text{m}$) & 绕线长 ($\mu\text{m}$) & Iter-0 DRC & 迭代轮次 \\
+\midrule
+\code{base}（默认）   & 35.7\% & 14\,801 & 193\,529 & 222\,950 & 7\,276  & 5 轮归零 \\
+\code{balanced\_adj}  & 66.8\% & 14\,328 & 165\,524 & 195\,932 & 8\,686  & 5 轮归零 \\
+\code{dense\_noadj}   & 83.3\% & 13\,954 & 146\,015 & 178\,373 & 20\,871 & 9 轮归零 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+实测现象直接印证了本章的密度权衡原则：(1) \textbf{紧凑布局缩短互连}：当最终利用率由 35.7\% 提高至 66.8\% 再至 83.3\% 时，单元间距缩小使布局 HPWL 从 $193\,529\,\mu\text{m}$ 降至 $146\,015\,\mu\text{m}$（缩短 24.5\%），由于互连电容减小，工具在综合/布局阶段需要插入的缓冲器更少，标准单元总数反而由 14\,801 降至 13\,954。(2) \textbf{高密度推高局部布线冲突}：83.3\% 利用率虽然线长最短、Core 面积比 \code{base} 缩小 58.8\%，但 TritonRoute 第 0 轮初始 DRC 违例骤增至 20\,871 个（为 \code{base} 的 2.87 倍），需消耗 9 轮高代价迭代才能清零，单次总运行时间从 \code{base} 的 215 秒翻倍至 515 秒。相比之下，66.8\% 利用率的 \code{balanced\_adj} 兼顾了面积、线长与 5 轮快速收敛。
+\end{casestudy}
+
+\begin{tryit}
+运行 \code{bash examples/03\_aes\_pnr/run.sh} 复现三组对比，查看 \code{examples/results/03\_aes\_pnr/congestion\_compare.txt}：
+\begin{enumerate}
+  \item 对比 \code{base} 与 \code{dense\_noadj} 在 \code{5\_1\_grt.log} 中 \code{metal2}、\code{metal3} 的轨道总需求占可用资源百分比（Usage\%），观察利用率突破 80\% 后底层金属饱和的速度；
+  \item 尝试将 \code{CORE\_UTILIZATION} 进一步提高至 80（并设 \code{PLACE\_DENSITY=0.90}），验证详细布线是否出现不可收敛的残余 DRC。
+\end{enumerate}
+\end{tryit}
+
 \begin{pitfall}
 \begin{itemize}
   \item \textbf{认为布局后时序应与综合一致}：综合采用统计线负载模型，布局后引入物理距离与扇出拓扑信息，时序恶化属正常现象，必须依赖布局后 \code{repair\_design} 修复。

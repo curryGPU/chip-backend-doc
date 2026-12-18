@@ -805,6 +805,30 @@ OpenROAD 的 \code{repair\_timing} 文档写明：它修复 setup 和 hold 违�
 \url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}；OpenROAD Gate Resizer 文档 \url{https://openroad.readthedocs.io/en/latest/main/src/rsz/README.html}。
 \end{casestudy}
 
+\begin{casestudy}[：实测 OCV 降额与 \code{repair\_timing} 修复前后对比（Nangate45 AES）]
+在 \code{examples/05\_timing\_eco/} 中，我们读取在 Nangate45 上完成全局布线的 \code{aes\_cipher\_top}（\code{5\_1\_grt.odb}，时钟周期 0.82\,ns），在 OpenSTA 中施加与工业界一致的早期/晚期片上偏差系数（\code{set\_timing\_derate -early 0.95}、\code{set\_timing\_derate -late 1.05}）及 20\,ps 时钟不确定度，随后执行 \code{repair\_timing -setup}、\code{repair\_timing -hold}、\code{detailed\_placement} 与增量全局布线重估。实测结果汇总如下（完整日志见 \code{examples/results/05\_timing\_eco/before\_after\_eco.txt}）：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{Xccc}
+\toprule
+阶段与约束条件 & WNS (setup) & TNS (setup) & WNS (hold) \\
+\midrule
+基准（无 derate，无 uncertainty） & $-0.02$\,ns & $-0.07$\,ns & $+0.11$\,ns \\
+施加 $\pm 5\%$ OCV derate + 20\,ps uncertainty（修复前） & \textbf{$-0.0896$\,ns} & \textbf{$-8.53$\,ns} & $+0.07$\,ns \\
+\code{repair\_timing} + 合法化 + 增量布线（修复后） & \textbf{$-0.0278$\,ns} & \textbf{$-1.13$\,ns} & $+0.07$\,ns \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+从真实报告中的同一条关键路径（\code{u0.r0.out[25]\$\_SDFF\_PP0\_} $\to$ \code{u0.u3.d[1]\$\_DFF\_P\_}）可以观察到三项核心机制：
+\begin{enumerate}
+  \item \textbf{OCV 暴露隐藏违例}：在标称无偏差分析下，该设计几乎收敛（WNS $-0.02$\,ns，TNS 仅 $-0.07$\,ns）；一旦计入 $\pm 5\%$ OCV 降额与 20\,ps uncertainty，160 个端点转为违例，WNS 放大至 $-0.0896$\,ns，TNS 达 $-8.53$\,ns。
+  \item \textbf{CRPR 实测补偿}：展开时钟树报告显示，发射与捕获路径在前级共享时钟缓冲器链，OpenSTA 自动计算并加回了约 14\,ps 的 CRPR（clock reconvergence pessimism）余量，避免重复悲观扣减。
+  \item \textbf{修复手段与代价}：OpenROAD 共执行 1215 次单元尺寸放大（upsize）、插入 692 个缓冲器与 53 次单元克隆（clone），在保持 hold slack 为 $+0.07$\,ns 不退化的前提下，将 setup TNS 由 $-8.53$\,ns 压减至 $-1.13$\,ns（收窄 86.8\%）；代价是逻辑单元面积由 $18\,858.07\,\mu\text{m}^2$ 增至 $20\,596.38\,\mu\text{m}^2$（$+9.2\%$），总功耗由 47.4\,mW 增至 52.2\,mW（$+10.1\%$）。
+\end{enumerate}
+\end{casestudy}
+
 \section{常见误区}
 
 \begin{pitfall}

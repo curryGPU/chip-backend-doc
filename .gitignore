@@ -27,3 +27,7 @@ tikz-cache/
 *.auxlock
 *.dpth
 *.md5
+
+# 编译产物由 GitHub Actions 发布到 Releases
+讲义.pdf
+chip-backend-notes.pdf

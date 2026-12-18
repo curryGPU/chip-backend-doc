@@ -1,0 +1,128 @@
+============================================================
+VARIANT: base
+============================================================
+{
+  "core_area_um2": 52785,
+  "die_area_um2": 62612.4,
+  "stdcell_count": 14801,
+  "stdcell_area_um2": 18858.1,
+  "utilization": 0.357262,
+  "dpl_hpwl_um": 193529,
+  "cts_setup_buffers": 3,
+  "grt_wirelength_um": 319524,
+  "grt_detour_ratio": 1.00025,
+  "grt_wns_ns": -0.0109818,
+  "grt_tns_ns": -0.0242438,
+  "drt_wirelength_um": 222950,
+  "drt_vias": 120053,
+  "drt_drc_iter0": 7276,
+  "drt_drc_final": 0,
+  "drc_iters": {
+    "detailedroute__route__drc_errors__iter:0": 7276,
+    "detailedroute__route__drc_errors__iter:1": 3644,
+    "detailedroute__route__drc_errors__iter:2": 3412,
+    "detailedroute__route__drc_errors__iter:3": 195,
+    "detailedroute__route__drc_errors__iter:4": 1,
+    "detailedroute__route__drc_errors__iter:5": 0,
+    "detailedroute__route__drc_errors": 0
+  }
+}
+--- GRT Congestion Table ---
+
+============================================================
+VARIANT: dense_noadj
+============================================================
+{
+  "core_area_um2": 21729.5,
+  "die_area_um2": 23131.4,
+  "stdcell_count": 13954,
+  "stdcell_area_um2": 18096,
+  "utilization": 0.832782,
+  "dpl_hpwl_um": 146015,
+  "cts_setup_buffers": 5,
+  "grt_wirelength_um": 264739,
+  "grt_detour_ratio": 1.0001,
+  "grt_wns_ns": -0.00193279,
+  "grt_tns_ns": -0.00339395,
+  "drt_wirelength_um": 178373,
+  "drt_vias": 123437,
+  "drt_drc_iter0": 20871,
+  "drt_drc_final": 0,
+  "drc_iters": {
+    "detailedroute__route__drc_errors__iter:0": 20871,
+    "detailedroute__route__drc_errors__iter:1": 13829,
+    "detailedroute__route__drc_errors__iter:2": 13099,
+    "detailedroute__route__drc_errors__iter:3": 2941,
+    "detailedroute__route__drc_errors__iter:4": 873,
+    "detailedroute__route__drc_errors__iter:5": 225,
+    "detailedroute__route__drc_errors__iter:6": 38,
+    "detailedroute__route__drc_errors__iter:7": 19,
+    "detailedroute__route__drc_errors__iter:8": 19,
+    "detailedroute__route__drc_errors__iter:9": 0,
+    "detailedroute__route__drc_errors": 0
+  }
+}
+--- GRT Congestion Table ---
+
+============================================================
+VARIANT: balanced_noadj
+============================================================
+{
+  "core_area_um2": 27558.7,
+  "die_area_um2": 29264.9,
+  "stdcell_count": 14328,
+  "stdcell_area_um2": 18416.5,
+  "utilization": 0.668266,
+  "dpl_hpwl_um": 165524,
+  "cts_setup_buffers": 3,
+  "grt_wirelength_um": 287855,
+  "grt_detour_ratio": 1.0011,
+  "grt_wns_ns": 0.00360079,
+  "grt_tns_ns": 0,
+  "drt_wirelength_um": 195932,
+  "drt_vias": 122442,
+  "drt_drc_iter0": 8686,
+  "drt_drc_final": 0,
+  "drc_iters": {
+    "detailedroute__route__drc_errors__iter:0": 8686,
+    "detailedroute__route__drc_errors__iter:1": 4781,
+    "detailedroute__route__drc_errors__iter:2": 4265,
+    "detailedroute__route__drc_errors__iter:3": 573,
+    "detailedroute__route__drc_errors__iter:4": 21,
+    "detailedroute__route__drc_errors__iter:5": 0,
+    "detailedroute__route__drc_errors": 0
+  }
+}
+--- GRT Congestion Table ---
+
+============================================================
+VARIANT: balanced_adj
+============================================================
+{
+  "core_area_um2": 27558.7,
+  "die_area_um2": 29264.9,
+  "stdcell_count": 14328,
+  "stdcell_area_um2": 18416.5,
+  "utilization": 0.668266,
+  "dpl_hpwl_um": 165524,
+  "cts_setup_buffers": 3,
+  "grt_wirelength_um": 287855,
+  "grt_detour_ratio": 1.0011,
+  "grt_wns_ns": 0.00360079,
+  "grt_tns_ns": 0,
+  "drt_wirelength_um": 195932,
+  "drt_vias": 122442,
+  "drt_drc_iter0": 8686,
+  "drt_drc_final": 0,
+  "drc_iters": {
+    "detailedroute__route__drc_errors__iter:0": 8686,
+    "detailedroute__route__drc_errors__iter:1": 4781,
+    "detailedroute__route__drc_errors__iter:2": 4265,
+    "detailedroute__route__drc_errors__iter:3": 573,
+    "detailedroute__route__drc_errors__iter:4": 21,
+    "detailedroute__route__drc_errors__iter:5": 0,
+    "detailedroute__route__drc_errors": 0
+  }
+}
+--- GRT Congestion Table ---
+

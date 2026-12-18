@@ -497,6 +497,59 @@ OpenTitan 是 Google、lowRISC 等发起的开源硅信任根（root of trust）
 来源：lowRISC，\emph{OpenTitan's RTL Freeze: Leveraging Transparency to Create Trustworthy Computing}，2023-06-16；CNX Software，\emph{Nuvoton introduces the first security chip based on OpenTitan open-source silicon Root of Trust}，2025-02-07。
 \end{casestudy}
 
+\begin{casestudy}[：端到端时序 ECO 实操——从违例报告到增量收敛（Nangate45 AES）]
+以完成布线规划的 Nangate45 \code{aes\_cipher\_top}（14\,801 个逻辑单元）为例，当在签核阶段引入 $\pm 5\%$ OCV 降额与 20\,ps 时钟不确定度后，设计在 0.82\,ns 周期下暴露出 160 个 setup 违例端点。完整实验脚本见 \code{examples/05\_timing\_eco/eco\_demo.tcl}。
+
+\textbf{第一步：读取修复前最差违例路径}（完整报告见 \path{examples/results/05_timing_eco/before_after_eco.txt}）：
+\begin{lstlisting}[basicstyle=\ttfamily\scriptsize]
+Startpoint: u0.r0.out[25]$_SDFF_PP0_ (rising edge-triggered flip-flop clocked by clk)
+Endpoint:   u0.u3.d[1]$_DFF_P_       (rising edge-triggered flip-flop clocked by clk)
+---------------------------------------------------------------------------
+  0.0000    0.0000   clock clk (rise edge)
+  0.1419    0.1419   clock network delay (propagated)
+  0.1045    0.2464   u0.r0.out[25]$_SDFF_PP0_/Q (DFF_X1)
+  ...                (16 stages of combinational logic + RC interconnect)
+            0.9617   data arrival time
+  0.8200    0.8200   clock clk (rise edge)
+  0.1328    0.9528   clock network delay (propagated)
+ -0.0200    0.9328   clock uncertainty
+  0.0141    0.9469   clock reconvergence pessimism (CRPR)
+ -0.0748    0.8721   library setup time
+            0.8721   data required time
+---------------------------------------------------------------------------
+           -0.0896   slack (VIOLATED)
+\end{lstlisting}
+
+\textbf{第二步：执行增量物理 ECO 闭环命令}：
+\begin{lstlisting}[language=Tcl]
+global_route -start_incremental -allow_congestion
+repair_timing -setup -verbose
+repair_timing -hold -verbose
+detailed_placement
+global_route -end_incremental
+estimate_parasitics -global_routing
+\end{lstlisting}
+
+\textbf{第三步：修复前后量化对比}：
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{XccX}
+\toprule
+评估指标 & ECO 修复前 & ECO 修复后 & 变化幅度 \\
+\midrule
+逻辑单元数 & 14\,801 & 15\,540 & $+739$（插入缓冲 692、克隆 53 等） \\
+逻辑单元面积 ($\mu\text{m}^2$) & 18\,858.07 & 20\,596.38 & $+9.2\%$ \\
+最差 setup slack (WNS) & $-0.0896$\,ns & $-0.0278$\,ns & 改善 $+61.8$\,ps \\
+总负裕量 (setup TNS) & $-8.53$\,ns & $-1.13$\,ns & 违例总量收窄 \textbf{86.8\%} \\
+最差 hold slack & $+0.07$\,ns & $+0.07$\,ns & 未产生新 hold 违例 \\
+估算总功耗 (mW) & 47.4 & 52.2 & $+10.1\%$ \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+关键工程细节：在布线后执行单元尺寸替换（共放大 1215 个实例）与插缓冲器时，必须用 \code{global\_route -start\_incremental / -end\_incremental} 与 \code{detailed\_placement} 同步更新合法化位置和布线通道，否则修改后新网表会因缺少对应导线寄生树而无法触发闭环寄生重算；同时从数据可见，当纯靠门尺寸与缓冲已将 TNS 收窄近九成、余下 $-0.0278$\,ns 属于极限单路径瓶颈时，进一步强攻极易出现面积与功耗边际爆炸，工程上此时会转为与前端协商局部寄存器调整或微调时钟约束。
+\end{casestudy}
+
 \begin{backend}
 签核 STA 过了还不够，版图还必须通过 DRC、LVS 等物理验证，网表必须和 RTL 等价，功耗和 IR/EM 也要签核。下面两章《物理验证：DRC、LVS 与形式验证》《功耗、IR/EM 与可靠性签核》分别讲。每做一次 ECO，这些检查也要跟着重跑。
 \end{backend}

@@ -15,17 +15,17 @@
 
 本讲义面向希望系统学习数字集成电路后端设计（Physical Design / Implementation）的读者，由零基础前置知识出发，以**静态时序分析（STA）**为主线串联逻辑综合、布局规划、电源网络、标准单元布局、时钟树综合、布线及签核全流程，并结合开源 EDA 工具链（OpenROAD / ORFS、Yosys、OpenSTA）与真实 GPU 项目案例完成闭环实战。
 
-全书共 **9 个阶段、29 章 + 1 篇术语表附录**（编译成 [`讲义.pdf`](讲义.pdf) 共 526 页），主要特色包括：
+全书共 **9 个阶段、30 章 + 1 篇术语表附录**（编译成 [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)），主要特色包括：
 
 - **全流程贯通**：涵盖从 CMOS 开关、门延迟、Verilog/Linux/Tcl 基础到 RTL $\to$ GDSII 签核交付的完整知识体系。
 - **以 STA 为核心**：用 5 个独立章节深入拆解时序路径、时钟建模、时序报告阅读、SDC 约束及 Corner/OCV 时序修复，解释后端各阶段优化的本质动机。
-- **可复现配套实验**：[`examples/`](examples/) 提供 5 组基于 Docker (`openroad/orfs:latest`) 的对照实验，涵盖 ASAP7、SkyWater sky130 与 Nangate45 等开源工艺平台。
+- **可复现配套实验**：[`examples/`](examples/) 提供 5 组基于 Docker (固定 digest 的 `openroad/orfs`) 的对照实验，涵盖 ASAP7、SkyWater sky130 与 Nangate45 等开源工艺平台。
 - **真实工程案例**：第 8 阶段专章剖析开源 GPU 项目 curryGPU 的层次化综合、分布式调度与边界时序评估流程。
 - **原生矢量排版**：使用 LaTeX + TikZ / PGFPlots / CircuiTikZ 绘制结构图与时序波形，并支持按章节并行缓存（`tikz-cache/`）与单章快速增量编译。
 
 ## 获取与阅读
 
-- **直接阅读成品 PDF**：下载或查看仓库根目录的 [`讲义.pdf`](讲义.pdf)。
+- **直接阅读成品 PDF**：从 [Releases](https://github.com/curryGPU/chip-backend-doc/releases/latest) 下载 [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)（由 GitHub Actions 自动编译）。
 - **建议学习节奏**：按每周投入 8–10 小时估算，全书学习与实验约需 **4 个月**（可根据背景跳过阶段 0 的部分基础章节）。
 
 ## 学习路线与目录
@@ -40,12 +40,12 @@
 | 5. 布局与时钟树 | Placement 与 CTS | 全局/详细布局、拥塞分析、时钟树综合与 skew 优化 | 2 周 |
 | 6. 布线 | Routing 与 SI | 全局/详细布线、DRC 规则、寄生提取与串扰分析 | 1–2 周 |
 | 7. 签核 | Signoff 与验证 | Signoff STA/ECO、DRC/LVS/LEC 形式验证、功耗与 EM/IR | 2 周 |
-| 8. 综合实战 | 开源流程与项目剖析 | OpenROAD 环境搭建、跑通 RTL $\to$ GDS、curryGPU 案例 | 2–3 周 |
+| 8. 综合实战 | 开源流程与项目剖析 | OpenROAD 环境搭建、跑通 gcd/AES/tinyRocket、curryGPU 案例 | 2–3 周 |
 
 > ★ **STA 是后端最核心的部分**：后续综合、布局、CTS、布线与 ECO 阶段所做的大多数优化几乎都是为了实现时序收敛。
 
 <details>
-<summary><strong>展开查看完整章节目录（29 章 + 附录）</strong></summary>
+<summary><strong>展开查看完整章节目录（30 章 + 附录）</strong></summary>
 
 - **前置基础（Part 0）**
   - 第 1 章：[从开关到逻辑门](chapters/s0-01-gates.tex)
@@ -85,6 +85,7 @@
   - 第 27 章：[搭建开源后端环境 OpenROAD](chapters/s8-01-openroad-setup.tex)
   - 第 28 章：[第一次跑通 RTL 到 GDS](chapters/s8-02-first-flow.tex)
   - 第 29 章：[案例：curryGPU 项目的后端流程](chapters/s8-03-currygpu-case.tex)
+  - 第 30 章：[实战进阶：中等规模 RTL 到 GDS 全流程（AES 与带 SRAM 宏的 Rocket 核）](chapters/s8-04-medium-pnr-cases.tex)
 - **附录**
   - 附录 A：[术语表](chapters/appendix-glossary.tex)
 
@@ -106,7 +107,7 @@
 
 1. **核心依赖**：安装 Docker 并拉取官方 OpenROAD Flow Scripts 镜像（详见 [`examples/Dockerfile`](examples/Dockerfile)）：
    ```bash
-   docker pull openroad/orfs:latest
+   docker pull openroad/orfs@sha256:1293f4c35c3035974dbd9cc4ef9e78796e78ccc28eb513ab1e351f24573c7490
    ```
 2. **可选依赖**（仅用于在宿主机运行汇总与矢量绘图脚本）：Python `>= 3.10`，安装 [`examples/requirements.txt`](examples/requirements.txt)：
    ```bash
@@ -162,12 +163,11 @@
 ├── preamble.tex          # 公共导言区（字体、宏包、方框环境与 TikZ 外置缓存配置）
 ├── Makefile              # 并行 TikZ 编译、增量编译与单章编译规则
 ├── .latexmkrc            # latexmk 默认 XeLaTeX 编译配置
-├── 讲义.pdf              # 预编译的完整讲义 PDF
 ├── chapters/             # 各章 LaTeX 源码（sX-YY-*.tex 与 appendix-glossary.tex）
 ├── figures/              # 外部生成图表与版图截图
 │   └── src/              # 外部图表 Python 绘图脚本
 ├── examples/             # 5 组可复现 OpenROAD / OpenSTA 配套实验
-│   ├── Dockerfile        # 实验容器环境定义（基于 openroad/orfs:latest）
+│   ├── Dockerfile        # 实验容器环境定义（基于固定 digest 的 openroad/orfs）
 │   ├── requirements.txt  # 宿主机 Python 绘图与汇总依赖
 │   ├── run_all.sh        # 一键运行全部 5 组实验
 │   ├── run_in_orfs.sh    # 容器化统一执行封装脚本

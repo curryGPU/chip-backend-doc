@@ -1,0 +1,932 @@
+\chapter{SDC 时序约束}
+\begingroup\sloppy\setlength{\emergencystretch}{3em}% 长命令名较多，允许宽松断行（仅本章）
+
+\begin{goal}
+\begin{itemize}
+  \item 知道 SDC 是什么、谁会读它，为什么说“约束写错，后端全白做”
+  \item 会写最常用的约束：时钟、生成时钟、输入输出延迟、外部负载与驱动、设计规则
+  \item 会用时序例外：false path、multicycle（尤其是 hold 乘数）、异步时钟组、max/min delay
+  \item 能看懂并逐行解释一份完整的小设计 SDC，能挑出常见错误
+\end{itemize}
+\end{goal}
+
+前面三章讲了 STA 怎么检查建立时间（setup）和保持时间（hold），时钟的 latency、skew、jitter、uncertainty 是什么，以及怎么读时序报告。但一直有个问题没说：\textbf{STA 工具怎么知道时钟是多快？怎么知道芯片外面的信号什么时候到？怎么知道哪些路径根本不用查？}
+
+答案就是本章的主角：\textbf{SDC 文件}。
+
+\section{SDC 是什么：给工具的“考试规则”}
+
+\subsection{一个比方：出卷子和判卷子}
+
+打个比方：后端工具（综合、布局、布线、STA）像一个非常勤奋、但\textbf{完全不懂你要干什么}的学生。网表（电路）是它的作业，而 SDC 是老师发的\textbf{考试规则}：
+
+\begin{itemize}
+  \item 考试一共多长时间（时钟周期是多少）
+  \item 有些题已经被别人占用了一部分时间（芯片外面的电路用掉了多少时间）
+  \item 有些题不计分（false path，不用检查的路径）
+  \item 有些大题允许用两节课来做（multicycle path，多周期路径）
+\end{itemize}
+
+学生只会照规则拼命做题。规则写错了会怎样？
+
+\begin{itemize}
+  \item \textbf{规则写松了}（比如把时钟周期写成 2.5ns，实际要跑 1.25ns）：学生很轻松就“及格”了，报告一片绿色。可芯片造出来一跑 800MHz 就出错。\textbf{这是最可怕的情况，因为没有任何报警。}
+  \item \textbf{规则写紧了}（比如把一条本来允许 3 个周期的路径按 1 个周期查）：学生拼命做也做不完，工具会塞进成千上万个大单元和缓冲器，面积、功耗暴涨，最后还可能永远修不干净。
+\end{itemize}
+
+\begin{keypoint}
+STA 只会检查\textbf{你告诉它要检查的东西}。约束写错了，工具会“认真地”把错的东西做对——综合、布局、时钟树、布线、签核全部基于错误的前提，这就是“约束写错，后端全白做”。
+\end{keypoint}
+
+\subsection{SDC 在流程中的位置}
+
+SDC 是 Synopsys Design Constraints 的缩写。它最早是 Synopsys 的格式，后来公开了规范，现在几乎所有的综合、布局布线、STA 工具都能读：商用的 DC、ICC2、Innovus、PrimeTime、Tempus，开源的 Yosys（配合 ABC）、OpenROAD、OpenSTA 都认它。同一份 SDC 会从头用到尾：
+
+\begin{center}
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,minimum width=2.1cm,minimum height=0.9cm,align=center,font=\small},
+  >=Stealth]
+  \node[box,fill=blue!8] (rtl) at (0,0.7) {RTL\\(Verilog)};
+  \node[box] (syn) at (3.0,0.7) {逻辑综合};
+  \node[box] (pnr) at (6.0,0.7) {布局 / CTS\\/ 布线};
+  \node[box] (sta) at (9.0,0.7) {签核 STA};
+  \node[box,fill=green!10] (gds) at (12.0,0.7) {GDS\\(版图)};
+  \node[box,fill=orange!15] (sdc) at (6.0,-1.3) {SDC\\(时序约束)};
+  \draw[->] (rtl) -- (syn);
+  \draw[->] (syn) -- (pnr);
+  \draw[->] (pnr) -- (sta);
+  \draw[->] (sta) -- (gds);
+  \draw[->,orange!70!black,thick] (sdc.west) -| (syn.south);
+  \draw[->,orange!70!black,thick] (sdc.north) -- (pnr.south);
+  \draw[->,orange!70!black,thick] (sdc.east) -| (sta.south);
+  \node[font=\small,orange!60!black,below] at (sdc.south) {同一份 SDC（可能按阶段微调）被每一步读取};
+\end{tikzpicture}
+\end{center}
+
+SDC 的语法就是 \textbf{Tcl}（见《Linux 与 Tcl：后端工程师的日常工具》一章）：每一行是一条命令，可以用 \code{set} 定义变量，用 \code{[expr ...]} 算数，用 \code{\#} 写注释。约束里用到的电路对象，通过下面几个“查找”命令拿到：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lX}
+\toprule
+命令 & 找什么 \\
+\midrule
+\code{get\_ports clk\_i} & 顶层模块的端口（芯片或模块的“引脚”） \\
+\code{get\_pins u\_reg/D} & 某个单元实例的引脚 \\
+\code{get\_cells u\_div} & 单元实例 \\
+\code{get\_clocks clk} & 已经定义好的时钟 \\
+\code{all\_inputs} / \code{all\_outputs} & 所有输入 / 输出端口 \\
+\code{all\_registers} & 所有触发器和锁存器 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+时间和电容的单位通常跟着单元库（Liberty 文件）走。本章的例子用 ns 和 pF 或 fF，具体以你读进来的库为准。
+
+\section{create\_clock：一切约束的起点}
+
+\subsection{语法}
+
+没有时钟，STA 就没法算“允许多少时间”，所以 SDC 的第一行几乎总是定义时钟。OpenSTA 文档给出的语法是：
+
+\begin{lstlisting}[language=SDC]
+create_clock [-name name] [-period period] [-waveform {rise fall}] [-add] [pins]
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{-period}：周期。工作区里 \code{tensor\_slice} 的周期是 1.25ns，也就是 800MHz
+  \item \code{-name}：给时钟起个名字，后面的命令用名字引用它
+  \item \code{-waveform \{上升沿 下降沿\}}：一个周期内上升沿和下降沿的时刻。\textbf{不写时默认 \{0, 周期/2\}}，也就是占空比 50\%
+  \item 最后的 \code{pins}：时钟从哪个端口或引脚进来。\textbf{不写就是“虚拟时钟”}（virtual clock），下文讲输入输出延迟时会用到
+\end{itemize}
+
+对 \code{tensor\_slice} 来说，最自然的写法是：
+
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 1.25 [get_ports clk_i]
+# 等价于 -waveform {0 0.625}
+\end{lstlisting}
+
+\begin{center}
+\begin{tikzpicture}[x=3.6cm,y=1cm,>=Stealth]
+  % default waveform
+  \node[left,font=\small] at (-0.05,0.4) {\code{\{0 0.625\}}};
+  \draw[thick,blue!70!black] (0,0) -- (0,0.8) -- (0.5,0.8) -- (0.5,0) -- (1,0) -- (1,0.8) -- (1.5,0.8) -- (1.5,0) -- (2,0) -- (2,0.8) -- (2.2,0.8);
+  % shifted waveform
+  \node[left,font=\small] at (-0.05,-1.1) {\code{\{0.25 0.875\}}};
+  \draw[thick,red!70!black] (0,-1.5) -- (0.2,-1.5) -- (0.2,-0.7) -- (0.7,-0.7) -- (0.7,-1.5) -- (1.2,-1.5) -- (1.2,-0.7) -- (1.7,-0.7) -- (1.7,-1.5) -- (2.2,-1.5);
+  % axis
+  \draw[->] (0,-2.1) -- (2.3,-2.1) node[right,font=\small]{时间 (ns)};
+  \foreach \x/\l in {0/0, 0.5/0.625, 1/1.25, 1.5/1.875, 2/2.5}
+    { \draw (\x,-2.15) -- (\x,-2.05); \node[below,font=\scriptsize] at (\x,-2.15) {\l}; }
+  \draw[dashed,gray] (0,-2.1) -- (0,1.1);
+  \draw[dashed,gray] (1,-2.1) -- (1,1.1);
+  \draw[<->] (0,1.0) -- (1,1.0) node[midway,above,font=\small]{周期 1.25ns};
+  \node[right,font=\scriptsize,align=left] at (2.25,0.4) {默认：0 时刻上升，\\半个周期后下降};
+  \node[right,font=\scriptsize,align=left] at (2.25,-1.1) {同样的周期，\\上升沿推迟 0.25ns};
+\end{tikzpicture}
+\end{center}
+
+\subsection{理想时钟与传播时钟}
+
+\code{create\_clock} 刚定义出来时，工具把时钟当成\textbf{理想时钟}（ideal clock）：时钟沿“瞬间”同时到达所有触发器，latency 和 skew 都是 0（或者等于你用 \code{set\_clock\_latency} 估计的值）。这是因为在时钟树综合（CTS）之前，时钟网络还没建，根本没法算真实延迟。
+
+时钟树建好以后，就要用
+\begin{lstlisting}[language=SDC]
+set_propagated_clock [all_clocks]
+\end{lstlisting}
+告诉工具“现在请沿着真实的时钟树一级一级算延迟”，这叫\textbf{传播时钟}（propagated clock）。后面 \code{set\_clock\_latency} 一节还会提到这两种模式的分工。
+
+\section{create\_generated\_clock：分频出来的时钟}
+
+\subsection{为什么需要它}
+
+芯片里常常要一个比主时钟慢的时钟，比如外设跑在主时钟的一半频率。最简单的二分频电路是一个触发器，把自己的反相输出接回 D 端：每来一个时钟上升沿，Q 翻转一次，于是 Q 的频率是 CLK 的一半。
+
+\begin{center}
+\begin{circuitikz}[>=Stealth]
+  \draw (0,0) node[flipflop D, external pins width=0] (ff) {};
+  \node[above] at (ff.north) {\small \code{u\_div}};
+  \draw (ff.pin 3) -- ++(-2.2,0) node[left]{\small \code{clk\_i}（1.25ns）};
+  \draw (ff.pin 6) -- ++(1.0,0) node[circ]{} coordinate(q) -- ++(1.4,0) node[right]{\small \code{clk\_div2}（2.5ns）};
+  \node[not port, xscale=-1] (inv) at (0,-2.2) {};
+  \draw (q) |- (inv.in);
+  \draw (inv.out) -- ++(-1.0,0) |- (ff.pin 1);
+  \node[below,font=\scriptsize] at (inv.south) {反相器：把 $\overline{Q}$ 送回 D};
+\end{circuitikz}
+\end{center}
+
+问题来了：STA 工具只知道 \code{clk\_i} 是时钟。\code{u\_div/Q} 这根线在它眼里只是一根普通信号线，它驱动的触发器\textbf{没有时钟}，于是这些触发器相关的路径全都\textbf{不会被检查}（报告里会出现“unclocked”或“unconstrained”）。必须明确告诉工具：这里出来的是一个由 \code{clk} 派生的时钟。
+
+\begin{lstlisting}[language=SDC]
+create_generated_clock -name clk_div2 \
+    -source [get_ports clk_i] -divide_by 2 [get_pins u_div/Q]
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{-source}：主时钟从哪里来（参考点）
+  \item \code{-divide\_by 2}：二分频；对应的还有 \code{-multiply\_by}（倍频，比如 PLL）和 \code{-edges}（挑主时钟的第几个沿来拼出新波形）
+  \item 最后的对象：生成时钟出现在哪个引脚上
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[x=1.3cm,y=0.8cm]
+  \node[left,font=\small] at (-0.1,0.4) {\code{clk}};
+  \draw[thick,blue!70!black] (0,0) \foreach \i in {0,...,7} { -- (\i,0) -- (\i,0.8) -- (\i+0.5,0.8) -- (\i+0.5,0) } -- (8,0);
+  \node[left,font=\small] at (-0.1,-1.1) {\code{clk\_div2}};
+  \draw[thick,red!70!black] (0,-1.5) \foreach \i in {0,2,4,6} { -- (\i,-1.5) -- (\i,-0.7) -- (\i+1,-0.7) -- (\i+1,-1.5) } -- (8,-1.5);
+  \foreach \i in {0,...,8} \draw[dashed,gray!60] (\i,-1.8) -- (\i,1.0);
+  \foreach \i/\t in {0/0,2/2.5,4/5.0,6/7.5,8/10.0} \node[below,font=\scriptsize] at (\i,-1.8) {\t};
+  \draw[<->] (0,1.2) -- (1,1.2) node[midway,above,font=\scriptsize]{1.25ns};
+  \draw[<->] (2,-2.5) -- (4,-2.5) node[midway,below,font=\scriptsize]{2.5ns};
+\end{tikzpicture}
+\end{center}
+
+按 OpenSTA 文档的规则，分频系数是 2 的幂时，生成时钟的周期是主时钟的 \code{divisor} 倍，上升沿和主时钟对齐，下降沿在半个新周期之后。上图里 \code{clk\_div2} 的周期就是 2.5ns。
+
+\begin{backend}
+有了生成时钟，工具就知道 \code{clk} 和 \code{clk\_div2} 是\textbf{同步}的（相位关系固定），它们之间的路径会被正常检查。它还会把“主时钟源 $\to$ 分频触发器 $\to$ 生成时钟”这一段延迟算进生成时钟的 latency 里。千万不要用 \code{create\_clock} 在 \code{u\_div/Q} 上另起一个“新”时钟——那样工具会认为它和 \code{clk} 毫无关系，相位都对不上。
+\end{backend}
+
+\section{输入输出延迟：模块边界外面用掉了多少时间}
+
+\subsection{问题：外面的电路工具看不见}
+
+STA 只能看见你给它的网表。如果你只交给它 \code{tensor\_slice} 这一个模块，那么模块外面是什么、信号在外面走了多久，它完全不知道。可时序检查是“从上一个触发器到下一个触发器”，路径往往跨过模块边界：
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.8cm,minimum height=1.0cm,font=\scriptsize,fill=white},
+  cl/.style={draw,cloud,cloud puffs=9,aspect=1.8,minimum width=1.4cm,minimum height=0.8cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  % module boundary
+  \fill[blue!5] (3.4,-1.0) rectangle (9.6,2.2);
+  \draw[very thick,blue!60!black] (3.4,-1.0) rectangle (9.6,2.2);
+  \node[blue!60!black,font=\small] at (6.5,1.9) {\code{tensor\_slice}（工具看得见）};
+  \node[gray!60!black,font=\small] at (1.4,1.9) {上游模块（看不见）};
+  \node[gray!60!black,font=\small] at (11.6,1.9) {下游模块（看不见）};
+  % input path
+  \node[ff] (f1) at (0.4,0.6) {FF1};
+  \node[cl] (c1) at (2.2,0.6) {外部逻辑};
+  \node[circle,draw,fill=white,inner sep=1.5pt,label={[font=\scriptsize]below:\code{in}}] (pin) at (3.4,0.6) {};
+  \node[cl] (c2) at (4.9,0.6) {内部逻辑};
+  \node[ff] (f2) at (6.5,0.6) {FF2};
+  \node[cl] (c3) at (8.0,0.6) {内部逻辑};
+  \node[circle,draw,fill=white,inner sep=1.5pt,label={[font=\scriptsize]below:\code{out}}] (pout) at (9.6,0.6) {};
+  \node[cl] (c4) at (11.0,0.6) {外部逻辑};
+  \node[ff] (f3) at (12.7,0.6) {FF3};
+  \draw[->] (f1) -- (c1); \draw[->] (c1) -- (pin); \draw[->] (pin) -- (c2); \draw[->] (c2) -- (f2);
+  \draw[->] (f2) -- (c3); \draw[->] (c3) -- (pout); \draw[->] (pout) -- (c4); \draw[->] (c4) -- (f3);
+  % braces
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (0.0,-0.4) -- (3.35,-0.4) node[midway,below=5pt,font=\small,align=center]{input delay\\\code{set\_input\_delay}};
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (9.65,-0.4) -- (13.1,-0.4) node[midway,below=5pt,font=\small,align=center]{output delay\\\code{set\_output\_delay}};
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (3.45,-1.1) -- (6.9,-1.1) node[midway,below=5pt,font=\small]{输入路径：工具要检查};
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (6.1,-2.0) -- (9.55,-2.0) node[midway,below=5pt,font=\small]{输出路径：工具要检查};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{输入延迟}（input delay）：从\textbf{外部}发送触发器的时钟沿开始，到信号到达本模块输入端口为止，已经用掉了多少时间
+  \item \textbf{输出延迟}（output delay）：信号离开本模块输出端口之后，到被\textbf{外部}接收触发器采样为止，还\textbf{需要}留多少时间（外部逻辑延迟 + 外部触发器的 setup）
+\end{itemize}
+
+打个比方：接力赛里你只负责中间一棒。input delay 是“上一棒跑了多久才把棒交给你”，output delay 是“你得给下一棒留出多少时间”。你自己能跑的时间，就是总时间减去两头。
+
+\subsection{语法}
+
+\begin{lstlisting}[language=SDC]
+set_input_delay  [-clock clk] [-max|-min] [-add_delay] delay  port_list
+set_output_delay [-clock clk] [-max|-min] [-add_delay] delay  port_list
+\end{lstlisting}
+
+\begin{itemize}
+  \item \code{-clock}：这个延迟是相对于哪个时钟的哪个沿算的。外部的发送/接收触发器用的是什么时钟，就写什么时钟
+  \item \code{-max}：用于 setup 检查（外面最慢要多久）；\code{-min}：用于 hold 检查（外面最快多久）。\textbf{两个都不写，就同时用于 max 和 min}
+  \item \code{-add\_delay}：同一个端口再加一组（比如相对另一个时钟）。不加的话，新命令会\textbf{覆盖}旧的
+\end{itemize}
+
+OpenSTA 文档特别提醒了一句：\textbf{没有用 \code{set\_input\_delay} 定义到达时间的输入端口，从它出发的路径不会被报告}。也就是说，漏写一个端口的 input delay，工具不报错，只是悄悄地不检查。
+
+\subsection{算一算：\code{tensor\_slice} 内部还剩多少时间}
+
+工作区的 \code{eda.toml} 里写着：周期 \code{period\_ns = 1.25}，\code{io\_delay\_ns = 0.2}。我们在项目里没有找到读取 \code{io\_delay\_ns} 的脚本，\textbf{推测}它的含义是：所有输入端口 \code{set\_input\_delay 0.2}，所有输出端口 \code{set\_output\_delay 0.2}，都相对 \code{clk\_i} 上的时钟。按这个理解，可以给三类经过边界的路径算预算。为了算具体数字，再假设（示意数字）：时钟不确定性 uncertainty = 0.05ns，触发器 setup 时间 = 0.04ns，触发器 clk$\to$Q 延迟 = 0.08ns。
+
+\begin{center}
+\begin{tikzpicture}[x=8cm,y=0.75cm]
+  % axis
+  \draw[->] (0,-0.6) -- (1.32/1.25,-0.6) node[right,font=\scriptsize]{ns};
+  \foreach \t in {0,0.25,0.5,0.75,1.0,1.25} { \draw ({\t/1.25},-0.65) -- ({\t/1.25},-0.55); \node[below,font=\scriptsize] at ({\t/1.25},-0.65) {\t}; }
+  % row 1: input -> reg
+  \node[left,font=\small] at (0,3.4) {输入 $\to$ 触发器};
+  \fill[gray!35] (0,3.1) rectangle ({0.2/1.25},3.7);
+  \fill[green!30] ({0.2/1.25},3.1) rectangle ({1.16/1.25},3.7);
+  \fill[red!25] ({1.16/1.25},3.1) rectangle (1,3.7);
+  \node[font=\scriptsize] at ({0.1/1.25},3.4) {外 0.2};
+  \node[font=\scriptsize] at ({0.68/1.25},3.4) {内部可用 0.96};
+  \node[font=\scriptsize,right] at (1.01,3.4) {uncertainty + setup};
+  % row 2: reg -> output
+  \node[left,font=\small] at (0,2.0) {触发器 $\to$ 输出};
+  \fill[orange!30] (0,1.7) rectangle ({0.08/1.25},2.3);
+  \fill[green!30] ({0.08/1.25},1.7) rectangle ({1.0/1.25},2.3);
+  \fill[gray!35] ({1.0/1.25},1.7) rectangle ({1.2/1.25},2.3);
+  \fill[red!25] ({1.2/1.25},1.7) rectangle (1,2.3);
+  \node[font=\scriptsize] at ({0.54/1.25},2.0) {内部可用 0.92};
+  \node[font=\scriptsize] at ({1.1/1.25},2.0) {外 0.2};
+  \node[font=\scriptsize] at ({0.04/1.25},2.6) {c2q};
+  % row 3: feedthrough
+  \node[left,font=\small] at (0,0.6) {输入 $\to$ 输出（穿通）};
+  \fill[gray!35] (0,0.3) rectangle ({0.2/1.25},0.9);
+  \fill[green!30] ({0.2/1.25},0.3) rectangle ({1.0/1.25},0.9);
+  \fill[gray!35] ({1.0/1.25},0.3) rectangle ({1.2/1.25},0.9);
+  \fill[red!25] ({1.2/1.25},0.3) rectangle (1,0.9);
+  \node[font=\scriptsize] at ({0.1/1.25},0.6) {外 0.2};
+  \node[font=\scriptsize] at ({0.6/1.25},0.6) {内部可用 0.80};
+  \node[font=\scriptsize] at ({1.1/1.25},0.6) {外 0.2};
+  \draw[dashed,red] (1,-0.6) -- (1,4.0) node[above,font=\scriptsize]{周期 1.25};
+\end{tikzpicture}
+\end{center}
+
+\begin{enumerate}
+  \item \textbf{输入端口 $\to$ 内部触发器}：外部已经用掉 0.2ns，捕获端还要扣掉 uncertainty 和 setup：
+  \[ 1.25 - 0.2 - 0.05 - 0.04 = 0.96\ \text{ns} \]
+  模块内部从端口到触发器 D 端的组合逻辑，最多只能用 0.96ns。
+  \item \textbf{内部触发器 $\to$ 输出端口}：发射触发器自己的 clk$\to$Q 先用掉 0.08ns，外面还要留 0.2ns（output delay 里已经包含了外部触发器的 setup），再扣 uncertainty：
+  \[ 1.25 - 0.08 - 0.2 - 0.05 = 0.92\ \text{ns} \]
+  \item \textbf{输入端口直接穿过组合逻辑到输出端口}（穿通路径，feedthrough）：两头各被吃掉 0.2ns：
+  \[ 1.25 - 0.2 - 0.2 - 0.05 = 0.80\ \text{ns} \]
+\end{enumerate}
+
+可以看到，0.2ns 的 IO 延迟占了 1.25ns 周期的 16\%，穿通路径更是被吃掉了 32\%。这就是为什么好的设计习惯是\textbf{模块输出直接从触发器出来、输入一进来就打一拍}（寄存器化的边界），让跨边界的组合逻辑尽量短。
+
+\begin{pitfall}
+input/output delay 写成 0 并不是“最保守”，恰恰相反，是\textbf{最乐观}的：它假设外部电路不花任何时间，模块内部就能用满整个周期。项目自己的 STA 脚本（\code{rtl/impl/asic/nvriscv\_core\_sta.tcl}、\code{sta\_modules.py}）里就写了 \code{set\_input\_delay 0} 和 \code{set\_output\_delay 0}。这对“只想看模块内部寄存器到寄存器路径”的快速分析是合理的，但拿它当模块边界的签核约束就太松了。\code{eda.toml} 里给了 0.2ns，比 0 更接近真实情况。
+\end{pitfall}
+
+\subsection{虚拟时钟和“周期的百分之几”}
+
+外部的触发器不在网表里，它的时钟也不一定从本模块的某个端口进来。这时常用一个\textbf{虚拟时钟}：只有名字和周期、不挂在任何引脚上的时钟，专门给 IO 约束当参考。
+
+\begin{lstlisting}[language=SDC]
+create_clock -name vclk -period 1.25          ;# 不写端口 = 虚拟时钟
+set_input_delay  [expr 1.25 * 0.2] -clock vclk [all_inputs -no_clocks]
+set_output_delay [expr 1.25 * 0.2] -clock vclk [all_outputs]
+\end{lstlisting}
+
+“外部用掉周期的 20\%”是一种常见的经验写法：在还不知道上下游具体情况时，先按周期的一定比例给预算，等顶层集成时再用真实数字替换。下面案例里 OpenROAD 的示例设计就是这么做的。
+
+\section{外部环境：set\_load 与 set\_driving\_cell}
+
+input/output delay 说的是\textbf{时间}，但边界上还有另一件事：\textbf{电}。回忆《延迟从哪来，时序违例怎么修》一章：延迟 $\approx R \times C$。
+
+\begin{itemize}
+  \item 输入端口外面是谁在驱动？驱动能力强（$R$ 小）还是弱（$R$ 大）？这决定了信号进来时的\textbf{转换时间}（transition / slew，信号从 0 变到 1 要多久），进而影响里面第一级门的延迟
+  \item 输出端口外面挂了多大的负载电容？这决定了驱动输出端口的那个门要“灌多大的水桶”
+\end{itemize}
+
+如果不说，工具默认输入端口是\textbf{理想驱动}（转换时间为 0，无限强），输出端口\textbf{没有负载}。两者都太乐观。
+
+\begin{center}
+\begin{tikzpicture}[>=Stealth]
+  \fill[blue!5] (2.4,-0.9) rectangle (8.2,1.4);
+  \draw[very thick,blue!60!black] (2.4,-0.9) rectangle (8.2,1.4);
+  \node[blue!60!black,font=\small] at (5.3,1.1) {本模块};
+  \node[draw,fill=orange!15,minimum width=1.4cm,minimum height=0.8cm,align=center,font=\scriptsize] (drv) at (0.6,0.2) {外部驱动\\BUFX2};
+  \node[circle,draw,fill=white,inner sep=1.5pt] (in) at (2.4,0.2) {};
+  \node[draw,minimum width=1.0cm,minimum height=0.7cm,font=\scriptsize] (g1) at (3.8,0.2) {门 A};
+  \node[draw,minimum width=1.0cm,minimum height=0.7cm,font=\scriptsize] (g2) at (6.8,0.2) {门 B};
+  \node[circle,draw,fill=white,inner sep=1.5pt] (out) at (8.2,0.2) {};
+  \draw[->] (drv) -- (in); \draw[->] (in) -- (g1);
+  \draw[->] (g2) -- (out);
+  \draw (out) -- (9.4,0.2);
+  \draw (9.4,0.2) -- (9.4,-0.1);
+  \draw[thick] (9.1,-0.1) -- (9.7,-0.1);
+  \draw[thick] (9.1,-0.3) -- (9.7,-0.3);
+  \draw (9.4,-0.3) -- (9.4,-0.6) node[ground]{};
+  \node[right,font=\scriptsize] at (9.75,-0.2) {外部负载 $C$};
+  \node[font=\scriptsize,align=center] at (0.6,-1.4) {\code{set\_driving\_cell}\\（或 \code{set\_input\_transition}）};
+  \node[font=\scriptsize,align=center] at (9.4,-1.4) {\code{set\_load}};
+\end{tikzpicture}
+\end{center}
+
+\begin{lstlisting}[language=SDC]
+# 假设输入端口由库里的一个 BUFX2 驱动（单元名按你的库填写）
+set_driving_cell -lib_cell BUFX2 [all_inputs -no_clocks]
+# 或者直接给一个转换时间
+set_input_transition 0.05 [all_inputs -no_clocks]
+# 每个输出端口外面挂 0.01pF（示意数字）
+set_load 0.01 [all_outputs]
+\end{lstlisting}
+
+\code{set\_driving\_cell} 更真实一些：工具会用那个单元的驱动能力，结合端口实际负载去算转换时间和延迟。在不清楚外部情况时，常见做法是假设一个中等强度的缓冲器来驱动，负载取几个标准单元输入电容之和。下文的 Caravel 案例里，真实芯片的 SDC 就给出了按数据手册取的转换时间和负载范围。
+
+\section{设计规则约束：max\_transition、max\_capacitance、max\_fanout}
+
+前面的约束都在问“\textbf{够不够快}”。还有一类约束问的是“\textbf{电气上健不健康}”，叫\textbf{设计规则约束}（design rule constraint, DRC，注意和物理验证里的 DRC 不是一回事；为了不混淆，后端常把这类违例叫 \textbf{DRV}，design rule violation）。
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lXX}
+\toprule
+约束 & 限制什么 & 为什么要限制 \\
+\midrule
+\code{set\_max\_transition} & 任一引脚上信号的转换时间上限 & 边沿太缓：延迟查表超出单元库表格范围、结果不准；短路电流大、费电；更容易被噪声干扰 \\
+\code{set\_max\_capacitance} & 一个驱动引脚能带的总电容上限 & 负载太大：边沿变缓、延迟变大；电流大，长期可能有电迁移等可靠性问题 \\
+\code{set\_max\_fanout} & 一个驱动引脚最多接几个输入 & 扇出大往往意味着线长、负载大，是前两种问题的“预警” \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->] (0,0) -- (5.2,0) node[right,font=\scriptsize]{t};
+  \draw[->] (0,0) -- (0,1.6);
+  \draw[thick,green!50!black] (0.5,0) -- (1.5,0) -- (1.9,1.2) -- (4.8,1.2);
+  \node[font=\scriptsize,green!40!black] at (2.6,1.45) {转换时间短：健康};
+  \draw[<->] (1.5,-0.25) -- (1.9,-0.25) node[midway,below,font=\scriptsize]{小};
+  \begin{scope}[xshift=6.5cm]
+    \draw[->] (0,0) -- (5.2,0) node[right,font=\scriptsize]{t};
+    \draw[->] (0,0) -- (0,1.6);
+    \draw[thick,red!70!black] (0.5,0) -- (1.5,0) .. controls (2.5,0.2) and (3.0,1.1) .. (4.3,1.2) -- (4.8,1.2);
+    \node[font=\scriptsize,red!60!black] at (2.6,1.45) {转换时间长：违例};
+    \draw[<->] (1.5,-0.25) -- (4.1,-0.25) node[midway,below,font=\scriptsize]{大};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\begin{lstlisting}[language=SDC]
+set_max_transition  0.15 [current_design]   ;# 示意数字，单位跟库
+set_max_capacitance 0.05 [current_design]
+set_max_fanout      20   [current_design]
+\end{lstlisting}
+
+几点说明：
+\begin{itemize}
+  \item 单元库（Liberty）里本身就带着这类限制，比如库级的 \code{default\_max\_transition} 和每个输出引脚的 \code{max\_capacitance}。SDC 里写的值和库里的值，工具通常取\textbf{更严}的那个
+  \item 时钟网络往往要求更严的转换时间（时钟边沿要陡），可以用 \code{set\_max\_transition -clock\_path} 单独给时钟设
+  \item 在 OpenSTA 里可以用 \code{report\_check\_types -max\_slew -max\_capacitance -max\_fanout -violators} 查看这三类违例。OpenSTA 文档注明它的 \code{set\_max\_capacitance} 和 \code{set\_max\_fanout} 命令“在时序计算中被忽略，只会写回输出的 SDC”，所以用开源工具时，要以库里的限制和实际报告为准
+\end{itemize}
+
+DRV 怎么修，放到下一章《工艺角、片上偏差与时序修复》里讲。
+
+\section{set\_false\_path：这些路径不用查}
+
+\subsection{什么是伪路径}
+
+STA 是“静态”的：它不管电路实际怎么工作，只要两个触发器之间有一条导线连通，就认为这是一条时序路径并且要在一个周期内走完。但有些路径在真实工作中\textbf{根本不会在一个周期内被用到}，或者\textbf{根本不需要按时钟周期来要求}。这类路径叫\textbf{伪路径}（false path）。
+
+\begin{lstlisting}[language=SDC]
+set_false_path [-setup|-hold] [-from list] [-through list] [-to list]
+\end{lstlisting}
+
+\code{-from} 可以是时钟、端口、引脚、单元；\code{-through} 是路径经过的引脚或线；\code{-to} 是终点。
+
+\subsection{典型例子}
+
+\begin{enumerate}
+  \item \textbf{准静态的配置信号}。比如上电时由软件写一次的模式寄存器，之后几乎不变；它的输出即使慢上好几个周期也无所谓（前提是设计上保证改配置时电路不在工作）。
+  \item \textbf{异步输入}。比如按键、和本芯片时钟毫无关系的外部信号。它们进来之后必须先经过同步器（两级触发器）才能使用，从端口到第一级同步触发器这一段按周期检查没有意义。
+  \item \textbf{测试相关的路径}。比如只在扫描测试模式下才通的路径，在功能模式的 SDC 里可以设为伪路径（另有一份测试模式的 SDC 去检查它们）。
+\end{enumerate}
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.9cm,minimum height=1.0cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[ff,fill=orange!15] (cfg) at (0,0) {\code{cfg\_q}};
+  \node[font=\scriptsize,align=center] at (0,-1.0) {模式寄存器\\（上电写一次）};
+  \node[ff] (a) at (0,1.9) {FF\_a};
+  \node[ff] (c) at (0,3.3) {FF\_c};
+  \node[draw,fill=white,minimum width=0.8cm,minimum height=1.8cm,font=\scriptsize] (mux) at (3.2,2.6) {MUX};
+  \node[ff] (b) at (6.0,2.6) {FF\_b};
+  \draw[->] (a.east) -- (mux.west |- a.east);
+  \draw[->] (c.east) -- (mux.west |- c.east);
+  \draw[->,red!70!black,thick] (cfg.east) -- (3.2,0) -- (mux.south);
+  \draw[->] (mux.east) -- (b.west);
+  \node[red!70!black,font=\scriptsize,align=left,right] at (3.4,0.6) {选择信号很少变化：\\$\text{cfg\_q} \to$ MUX $\to$ FF\_b 这段可以设为 false path};
+\end{tikzpicture}
+\end{center}
+
+\begin{lstlisting}[language=SDC]
+set_false_path -from [get_cells cfg_q_reg*]
+\end{lstlisting}
+
+\begin{pitfall}
+伪路径是 SDC 里\textbf{最危险}的命令：路径一旦被设成 false path，工具对它\textbf{完全不管}，综合不优化、布线不照顾、签核不报告。设错了就是芯片里一颗定时炸弹，而报告上看不出任何问题。每写一条 false path，都要能说清楚“为什么这条路径在真实工作中不会出问题”，最好请前端设计师确认。
+
+几个典型的坑：
+\begin{itemize}
+  \item \code{set\_false\_path -from [all\_inputs]}：一句话把所有输入路径都扔掉了，输入延迟白写
+  \item \code{set\_false\_path -to [get\_cells *]} 这类通配写法：可能把本来要检查的路径一起抹掉
+  \item 复位信号：异步复位的\textbf{释放}（deassert）其实要满足恢复/移除检查（recovery/removal）。常见的安全做法是复位先经过“异步置位、同步释放”的复位同步器，然后只把端口到同步器这一小段设为伪路径。工作区脚本里 \code{set\_false\_path -from [get\_ports rst\_ni]} 这样写是否安全，取决于 \code{rst\_ni} 在设计内部是否经过了这样的同步器——这需要读 RTL 确认
+\end{itemize}
+\end{pitfall}
+
+\section{set\_multicycle\_path：允许多走几个周期}
+
+\subsection{为什么需要}
+
+有些计算本来就设计成\textbf{隔几个周期才取一次结果}。比如一个很慢的乘法器，前端设计师用一个计数器控制：数据在第 0 拍送进去，第 3 拍才去读结果，中间这 3 个周期结果没人看。
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.9cm,minimum height=1.0cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[ff] (a) at (0,0) {\code{src}};
+  \node[draw,minimum width=3.0cm,minimum height=1.0cm,fill=orange!10,font=\small] (m) at (3.0,0) {慢乘法器（约 3.2ns）};
+  \node[ff] (b) at (6.2,0) {\code{dst}};
+  \draw[->] (a) -- (m); \draw[->] (m) -- (b);
+  \node[draw,minimum width=1.6cm,minimum height=0.6cm,font=\scriptsize] (cnt) at (6.2,-1.6) {计数器};
+  \draw[->] (cnt) -- node[right,font=\scriptsize]{使能 en（每 3 拍一次）} (b.south);
+\end{tikzpicture}
+\end{center}
+
+如果什么都不说，STA 会按\textbf{一个周期}（1.25ns）来查这条 3.2ns 的路径，报出约 $-2$ns 的 setup 违例，然后工具会拼命把乘法器做快——完全没必要。正确做法是告诉工具这条路径有 3 个周期：
+
+\begin{lstlisting}[language=SDC]
+set_multicycle_path 3 -setup -from [get_cells src_reg*] -to [get_cells dst_reg*]
+set_multicycle_path 2 -hold  -from [get_cells src_reg*] -to [get_cells dst_reg*]
+\end{lstlisting}
+
+第一行好懂：setup 允许 3 个周期。第二行的“2”是什么？这就是 SDC 里\textbf{最容易搞错}的地方。
+
+\subsection{hold 乘数：一步一步看波形}
+
+先回忆单周期时的规矩（时钟周期 $T$，发射沿在 0 时刻）：
+\begin{itemize}
+  \item setup 检查：数据要在\textbf{下一个}沿（$T$）之前到，即在 $T$ 时刻被捕获
+  \item hold 检查：在\textbf{setup 捕获沿的前一个沿}（也就是 0 时刻）上，新数据不能来得太快，不能把旧数据冲掉
+\end{itemize}
+
+关键在于第二条：\textbf{hold 检查的位置，是“跟着” setup 检查的位置定的}——默认在 setup 捕获沿之前一个沿。所以当你只把 setup 挪到 $3T$ 时，hold 检查会被一起拖到 $2T$。
+
+\begin{center}
+\begin{tikzpicture}[x=2.2cm,y=1cm,>=Stealth]
+  \foreach \yy/\lab in {0/{(a) 默认单周期}, -3/{(b) 只写 \code{-setup 3}}, -6/{(c) 再写 \code{-hold 2}}} {
+    \begin{scope}[yshift=\yy cm]
+      \node[left,font=\small] at (-0.35,0.3) {\lab};
+      \draw[thick,blue!70!black] (0,0) \foreach \i in {0,...,3} { -- (\i,0) -- (\i,0.6) -- (\i+0.5,0.6) -- (\i+0.5,0) } -- (4.2,0);
+      \foreach \i in {0,...,4} \draw[dashed,gray!60] (\i,-1.3) -- (\i,0.8);
+      \foreach \i/\l in {0/0,1/T,2/2T,3/3T,4/4T} \node[font=\scriptsize,fill=white,inner sep=1pt] at (\i,-1.5) {$\l$};
+      \node[left,font=\scriptsize,blue!70!black] at (-0.02,-0.4) {发射};
+    \end{scope}
+  }
+  % (a)
+  \draw[->,thick,red!70!black] (0,-0.4) -- (1,-0.4) node[right,font=\scriptsize]{setup 检查在 $T$};
+  \draw[very thick,green!50!black] (0,-0.75) -- (0,-1.05) node[right,font=\scriptsize,pos=0.5]{\ hold 检查在 0};
+  % (b)
+  \draw[->,thick,red!70!black] (0,-3.4) -- (3,-3.4) node[right,font=\scriptsize]{setup 在 $3T$ \ok};
+  \draw[->,thick,orange!80!black,dashed] (0,-3.9) -- (2,-3.9);
+  \draw[very thick,orange!80!black] (2,-3.75) -- (2,-4.05) node[right,font=\scriptsize,pos=0.5]{\ hold 被一起拖到 $2T$ \bad};
+  % (c)
+  \draw[->,thick,red!70!black] (0,-6.4) -- (3,-6.4) node[right,font=\scriptsize]{setup 在 $3T$ \ok};
+  \draw[->,thick,green!50!black] (2,-6.9) -- (0.03,-6.9);
+  \draw[very thick,green!50!black] (0,-6.75) -- (0,-7.05);
+  \node[right,font=\scriptsize,green!40!black] at (2.02,-6.9) {hold 往回挪 2 个周期，回到 0 \ok};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item 图 (b)：只写 \code{-setup 3}，hold 检查跑到 $2T$。意思是“新数据必须在 $2T$ 之后（再加 hold 时间）才能到达 \code{dst}”。可数据在 0 时刻就发出去了，最短路径可能 0.3ns 就到了。这几乎不可能满足，工具会报出两个多纳秒的 hold 违例，然后为了修它在路径上狂塞延迟单元——面积暴涨，还可能把 setup 也搞坏。
+  \item 图 (c)：再写 \code{-hold 2}，意思是“把 hold 检查\textbf{从默认位置往回挪 2 个周期}”，挪回 0 时刻，和单周期时一样。
+\end{itemize}
+
+\begin{keypoint}
+\textbf{setup 乘数写 $N$，hold 乘数一般写 $N-1$。}hold 的数字不是“hold 允许几个周期”，而是“hold 检查从默认位置往回挪几个周期”。setup 乘数的默认值是 1，hold 乘数的默认值是 0，所以单周期路径相当于 \code{-setup 1 -hold 0}。
+\end{keypoint}
+
+用数字验算一下（$T = 1.25$ns，hold 时间 0.02ns，不考虑时钟偏差，示意数字）。最短路径 0.3ns：
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+写法 & hold 检查位置 & hold slack \\
+\midrule
+只写 \code{-setup 3} & $2T = 2.5$ns & $0.3 - (2.5 + 0.02) = -2.22$ns \bad \\
+\code{-setup 3} + \code{-hold 2} & 0 & $0.3 - (0 + 0.02) = +0.28$ns \ok \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+而 setup：最长路径 3.2ns，要求 $3T - \text{setup} = 3.75 - 0.04 = 3.71$ns，slack $= +0.51$ns \ok。
+
+\subsection{-start 和 -end}
+
+两个时钟频率不同时，“乘几个周期”要说清楚是乘\textbf{发射时钟}的周期（\code{-start}）还是\textbf{捕获时钟}的周期（\code{-end}）。按 Synopsys 的约定（AMD Vivado 等工具的文档也这样描述），\textbf{setup 乘数默认按捕获时钟（\code{-end}）算，hold 乘数默认按发射时钟（\code{-start}）算}。同一个时钟内部的路径两者没有区别，入门阶段记住“同时钟：setup $N$、hold $N-1$”就够用了。
+
+\begin{pitfall}
+多周期路径必须是\textbf{设计上真的}只每隔 $N$ 拍才采样一次（通常有使能信号控制），不能因为“这条路径修不动”就随手加一条 multicycle。那等于把时序违例藏起来，芯片照样会错。
+\end{pitfall}
+
+\section{set\_clock\_groups：异步时钟之间不要查}
+
+\subsection{两个时钟“没关系”时会发生什么}
+
+设想芯片里有两个独立的时钟：\code{clk\_a} 100MHz（周期 10ns）来自一个晶振，\code{clk\_b} 125MHz（周期 8ns）来自另一个晶振。它们之间没有固定相位关系，这叫\textbf{异步时钟}（asynchronous clocks）。
+
+如果不告诉 STA，它会假设两个时钟都从 0 时刻出发、相位固定，然后在它们的上升沿里找\textbf{最近的一对}来检查：
+
+\begin{center}
+\begin{tikzpicture}[x=0.28cm,y=0.75cm,>=Stealth]
+  \node[left,font=\small] at (-0.5,0.4) {\code{clk\_a} 10ns};
+  \draw[thick,blue!70!black] (0,0) \foreach \i in {0,10,20,30} { -- (\i,0) -- (\i,0.8) -- (\i+5,0.8) -- (\i+5,0) } -- (42,0);
+  \node[left,font=\small] at (-0.5,-1.1) {\code{clk\_b} 8ns};
+  \draw[thick,red!70!black] (0,-1.5) \foreach \i in {0,8,16,24,32,40} { -- (\i,-1.5) -- (\i,-0.7) -- (\i+4,-0.7) -- (\i+4,-1.5) } -- (42,-1.5);
+  \foreach \i in {0,10,20,30,40} \draw[dashed,blue!40] (\i,-2.3) -- (\i,1.0);
+  \foreach \i/\t in {0/0,8/8,10/10,16/16,20/20,24/24,30/30,32/32,40/40} \node[below,font=\scriptsize] at (\i,-2.3) {\t};
+  \draw[->,very thick,orange!80!black] (30,0.0) -- (32,-0.7);
+  \node[font=\scriptsize,orange!70!black,align=center] at (31,1.5) {最紧：30$\to$32，只剩 2ns};
+\end{tikzpicture}
+\end{center}
+
+从 \code{clk\_a} 发射到 \code{clk\_b} 捕获，工具会在 30ns 发射、32ns 捕获这一对沿上做 setup 检查，只给 \textbf{2ns}。可实际上两个时钟的相位是随机的，这个 2ns 毫无意义——真实情况下什么间隔都可能出现，任何组合逻辑都不可能“按时”到达。
+
+异步时钟之间的信号，正确的做法是在\textbf{设计上}用同步器（两级触发器）或异步 FIFO 来处理（叫跨时钟域，CDC，clock domain crossing），而在 \textbf{STA 上}告诉工具“这两组时钟之间不要按周期检查”：
+
+\begin{lstlisting}[language=SDC]
+set_clock_groups -asynchronous -group [get_clocks clk_a] -group [get_clocks clk_b]
+\end{lstlisting}
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.8cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \fill[blue!6] (-0.8,-1.1) rectangle (2.3,1.0);
+  \fill[red!6] (2.7,-1.1) rectangle (8.4,1.0);
+  \node[font=\scriptsize,blue!60!black] at (0.75,0.75) {\code{clk\_a} 域};
+  \node[font=\scriptsize,red!60!black] at (5.5,0.75) {\code{clk\_b} 域};
+  \node[ff] (a) at (0.5,-0.1) {FFa};
+  \node[ff] (s1) at (3.8,-0.1) {同步1};
+  \node[ff] (s2) at (5.6,-0.1) {同步2};
+  \node[ff] (u) at (7.5,-0.1) {使用};
+  \draw[->,dashed,thick,orange!80!black] (a) -- node[above,font=\scriptsize]{不检查} (s1);
+  \draw[->] (s1) -- (s2); \draw[->] (s2) -- (u);
+  \node[font=\scriptsize,align=center] at (4.7,-1.6) {两级同步器：第二级出来的信号才稳定可用};
+\end{tikzpicture}
+\end{center}
+
+三个选项的区别（OpenSTA 文档的描述）：
+\begin{itemize}
+  \item \code{-asynchronous}：两组时钟同时存在、但相互异步。串扰（噪声）分析仍会考虑它们之间的相互影响
+  \item \code{-logically\_exclusive}：两组时钟在逻辑上不会同时起作用（比如通过 MUX 二选一的两个时钟），但物理上可能同时存在于芯片上
+  \item \code{-physically\_exclusive}：两组时钟根本不会同时出现在芯片上（比如同一个引脚上，测试模式用一个时钟，功能模式用另一个）；噪声分析也不再考虑它们之间的影响
+\end{itemize}
+
+\code{set\_clock\_groups} 的效果相当于在每两组时钟之间双向各写一条 \code{set\_false\_path -from [get\_clocks ...] -to [get\_clocks ...]}，但写法更简洁，意图也更清楚。
+
+\section{set\_max\_delay 与 set\_min\_delay：直接规定路径延迟}
+
+有时我们不想按时钟周期来要求某条路径，而是直接给它一个\textbf{延迟上下限}：
+
+\begin{lstlisting}[language=SDC]
+set_max_delay 2.0 -from [get_ports cfg_in*] -to [get_ports cfg_out*]
+set_min_delay 0.1 -from [get_ports cfg_in*] -to [get_ports cfg_out*]
+\end{lstlisting}
+
+常见用途：
+\begin{itemize}
+  \item \textbf{纯组合的穿通路径}：输入端口不经过任何触发器直接到输出端口，又不方便用时钟描述时，直接限定它的最大延迟
+  \item \textbf{跨时钟域的数据总线}：用 \code{set\_clock\_groups} 设成异步后，工具完全不管这些线，可能把同一组总线的各个比特布得长短差很多（异步 FIFO 里的格雷码指针就怕这个）。很多团队会对这类路径再加一个 \code{set\_max\_delay}，让它们至少不要太长。注意：例外命令有优先级——按 Intel、AMD 等工具文档的说法，false path 的优先级最高，其次是 max/min delay，再次是 multicycle。如果已经用 \code{set\_clock\_groups} 或 false path 抹掉了这些路径，再写 max delay 不会生效。商用工具里常配合 \code{set\_max\_delay -datapath\_only} 等专门选项来处理，具体以所用工具文档为准
+\end{itemize}
+
+\section{set\_clock\_uncertainty 与 set\_clock\_latency}
+
+这两条命令描述的概念在《时钟：latency、skew、jitter、uncertainty》一章里已经讲过，这里只讲\textbf{在 SDC 里怎么写、什么阶段写多少}。
+
+\subsection{uncertainty：给时钟留的“安全余量”}
+
+\begin{lstlisting}[language=SDC]
+set_clock_uncertainty -setup 0.08 [get_clocks clk]
+set_clock_uncertainty -hold  0.03 [get_clocks clk]
+\end{lstlisting}
+
+uncertainty 会从 setup 的可用时间里扣掉，也会加到 hold 的要求里，等于把检查变严。它里面通常包含：
+
+\begin{center}
+\begin{tikzpicture}[x=9cm,y=1cm]
+  \foreach \a/\b/\c/\t in {0/0.3/blue!20/{jitter（抖动）}, 0.3/0.8/orange!25/{skew 预估（CTS 前）}, 0.8/1.0/gray!25/{额外余量}}
+    { \fill[\c] (\a,0) rectangle (\b,0.7); \node[font=\scriptsize] at ({(\a+\b)/2},0.35) {\t}; }
+  \draw (0,0) rectangle (1,0.7);
+  \node[left,font=\small] at (0,0.35) {CTS 前};
+  \foreach \a/\b/\c/\t in {0/0.3/blue!20/{jitter}, 0.3/0.45/gray!25/{余量}}
+    { \fill[\c] (\a,-1.2) rectangle (\b,-0.5); \node[font=\scriptsize] at ({(\a+\b)/2},-0.85) {\t}; }
+  \draw (0,-1.2) rectangle (0.45,-0.5);
+  \node[left,font=\small] at (0,-0.85) {CTS 后};
+  \node[right,font=\scriptsize,align=left] at (0.47,-0.85) {skew 已由真实时钟树算出，\\不再需要预估，uncertainty 变小};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{CTS 之前}：时钟树还不存在，skew 只能估一个数放进 uncertainty，所以值要大一些
+  \item \textbf{CTS 之后}：时钟改成传播模式，skew 已经由工具按真实时钟树算出来了，uncertainty 里就只剩 jitter 和余量，值应该\textbf{调小}。如果忘了调，就等于把 skew 算了两遍，白白增加修时序的难度
+\end{itemize}
+
+\subsection{latency：时钟树还没建时先估一个}
+
+\begin{lstlisting}[language=SDC]
+set_clock_latency 0.30 [get_clocks clk]          ;# 网络延迟（片内时钟树），示意
+set_clock_latency -source 0.10 [get_clocks clk]  ;# 源延迟（芯片外到时钟定义点）
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{源延迟}（source latency）：从真正的时钟源（比如板上晶振、PLL）到 SDC 里时钟定义点的延迟
+  \item \textbf{网络延迟}（network latency）：从时钟定义点经过时钟树到达各个触发器的延迟
+\end{itemize}
+
+在理想时钟模式下，网络延迟用 \code{set\_clock\_latency} 的值；切到传播时钟（\code{set\_propagated\_clock}）以后，网络延迟就改用真实时钟树算出来的值，SDC 里的估计值不再起作用，而源延迟仍然保留。
+
+为什么 CTS 前要估网络延迟？对寄存器到寄存器的路径，发射和捕获两边加的是同一个数，抵消了，影响不大。但对\textbf{输入输出路径}影响很大：真实芯片里，内部触发器的时钟要经过时钟树才到，比端口晚了一截。下面 OpenROAD 的案例里，它对真实时钟和虚拟时钟设了\textbf{同样}的 latency，就是为了让 IO 路径在 CTS 前后看起来一致。
+
+\section{一份完整的小设计 SDC}
+
+假设一个小模块 \code{mini\_core}：主时钟 \code{clk\_i} 1.25ns；内部有一个二分频时钟给慢速外设；有一个和主时钟异步的 \code{jtag\_tck}（周期 50ns）；复位 \code{rst\_ni} 进来后先经过复位同步器；有一条受使能控制的 3 周期乘法路径。逐行注释如下：
+
+\begin{lstlisting}[language=SDC]
+# ---------- 0. 变量：数字集中放，方便改 ----------
+set period    1.25             ;# 主时钟周期 ns（800MHz）
+set io_pct    0.16             ;# IO 外部预算占周期的比例 => 0.2ns
+
+# ---------- 1. 时钟 ----------
+create_clock -name clk  -period $period [get_ports clk_i]
+create_clock -name vclk -period $period            ;# 虚拟时钟，给 IO 用
+create_generated_clock -name clk_div2 -source [get_ports clk_i] \
+    -divide_by 2 [get_pins u_clkdiv/div_q_reg/Q]   ;# 二分频
+create_clock -name tck -period 50 [get_ports jtag_tck]  ;# JTAG 时钟
+
+# ---------- 2. 时钟的非理想因素（CTS 前的值） ----------
+set_clock_uncertainty -setup 0.08 [get_clocks {clk clk_div2 vclk}]
+set_clock_uncertainty -hold  0.03 [get_clocks {clk clk_div2 vclk}]
+set_clock_latency 0.30 [get_clocks {clk vclk}]     ;# 估计的时钟树延迟
+set_clock_transition 0.05 [get_clocks clk]          ;# 理想时钟的边沿，示意
+
+# ---------- 3. 异步时钟 ----------
+set_clock_groups -asynchronous \
+    -group [get_clocks {clk clk_div2 vclk}] -group [get_clocks tck]
+
+# ---------- 4. 输入输出延迟 ----------
+set data_in [delete_from_list [all_inputs] [get_ports {clk_i jtag_tck rst_ni}]]
+set_input_delay  [expr $period * $io_pct] -clock vclk $data_in
+set_output_delay [expr $period * $io_pct] -clock vclk [all_outputs]
+
+# ---------- 5. 外部电气环境 ----------
+set_driving_cell -lib_cell BUFX2 $data_in          ;# 单元名按库填写
+set_load 0.01 [all_outputs]                         ;# 0.01pF，示意
+
+# ---------- 6. 设计规则 ----------
+set_max_transition 0.15 [current_design]
+set_max_fanout     20   [current_design]
+
+# ---------- 7. 时序例外 ----------
+# 复位端口 -> 复位同步器第一级：异步，不按周期查（RTL 已确认有同步器）
+set_false_path -from [get_ports rst_ni] -to [get_cells u_rst_sync/s1_reg]
+# 使能控制的 3 周期乘法：setup 3，hold 一定要配 2
+set_multicycle_path 3 -setup -from [get_cells u_mul/a_q_reg*] -to [get_cells u_mul/p_q_reg*]
+set_multicycle_path 2 -hold  -from [get_cells u_mul/a_q_reg*] -to [get_cells u_mul/p_q_reg*]
+\end{lstlisting}
+
+几点补充：
+\begin{itemize}
+  \item 第 4 节里 \code{0.16 $\times$ 1.25 = 0.2}ns，和 \code{tensor\_slice} 的 \code{io\_delay\_ns} 一致
+  \item \code{delete\_from\_list} 是 OpenSTA 的写法（工作区脚本里也这么用）；商用工具里常用 \code{remove\_from\_collection}。时钟端口不应该被加上 input delay，所以要先剔除
+  \item \code{jtag\_tck} 相关的 JTAG 端口应该相对 \code{tck} 另写 IO 约束，这里省略了
+  \item CTS 之后，要把第 2 节换成：\code{set\_propagated\_clock [all\_clocks]}，并把 setup uncertainty 调小（比如 0.05）
+\end{itemize}
+
+写完以后别急着跑流程，先做一次体检。在 OpenSTA 里：
+\begin{lstlisting}[language=Tcl]
+check_setup -verbose          ;# 没有时钟的寄存器、没约束的端口、组合环等
+report_clock_properties       ;# 看看每个时钟的周期、波形对不对
+report_checks -unconstrained  ;# 连没约束的路径也报出来
+\end{lstlisting}
+\code{check\_setup} 的检查项包括 \code{-no\_input\_delay}、\code{-no\_output\_delay}、\code{-no\_clock}、\code{-unconstrained\_endpoints}、\code{-loops}、\code{-generated\_clocks} 等，它没有警告时返回 1，可以写进脚本做自动检查。
+
+\section{案例}
+
+\begin{casestudy}[：OpenROAD 示例设计 gcd 的 SDC]
+OpenROAD-flow-scripts（ORFS）仓库里每个示例设计都带一份 \code{constraint.sdc}。sky130hd 工艺下的 \code{gcd}（最大公约数）设计，SDC 全文只有十来行，核心内容是：
+
+\begin{lstlisting}[language=SDC]
+set clk_period 1.1
+set clk_io_pct 0.2
+create_clock -name core_clock -period $clk_period [get_ports clk]
+create_clock -name vclk_core_clock -period $clk_period
+set_clock_latency 0.290 [get_clocks core_clock]
+set_clock_latency 0.290 [get_clocks vclk_core_clock]
+set non_clock_inputs [all_inputs -no_clocks]
+set_input_delay  [expr { $clk_period * $clk_io_pct }] -clock vclk_core_clock $non_clock_inputs
+set_output_delay [expr { $clk_period * $clk_io_pct }] -clock vclk_core_clock [all_outputs]
+\end{lstlisting}
+
+可以看到本章的几个要点：
+\begin{itemize}
+  \item 真实时钟 \code{core\_clock} 挂在 \code{clk} 端口上，另建一个\textbf{虚拟时钟}给 IO 用
+  \item IO 延迟按周期的 20\% 给（$1.1 \times 0.2 = 0.22$ns）
+  \item 两个时钟设了\textbf{相同}的 latency，CTS 前后 IO 路径的“起跑线”一致
+  \item 用 \code{all\_inputs -no\_clocks} 剔除时钟端口
+\end{itemize}
+
+同一仓库里，同一个 gcd 在 nangate45 下周期是 0.25ns，在 asap7 下是 310（asap7 库的时间单位是 ps），其余写法几乎不变；ibex 处理器（sky130hd，周期 8.0ns）也是同一个模板。可见对一个模块级设计，一份“干净的最小 SDC”就是这几行，复杂的东西（例外、异步时钟组）是在设计真正需要时才加的。
+
+来源：\\
+\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}，\code{flow/designs/sky130hd/gcd/constraint.sdc} 等文件。
+\end{casestudy}
+
+\begin{casestudy}[：Caravel 开放流片芯片的签核 SDC]
+Caravel 是 Efabless 和 Google 开放 MPW 流片计划使用的 SoC“外壳”芯片（SkyWater 130nm），用户把自己的设计放进它的用户区。它的签核 SDC（仓库中 \code{signoff/caravel/caravel.sdc}，2023 年的版本）是一份真实芯片级 SDC，能看到很多本章的命令：
+
+\begin{itemize}
+  \item 主时钟：\code{create\_clock -name clk -period 25 [get\_ports \{clock\}]}，即 40MHz；另外两个内部时钟 \code{hk\_serial\_clk}（100ns）和 \code{hk\_serial\_load}（1000ns）直接定义在 housekeeping 模块的引脚上
+  \item \code{set\_clock\_uncertainty 0.1000}，并对这些时钟 \code{set\_propagated\_clock}（签核阶段用真实时钟树）
+  \item \code{set\_clock\_groups -logically\_exclusive}，把 \code{clk}、\code{hk\_serial\_clk}、\code{hk\_serial\_load}（以及 SPI 模式下的 \code{hkspi\_clk}）分成互不检查的组；注释里写着“clock <-> hk\_serial\_clk/load no paths”
+  \item IO：\code{set\_input\_delay 4}、\code{set\_output\_delay 4}（相对 \code{clk}，即周期的 16\%）；还给了 \code{set\_input\_transition}（输入转换时间 1$\sim$4ns）和 \code{set\_load}（负载 4$\sim$7，单位随库，用 \code{-min}/\code{-max} 给出范围）；Flash 接口的转换时间注明是“from the datasheet”
+  \item 用户 IO 默认被认为是异步的：变量 \code{IO\_SYNC} 为 0 时，对 \code{mprj\_io} 端口批量写 \code{set\_false\_path}；文件末尾还有 \code{set\_false\_path -from [get\_ports resetb]} 和 \code{-from [get\_ports gpio]}，标题就是“FALSE PATHS (ASYNCHRONOUS I/Os)”
+  \item \code{set\_max\_fanout 18 [current\_design]}，注释称之为“soft constraint”
+  \item 最后还有 \code{set\_timing\_derate}，这是下一章片上偏差的内容
+\end{itemize}
+
+值得学习的地方：每个数字都有出处或注释（数据手册、IO 模式），模式差异用 Tcl 变量和 \code{if} 分支处理，而不是复制几份 SDC。
+
+来源：\\
+\url{https://github.com/efabless/caravel}，\code{signoff/caravel/caravel.sdc}。
+\end{casestudy}
+
+\begin{casestudy}[：工作区的 \code{tensor\_slice}]
+工作区里能读到的事实：\code{.eda\_staging/tensor\_slice/eda.toml} 规定顶层 \code{tensor\_slice}、时钟端口 \code{clk\_i}、周期 1.25ns、\code{io\_delay\_ns = 0.2}、工艺角 \code{tt\_v0p9\_25c}、流程 \code{dc}。综合结果 \code{summary.json} 显示 DC 跑了 17400.9 秒后超时，没有时序结果。
+
+据此能写出的最小 SDC 大致是（IO 延迟的用法是\textbf{推测}，项目里没找到读取 \code{io\_delay\_ns} 的脚本）：
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 1.25 [get_ports clk_i]
+set_input_delay  0.2 -clock clk [delete_from_list [all_inputs] [get_ports clk_i]]
+set_output_delay 0.2 -clock clk [all_outputs]
+\end{lstlisting}
+它还缺：uncertainty、驱动和负载、设计规则、复位处理。综合超时和约束不一定有关系，但如果一份 SDC 把本该是多周期或伪路径的路径按单周期去查，综合工具确实会花大量时间去优化不可能满足的路径——这是排查“综合跑不完”时值得检查的一项。
+\end{casestudy}
+
+\section{常见错误}
+
+\begin{pitfall}
+\textbf{1. 漏约束}
+\begin{itemize}
+  \item 漏了生成时钟：分频触发器后面的寄存器都“没有时钟”，相关路径不检查
+  \item 漏了某些端口的 input/output delay：从这些端口出发或到达的路径不报告
+  \item 时钟定义在错误的对象上（比如端口名写错），\code{get\_ports} 返回空，有的工具只给一个警告就继续跑
+\end{itemize}
+对策：每次改完 SDC 都跑 \code{check\_setup}，看 \code{report\_checks -unconstrained}，确认“没约束的路径数”是 0 或者每一条都说得清原因。
+
+\textbf{2. false path 写多了}
+\begin{itemize}
+  \item 通配符匹配到了不该匹配的对象
+  \item 为了让报告“变绿”把真违例设成 false path
+  \item 对异步时钟同时写了 \code{set\_clock\_groups} 又写了一堆 false path，重复而且难维护
+\end{itemize}
+对策：每条例外写注释说明理由；定期用工具报告每条例外实际匹配了多少条路径。
+
+\textbf{3. 多周期忘了改 hold}
+
+只写 \code{-setup N} 不写 \code{-hold N-1}，hold 检查被推到 $(N-1)T$，出现几纳秒的巨大 hold 违例，工具插入大量延迟单元。看到“hold 违例大小约等于整数个周期”，第一反应就该是查 multicycle。
+
+\textbf{4. CTS 前后没换约束}
+
+CTS 之后忘了 \code{set\_propagated\_clock}，或者没把 uncertainty 里的 skew 预估去掉。前者让时序报告仍然用理想时钟，后者让 skew 被算两遍。
+
+\textbf{5. 单位搞错}
+
+asap7 库的时间单位是 ps，sky130、nangate45 等常见库是 ns。把 1.25 写进 ps 单位的流程里，就是要求 1.25ps 的周期。
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item SDC 用 Tcl 语法告诉工具“考试规则”：时钟多快、外面用掉多少时间、哪些路径不查或多给时间。STA 只检查你让它检查的东西
+  \item \code{create\_clock} 定义时钟（周期、波形；不挂端口就是虚拟时钟）；分频、倍频得到的时钟必须用 \code{create\_generated\_clock}
+  \item \code{set\_input\_delay}/\code{set\_output\_delay} 描述边界外的时间。以 1.25ns、0.2ns IO 延迟为例：输入路径剩约 0.96ns，输出路径约 0.92ns，穿通路径只剩约 0.80ns（含示意的 uncertainty、setup、clk$\to$Q）
+  \item \code{set\_driving\_cell}/\code{set\_input\_transition}/\code{set\_load} 描述边界外的电气环境；\code{max\_transition}/\code{max\_capacitance}/\code{max\_fanout} 是设计规则约束
+  \item 时序例外：false path（不查，最危险）、multicycle（setup $N$ 配 hold $N-1$）、clock groups（异步时钟）、max/min delay（直接限定延迟）
+  \item uncertainty 和 latency 分 CTS 前后两套：CTS 前估 skew 和网络延迟，CTS 后改传播时钟并调小 uncertainty
+  \item 写完先跑 \code{check\_setup}，确认没有漏约束
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 周期 1.25ns，所有输入 \code{set\_input\_delay 0.2}，所有输出 \code{set\_output\_delay 0.2}。触发器 setup 时间 0.04ns，clk$\to$Q 0.08ns，setup uncertainty 0.06ns（均为示意）。分别算：(a) 输入端口到内部触发器的组合逻辑最多可用多少时间；(b) 内部触发器到输出端口；(c) 输入端口直通输出端口。如果把周期改成 1.0ns 而 IO 延迟仍是 0.2ns，(c) 变成多少？
+  \item 某设计主时钟 \code{clk} 从端口 \code{clk\_i} 进来，周期 2ns。触发器 \code{u\_d4/q\_reg} 的输出 Q 是一个四分频时钟。写出两个时钟的 SDC，并说出生成时钟的周期和上升、下降沿时刻。
+  \item 一条路径设计上每 4 个周期采样一次，周期 1.25ns，最长路径延迟 4.3ns，最短路径延迟 0.25ns，setup 时间 0.04ns，hold 时间 0.02ns（不考虑时钟偏差和 uncertainty）。(a) 写出正确的约束；(b) 分别算正确约束下的 setup slack 和 hold slack；(c) 如果忘了写 hold 那一行，hold slack 是多少？
+  \item \code{clk\_a} 周期 10ns，\code{clk\_b} 周期 8ns，两者是来自不同晶振的异步时钟。如果 SDC 里没有对它们做任何说明，STA 对 \code{clk\_a} 发射、\code{clk\_b} 捕获的路径会给多少 setup 时间？为什么这个结果没有意义？应该怎么写？
+  \item 下面这份 SDC 有几处错误？逐条指出并改正。
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 1.25 [get_ports clk_i]
+create_clock -name clk2 -period 2.5 [get_pins u_div/q_reg/Q]
+set_input_delay 0.2 -clock clk [all_inputs]
+set_false_path -from [all_inputs]
+set_multicycle_path 2 -setup -to [get_cells acc_reg*]
+\end{lstlisting}
+  \item 为什么说 input/output delay 写成 0 是“乐观”的而不是“保守”的？项目脚本里为什么还能这么写？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+\begin{itemize}
+  \item (a) 输入路径：外部用掉 0.2ns，捕获触发器需要 setup 0.04ns，再扣 uncertainty 0.06ns：
+  $1.25 - 0.2 - 0.04 - 0.06 = 0.95$ns。
+  \item (b) 输出路径：发射触发器 clk$\to$Q 用掉 0.08ns，外面要留 0.2ns（output delay 已含外部 setup），再扣 uncertainty：
+  $1.25 - 0.08 - 0.2 - 0.06 = 0.91$ns。
+  \item (c) 穿通路径：两头各 0.2ns，再扣 uncertainty（中间没有本模块的触发器，所以没有本模块的 setup 和 clk$\to$Q）：
+  $1.25 - 0.2 - 0.2 - 0.06 = 0.79$ns。
+  \item 周期改 1.0ns：$1.0 - 0.4 - 0.06 = 0.54$ns。周期缩短了 20\%，穿通路径的可用时间却缩短了约 32\%（$0.79 \to 0.54$）。原因是 IO 延迟是固定的绝对值，频率越高，它占的比例越大。这也是高速设计坚持“边界打拍”的原因。
+\end{itemize}
+
+\textbf{第 2 题。}
+\begin{lstlisting}[language=SDC]
+create_clock -name clk -period 2 [get_ports clk_i]
+create_generated_clock -name clk_d4 -source [get_ports clk_i] \
+    -divide_by 4 [get_pins u_d4/q_reg/Q]
+\end{lstlisting}
+主时钟默认波形 \code{\{0 1\}}。四分频是 2 的幂，按 OpenSTA 文档的规则：周期 $= 2 \times 4 = 8$ns，上升沿与主时钟对齐在 0ns，下降沿在半个新周期后，即 4ns。注意 \code{-source} 指向主时钟的定义点（端口 \code{clk\_i}），生成时钟定义在分频触发器的 Q 引脚上。如果错误地用 \code{create\_clock} 定义 Q 上的时钟，工具会认为它和 \code{clk} 无关，两者间的路径要么被当成异步，要么用错误的相位检查。
+
+\textbf{第 3 题。}
+\begin{itemize}
+  \item (a)
+\begin{lstlisting}[language=SDC]
+set_multicycle_path 4 -setup -from <起点> -to <终点>
+set_multicycle_path 3 -hold  -from <起点> -to <终点>
+\end{lstlisting}
+  \item (b) setup：捕获沿在 $4T = 5.0$ns，要求到达时间 $\le 5.0 - 0.04 = 4.96$ns。最长路径 4.3ns，slack $= 4.96 - 4.3 = +0.66$ns。hold：配了 \code{-hold 3}，hold 检查回到 0 时刻，要求最短路径 $\ge 0 + 0.02$ns，slack $= 0.25 - 0.02 = +0.23$ns。都满足。
+  \item (c) 不写 hold 行：hold 检查位于 setup 捕获沿前一个沿，即 $3T = 3.75$ns。要求最短路径 $\ge 3.75 + 0.02 = 3.77$ns，slack $= 0.25 - 3.77 = -3.52$ns。这是一个“看起来大得离谱、接近整数个周期”的 hold 违例，正是漏写 hold 乘数的典型特征。如果放任工具去修，它要在这条路径上插入约 3.5ns 的延迟单元，而这些延迟单元同样会加在最长路径上（如果长短路径共用一段），还可能把 setup 弄坏。
+\end{itemize}
+
+\textbf{第 4 题。}
+在 STA 看来，两个时钟都从 0 时刻开始。\code{clk\_a} 的上升沿在 0、10、20、30、40ns，\code{clk\_b} 的在 0、8、16、24、32、40ns。工具要找“发射沿之后最近的捕获沿”中间隔最小的那一对：10$\to$16 是 6ns，20$\to$24 是 4ns，30$\to$32 是 2ns，40 以后又回到重合（两者最小公倍数 40ns，图样每 40ns 重复）。所以 setup 只给 \textbf{2ns}。
+
+这个结果没有意义，因为异步时钟之间的相位关系是随机的，真实间隔可以是 0 到 8ns 之间的任何值，按 2ns 修也保证不了什么。正确的做法：设计上用同步器或异步 FIFO，STA 上写
+\begin{lstlisting}[language=SDC]
+set_clock_groups -asynchronous -group [get_clocks clk_a] -group [get_clocks clk_b]
+\end{lstlisting}
+必要时再对跨域的数据总线限制最大延迟（注意例外的优先级，见正文）。
+
+\textbf{第 5 题。}一共四处问题：
+\begin{enumerate}
+  \item 第 2 行用 \code{create\_clock} 定义分频时钟，工具会把它当作和 \code{clk} 无关的独立时钟。应改为 \code{create\_generated\_clock -name clk2 -source [get\_ports clk\_i] -divide\_by 2 [get\_pins u\_div/q\_reg/Q]}。
+  \item 第 3 行 \code{[all\_inputs]} 包含了时钟端口 \code{clk\_i}，不应该给时钟端口加 input delay。应先剔除：OpenSTA 里用 \code{delete\_from\_list}，或 \code{all\_inputs -no\_clocks}。另外这份 SDC 没有任何 \code{set\_output\_delay}，输出路径不会被检查——这是“漏约束”。
+  \item 第 4 行 \code{set\_false\_path -from [all\_inputs]} 把所有输入路径都扔掉了，第 3 行白写。真正异步的输入（比如复位）应单独列出来，而且最好只针对到同步器第一级的那一段。
+  \item 第 5 行只写了 \code{-setup 2}，没有 \code{set\_multicycle\_path 1 -hold ...}，hold 检查会被推到 $1T$，产生约一个周期的假 hold 违例。另外 \code{-to [get\_cells acc\_reg*]} 只给了终点，所有到达 \code{acc\_reg} 的路径都被放宽了，需要确认这些路径是否\textbf{全部}都是两拍才采样一次；最好同时写上 \code{-from}。
+\end{enumerate}
+
+\textbf{第 6 题。}input delay 表示外部已经用掉的时间，output delay 表示外部还需要的时间。写成 0 等于假设外面的电路\textbf{一点时间都不花}，模块内部可以用满整个周期，检查变得最宽松，所以是乐观的。真正“保守”的写法是给一个较大的外部预算（比如周期的 20\%$\sim$40\%）。
+
+项目脚本（如 \code{nvriscv\_core\_sta.tcl}）之所以写 0，是因为它们的目的是分析\textbf{模块内部}寄存器之间的路径（脚本后面会按寄存器分组找最差路径），并不关心边界。这类快速分析可以这么做；但如果这个模块要作为硬核独立签核，就必须按顶层的真实预算（例如 \code{eda.toml} 里的 0.2ns）写 IO 约束。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item OpenSTA 命令手册（本章命令语法的主要依据）：\url{https://github.com/The-OpenROAD-Project/OpenSTA/blob/master/doc/Commands.md}
+  \item OpenROAD-flow-scripts 示例设计的 SDC：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts/tree/master/flow/designs}
+  \item Caravel 签核 SDC：\url{https://github.com/efabless/caravel/blob/main/signoff/caravel/caravel.sdc}
+  \item AMD Vivado UG903《Using Constraints》中多周期路径的波形示例（FPGA 工具，但 SDC 语义相同）：\url{https://docs.amd.com/r/en-US/ug903-vivado-using-constraints}
+  \item Sridhar Gangadharan, Sanjay Churiwala,\textit{Constraining Designs for Synthesis and Timing Analysis: A Practical Guide to Synopsys Design Constraints (SDC)}, Springer, 2013
+  \item J. Bhasker, Rakesh Chadha, \textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}, Springer, 2009
+\end{itemize}
+\endgroup

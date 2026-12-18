@@ -1,0 +1,912 @@
+\chapter{第一次跑通 RTL 到 GDS}
+
+\begin{goal}
+\begin{itemize}
+  \item 用 ORFS 自带的 \code{gcd} 示例，从 RTL 一路跑到 GDS。
+  \item 知道 synth $\to$ floorplan $\to$ place $\to$ cts $\to$ route $\to$ finish 每一步运行什么、生成哪些文件、该看哪些报告。
+  \item 把每一步和本书前面各章的知识对上号。
+  \item 会用 OpenROAD GUI 和 KLayout 看版图。
+  \item 动手改时钟周期和利用率，看懂时序、面积、拥塞的变化趋势。
+\end{itemize}
+\end{goal}
+
+上一章装好了“厨房”。这一章我们照着菜谱做第一道菜。
+
+打个比方：第一次做红烧肉，最好的办法不是自己乱试，而是\textbf{照着菜谱一步不差地做一遍}，边做边看：这一步锅里是什么样子、下一步之前要检查什么。等第一次做成了，再去改火候、改调料，看看味道怎么变。
+
+本章就是这样安排的：前半部分按 ORFS 的六个阶段一步一步走，每一步都看“输入、命令、产物、报告”；后半部分做两个实验，改时钟周期和利用率，观察结果的变化。
+
+\begin{pitfall}
+本章出现的日志和报告片段，格式参照 ORFS/OpenROAD 官方文档和脚本，\textbf{其中的数字都是示意}，不是某次真实运行的结果。你自己跑出来的数字会不同，这很正常：工具版本、平台、机器都会影响结果。文件名以 2026 年 12 月 ORFS master 分支的 \code{flow/Makefile} 为准，老版本的文件名可能略有不同。
+\end{pitfall}
+
+\section{一条命令背后发生了什么}
+
+在 \code{flow/} 目录下执行：
+
+\begin{lstlisting}[language=bash]
+make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk
+\end{lstlisting}
+
+就会从 RTL 一路跑到 GDS。我们选 \textbf{nangate45} 平台做主线，原因有三：它是 ORFS 的默认平台；它的 gcd 用标准的 Yosys 综合流程（asap7 的 gcd 配置改用了 OpenROAD 内置的实验性 \code{syn}，见上一章）；它的时间单位是 ns，读报告不用换算。
+
+这条命令背后，ORFS 按图~\ref{s8-02:fig-pipeline} 的顺序依次执行六个阶段。每个阶段也可以单独运行，对应的 make 目标就写在图里。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  st/.style={draw,rounded corners=3pt,minimum width=2.0cm,minimum height=1.0cm,align=center,font=\small},
+  ch/.style={font=\scriptsize,align=center,text width=2.1cm},
+  >={Stealth}]
+  \foreach \i/\n/\t/\c/\ch in {
+     0/1/synth/blue!12/{逻辑综合原理\\动手综合\\读懂综合报告},
+     1/2/floorplan/green!12/{布局规划\\电源网络与 IR drop},
+     2/3/place/yellow!20/{标准单元布局},
+     3/4/cts/orange!18/{时钟树综合\\时钟一章},
+     4/5/route/red!12/{布线与设计规则\\寄生参数与 SI},
+     5/6/finish/purple!12/{签核时序与 ECO\\物理验证}} {
+    \node[st,fill=\c] (s\n) at (\i*2.15,0) {\textbf{\n}\\ \texttt{\t}};
+    \node[ch,anchor=north] at (\i*2.15,-0.75) {\ch};
+  }
+  \foreach \a/\b in {1/2,2/3,3/4,4/5,5/6} \draw[->,thick] (s\a) -- (s\b);
+  \node[font=\small,anchor=east,align=right] at (-1.2,0) {阶段\\make 目标};
+  \node[font=\small,anchor=east,align=right] at (-1.2,-1.3) {对应\\本书章节};
+  \node[draw,fill=gray!8,font=\footnotesize,anchor=south] at (5.4,0.8) {RTL（\texttt{gcd.v}）+ SDC $\;\longrightarrow\;$ 六个阶段 $\;\longrightarrow\;$ \texttt{6\_final.gds}};
+\end{tikzpicture}
+\caption{ORFS 的六个阶段、对应的 make 目标，以及和本书各章的对应关系}
+\label{s8-02:fig-pipeline}
+\end{figure}
+
+\subsection{阶段编号：读文件名的钥匙}
+
+ORFS 给每个阶段编了号：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。阶段里的小步骤再编第二个号，例如 \code{2\_1\_floorplan}、\code{2\_2\_floorplan\_macro}。日志、结果、报告的文件名都以这个编号开头，所以\textbf{看文件名就知道它属于哪一步}。
+
+\subsection{Make 的依赖：像多米诺骨牌}
+
+ORFS 是用 Makefile 写的。Makefile 的核心思想是“依赖”：要生成 \code{3\_place.odb}，必须先有 \code{2\_floorplan.odb}；要生成 \code{2\_floorplan.odb}，必须先有 \code{1\_synth.odb}……见图~\ref{s8-02:fig-files}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  f/.style={draw,fill=gray!8,font=\footnotesize\ttfamily,minimum height=0.7cm,inner sep=3pt},
+  >={Stealth}]
+  \node[f,fill=blue!8] (v) at (0,0) {gcd.v + .sdc};
+  \node[f] (s) at (3.0,0) {1\_synth.odb};
+  \node[f] (fp) at (6.2,0) {2\_floorplan.odb};
+  \node[f] (p) at (9.4,0) {3\_place.odb};
+  \node[f] (c) at (9.4,-1.6) {4\_cts.odb};
+  \node[f] (r) at (6.2,-1.6) {5\_route.odb};
+  \node[f] (o) at (3.0,-1.6) {6\_final.odb};
+  \node[f,fill=purple!12] (g) at (0,-1.6) {6\_final.gds};
+  \draw[->] (v) -- (s); \draw[->] (s) -- (fp); \draw[->] (fp) -- (p);
+  \draw[->] (p) -- (c); \draw[->] (c) -- (r); \draw[->] (r) -- (o); \draw[->] (o) -- (g);
+  \node[font=\footnotesize,align=left,anchor=north west] at (-1.0,-2.3)
+   {每个 \texttt{.odb} 都是那一刻的 OpenDB 数据库快照（同名的 \texttt{.sdc} 是那一刻的约束）。\\
+    某一步出错，修好后再敲 \texttt{make}，只会从出错那一步继续跑，前面已完成的不会重跑。};
+\end{tikzpicture}
+\caption{各阶段的主要产物（\code{results/} 目录下）和它们的依赖关系}
+\label{s8-02:fig-files}
+\end{figure}
+
+这带来两个好处：
+
+\begin{enumerate}
+  \item \textbf{可以分步跑}。\code{make synth} 只跑到综合，\code{make floorplan} 跑到布局规划，依此类推。新人建议第一次就分步跑，每一步停下来看结果。
+  \item \textbf{可以断点续跑}。中途失败，修好以后再敲一次 \code{make}，前面的成果不会浪费。如果想重做某一步，有对应的清理目标：\code{clean\_synth}、\code{clean\_floorplan}、\code{clean\_place}、\code{clean\_cts}、\code{clean\_route}、\code{clean\_finish}，全部清掉用 \code{clean\_all}。
+\end{enumerate}
+
+\begin{lstlisting}[language=bash]
+cd flow
+export DESIGN_CONFIG=./designs/nangate45/gcd/config.mk   # 省得每次都写
+make synth
+make floorplan
+make place
+make cts
+make route
+make finish
+make elapsed          # 打印每一步花了多长时间
+\end{lstlisting}
+
+\section{认识主角：gcd}
+
+\code{gcd} 是“最大公约数”（greatest common divisor）计算器。它的 RTL 源码在 \path{flow/designs/src/gcd/gcd.v}，文件头注释说它最初由 PyMTL 生成，后来为适配 OpenROAD 做过少量修改。顶层端口如下：
+
+\begin{lstlisting}[language=Verilog]
+module gcd
+(
+  input  wire clk,
+  input  wire [  31:0] req_msg,    // 两个 16 位操作数拼在一起
+  output wire req_rdy,
+  input  wire req_val,
+  input  wire reset,
+  output wire [  15:0] resp_msg,   // 16 位结果
+  input  wire resp_rdy,
+  output wire resp_val
+);
+\end{lstlisting}
+
+它用的是辗转相减法：两个寄存器 A、B 存操作数；每个周期比较 A 和 B，如果 $A < B$ 就交换，否则 $A \leftarrow A - B$；B 变成 0 时，A 就是答案。结构分成控制（ctrl，一个小状态机）和数据通路（dpath，寄存器 + 减法器 + 比较器 + 多路选择器），见图~\ref{s8-02:fig-gcd}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  blk/.style={draw,fill=white,minimum height=0.8cm,align=center,font=\footnotesize},
+  >={Stealth}]
+  \draw[dashed,rounded corners,fill=blue!4] (-0.6,-0.3) rectangle (6.7,4.0);
+  \node[font=\footnotesize\bfseries,anchor=north west] at (-0.6,4.0) {dpath（数据通路）};
+  \node[blk,minimum width=1.0cm] (ma) at (0.5,2.6) {MUX};
+  \node[blk,minimum width=1.0cm] (mb) at (0.5,0.4) {MUX};
+  \node[blk,fill=yellow!25,minimum width=1.2cm] (ra) at (2.2,2.6) {A 寄存器\\16 位};
+  \node[blk,fill=yellow!25,minimum width=1.2cm] (rb) at (2.2,0.4) {B 寄存器\\16 位};
+  \node[blk,minimum width=1.4cm] (sub) at (5.0,2.6) {减法器\\$A-B$};
+  \node[blk,minimum width=1.4cm] (lt) at (5.0,1.5) {比较器\\$A<B$?};
+  \node[blk,minimum width=1.4cm] (z) at (5.0,0.4) {判零\\$B=0$?};
+  \draw[->] (ma) -- (ra); \draw[->] (mb) -- (rb);
+  \draw[->] (ra) -- (sub); \draw[->] (rb) -- (z);
+  \fill (3.5,2.6) circle (1.5pt); \draw[->] (3.5,2.6) |- ([yshift=4pt]lt.west);
+  \fill (3.9,0.4) circle (1.5pt); \draw[->] (3.9,0.4) |- ([yshift=-4pt]lt.west);
+  \fill (6.2,2.6) circle (1.5pt);
+  \draw[->] (sub.east) -- (6.2,2.6) |- (6.2,3.4) -| (ma.north);
+  \draw[->] (6.2,2.6) -- (7.6,2.6) node[above,font=\footnotesize,pos=0.6]{resp\_msg};
+  \node[font=\footnotesize,anchor=east] (rq) at (-1.0,1.5) {req\_msg};
+  \draw[->] (rq.east) -- (-0.4,1.5) |- (ma.west);
+  \draw[->] (-0.4,1.5) |- (mb.west);
+  \draw[rounded corners,fill=green!8] (9.0,0.0) rectangle (11.6,2.9);
+  \node[font=\footnotesize\bfseries] at (10.3,2.6) {ctrl（状态机）};
+  \node[font=\footnotesize,align=center] at (10.3,1.5) {IDLE $\to$ CALC\\$\to$ DONE};
+  \draw[->,red!60!black] (lt.east) -- (9.0,1.5);
+  \draw[->,red!60!black] (z.east) -- (9.0,0.4);
+  \draw[->,blue!60!black] (9.0,2.1) -- (7.0,2.1) node[pos=0.65,above,font=\scriptsize]{MUX 选择信号};
+  \node[font=\footnotesize,align=center] at (10.3,-0.4) {val/rdy 握手信号};
+\end{tikzpicture}
+\caption{gcd 的结构示意（按 PyMTL 版 GcdUnit 的常见结构简化画出，细节以源码为准）}
+\label{s8-02:fig-gcd}
+\end{figure}
+
+\subsection{它的约束}
+
+nangate45 的 gcd 约束文件 \path{designs/nangate45/gcd/constraint.sdc} 内容如下（master 分支）：
+
+\begin{lstlisting}[language=SDC]
+current_design gcd
+
+set clk_name core_clock
+set clk_port_name clk
+set clk_period 0.25
+set clk_io_pct 0.2
+
+set clk_port [get_ports $clk_port_name]
+
+create_clock -name $clk_name -period $clk_period $clk_port
+set clk_io_name vclk_$clk_name
+create_clock -name $clk_io_name -period $clk_period
+set_clock_latency 0.070 [get_clocks $clk_name]
+set_clock_latency 0.070 [get_clocks $clk_io_name]
+
+set non_clock_inputs [all_inputs -no_clocks]
+
+set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_clock_inputs
+set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_outputs]
+\end{lstlisting}
+
+时钟周期 0.25\,ns，也就是 4\,GHz，对 45\,nm 的开放单元库来说是很紧的目标。输入输出延迟各占 20\%，即 0.05\,ns。时钟延迟 0.07\,ns。这些概念在《SDC 时序约束》和《时钟：latency、skew、jitter、uncertainty》两章都讲过。
+
+它的 \code{config.mk}：
+
+\begin{lstlisting}
+export DESIGN_NAME = gcd
+export PLATFORM    = nangate45
+
+export VERILOG_FILES = $(DESIGN_HOME)/src/$(DESIGN_NAME)/gcd.v
+export SDC_FILE      = $(DESIGN_HOME)/$(PLATFORM)/$(DESIGN_NAME)/constraint.sdc
+export ABC_AREA      = 1
+
+# Adders degrade GCD
+export ADDER_MAP_FILE :=
+
+export CORE_UTILIZATION ?= 55
+export PLACE_DENSITY_LB_ADDON = 0.20
+export TNS_END_PERCENT        = 100
+export GPL_PLACE_IOS          = 1
+export SYNTH_REPEATABLE_BUILD ?= 1
+
+# This needs a smaller pitch to accomodate a small block
+export PDN_TCL ?= $(DESIGN_HOME)/$(PLATFORM)/$(DESIGN_NAME)/grid_strategy-M1-M4-M7.tcl
+\end{lstlisting}
+
+和上一章逐行讲过的 asap7 版本相比，这里多了几个变量：\code{ABC\_AREA = 1} 让综合偏重面积；\code{ADDER\_MAP\_FILE :=} 置空，按注释的说法是加法器映射会让 gcd 变差；\code{TNS\_END\_PERCENT = 100} 表示时序修复时尝试修所有违例端点；\code{PDN\_TCL} 指定了一个更小间距的电源网格脚本，因为 gcd 太小了。
+
+\section{第 1 步：综合（synth）}
+
+\subsection{做了什么}
+
+Yosys 读入 \code{gcd.v}，完成《逻辑综合原理》一章讲的“翻译 $\to$ 优化 $\to$ 映射”，把 RTL 变成由 nangate45 标准单元组成的门级网表。然后 OpenROAD 把网表和约束读进数据库，存成 \code{1\_synth.odb}。
+
+\begin{lstlisting}[language=bash]
+make synth
+\end{lstlisting}
+
+\subsection{生成的文件}
+
+\begin{table}[htbp]
+\centering
+\caption{综合阶段的主要文件（\code{<平台>/<设计>/base/} 前缀省略）}
+\label{s8-02:tab-synth}
+\small
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+目录 & 文件 & 内容 \\
+\midrule
+\code{logs/} & \code{1\_1\_yosys\_canonicalize.log} & 读入和规整 RTL 的日志 \\
+\code{logs/} & \code{1\_2\_yosys.log} & 综合主日志 \\
+\code{results/} & \code{1\_2\_yosys.v} & 门级网表（Verilog） \\
+\code{results/} & \code{1\_synth.odb}、\code{1\_synth.sdc} & 读进 OpenROAD 后的数据库和约束 \\
+\code{reports/} & \code{synth\_stat.txt} & 单元统计：每种单元用了几个、总面积 \\
+\code{reports/} & \code{synth\_check.txt} & Yosys \code{check} 命令的检查结果（警告、错误） \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{该看哪些报告}
+
+先看 \code{synth\_check.txt}：有没有“多驱动”“未驱动的线”之类的问题。这些在《读懂综合报告与案例分析》一章讲过，是 RTL 写错的信号，必须在往下走之前解决。
+
+再看 \code{synth\_stat.txt}。它是 Yosys \code{stat} 命令的输出，格式大致如下（数字为示意）：
+
+\begin{lstlisting}
+=== gcd ===
+
+   Number of wires:                 ...
+   Number of cells:                 ...
+     AND2_X1                        ...
+     DFF_X1                         ...
+     INV_X1                         ...
+     NAND2_X1                       ...
+     ...
+
+   Chip area for module '\gcd': ...
+\end{lstlisting}
+
+要看三样东西：\textbf{总面积}（下一步算 core 大小要用）、\textbf{触发器数量}（gcd 的 A、B 寄存器各 16 位，再加状态机的几位，大约三十几个触发器是合理的；如果是 0 或远多于此，就要怀疑 RTL 或综合出了问题）、\textbf{单元种类分布}。
+
+\begin{backend}
+\textbf{对应前面的知识}：综合把 RTL 的“功能”变成了门的“结构”。这一步的面积是只算单元、不算线的“纯单元面积”；这一步的时序只能用线负载模型或者不考虑线延迟来估计，所以\textbf{综合后的时序只是乐观的估计}，后面布局、布线后还会变差。这在《读懂综合报告与案例分析》一章强调过。
+\end{backend}
+
+\section{第 2 步：布局规划（floorplan）}
+
+\subsection{做了什么}
+
+这一步决定芯片的“地基”，对应《布局规划 Floorplan》和《电源网络与 IR drop》两章。ORFS 把它分成四个小步骤：
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{2\_1\_floorplan}] 按 \code{CORE\_UTILIZATION} 算出 die 和 core 大小（\code{initialize\_floorplan}），画出标准单元行，生成布线轨道（tracks），设置布线层范围。
+  \item[\code{2\_2\_floorplan\_macro}] 摆放宏单元（如 SRAM）。gcd 没有宏单元，这一步几乎什么也不做。
+  \item[\code{2\_3\_floorplan\_tapcell}] 插入阱接触单元（tap cell）和行末端的端帽单元（endcap）。
+  \item[\code{2\_4\_floorplan\_pdn}] 生成电源网络（PDN）：电源环、电源条、单元行上的电源轨。
+\end{description}
+
+最终产物是 \code{2\_floorplan.odb}，报告是 \path{reports/.../2_floorplan_final.rpt}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  % die
+  \draw[thick,fill=gray!8] (0,0) rectangle (7,7);
+  \node[font=\footnotesize,anchor=south west] at (0,7) {die};
+  % core
+  \draw[thick,fill=white] (0.7,0.7) rectangle (6.3,6.3);
+  \node[font=\footnotesize,anchor=south west] at (0.7,6.3) {core};
+  % rows with alternating vdd/vss rails
+  \foreach \i in {0,...,8} {
+    \pgfmathsetmacro{\y}{0.7+\i*0.7}
+    \pgfmathparse{mod(\i,2)==0 ? "blue!60" : "red!60"}
+    \edef\col{\pgfmathresult}
+    \draw[\col,line width=1pt] (0.7,\y) -- (6.3,\y);
+  }
+  % tap cells
+  \foreach \i in {0,...,7} {
+    \pgfmathsetmacro{\y}{0.7+\i*0.7}
+    \foreach \x in {0.75,3.3,6.1} \fill[green!50!black] (\x,\y+0.08) rectangle +(0.15,0.54);
+  }
+  % vertical stripes
+  \foreach \x in {2.0,4.6} {
+    \fill[red!40,opacity=0.6] (\x,0.7) rectangle +(0.18,5.6);
+    \fill[blue!40,opacity=0.6] (\x+0.3,0.7) rectangle +(0.18,5.6);
+  }
+  % pins
+  \foreach \y in {1.5,2.5,3.5,4.5,5.5} {\fill[orange] (-0.15,\y) rectangle +(0.3,0.15);}
+  \foreach \x in {1.5,3.0,4.0,5.5} {\fill[orange] (\x,6.85) rectangle +(0.15,0.3);}
+  % legend
+  \begin{scope}[xshift=8cm,yshift=5.2cm,font=\footnotesize]
+    \draw[blue!60,line width=1pt] (0,0) -- (0.6,0); \node[anchor=west] at (0.7,0) {VSS 电源轨（沿单元行）};
+    \draw[red!60,line width=1pt] (0,-0.6) -- (0.6,-0.6); \node[anchor=west] at (0.7,-0.6) {VDD 电源轨};
+    \fill[red!40] (0,-1.3) rectangle (0.18,-0.95); \fill[blue!40] (0.3,-1.3) rectangle (0.48,-0.95);
+    \node[anchor=west] at (0.7,-1.12) {竖直电源条（stripe）};
+    \fill[green!50!black] (0.2,-1.85) rectangle (0.35,-1.55); \node[anchor=west] at (0.7,-1.7) {tap cell / endcap};
+    \fill[orange] (0.1,-2.35) rectangle (0.4,-2.2); \node[anchor=west] at (0.7,-2.28) {IO 引脚};
+    \node[anchor=west,align=left,text width=4.5cm] at (0,-3.4) {两条电源轨之间的空隙就是一行标准单元的位置（行高）};
+  \end{scope}
+\end{tikzpicture}
+\caption{布局规划完成后的样子（示意）：core 里画好了单元行、电源轨、电源条，插好了 tap cell}
+\label{s8-02:fig-floorplan}
+\end{figure}
+
+\subsection{该看什么}
+
+\begin{itemize}
+  \item 日志 \code{2\_1\_floorplan.log} 里有 core 和 die 的尺寸。用上一章的公式验算一下：core 面积 $\approx$ 综合面积 $\div$ 0.55。
+  \item 报告 \path{2_floorplan_final.rpt} 里有这一刻的时序指标（tns、wns、worst slack 等）。此时单元还没摆，线长靠估计，数字只做参考。
+  \item 用 \code{make gui\_floorplan} 打开 GUI，看电源网络是不是均匀覆盖了整个 core。
+\end{itemize}
+
+\section{第 3 步：布局（place）}
+
+\subsection{做了什么}
+
+把所有标准单元放进单元行里，对应《标准单元布局 Placement》一章。ORFS 分五个小步骤：
+
+\begin{table}[htbp]
+\centering
+\caption{布局阶段的小步骤}
+\label{s8-02:tab-place}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+步骤 & 做什么 \\
+\midrule
+\code{3\_1\_place\_gp\_skip\_io} & 先不管 IO 引脚，粗略做一次全局布局，给引脚摆放提供参考 \\
+\code{3\_2\_place\_iop} & 摆放 IO 引脚（\code{place\_pins}），尽量靠近和它相连的单元 \\
+\code{3\_3\_place\_gp} & 正式的全局布局（\code{global\_placement}），可以时序驱动、可布线性驱动 \\
+\code{3\_4\_place\_resized} & 用 Resizer 修设计规则（\code{repair\_design}：最大转换时间、最大电容、最大扇出），必要时修时序 \\
+\code{3\_5\_place\_dp} & 详细布局（\code{detailed\_placement}）：把单元对齐到行和格点，消除重叠 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+gcd 的配置里 \code{GPL\_PLACE\_IOS = 1}，意思是让全局布局把 IO 和单元一起摆。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \xo/\title in {0/全局布局后：位置大致合理，但有重叠、不在行上, 7.2/详细布局后：对齐到行，没有重叠} {
+    \begin{scope}[xshift=\xo cm]
+      \draw[thick] (0,0) rectangle (5.6,4.2);
+      \foreach \y in {0.6,1.2,...,3.6} \draw[gray!40] (0,\y) -- (5.6,\y);
+      \node[font=\footnotesize,align=center,text width=5.6cm] at (2.8,-0.5) {\title};
+    \end{scope}
+  }
+  % global: overlapping, off-row
+  \foreach \x/\y/\c in {0.4/0.4/blue,0.7/0.55/blue,1.6/1.0/green,1.9/0.9/green,2.6/2.1/orange,2.8/2.3/orange,3.5/1.4/blue,3.9/3.0/green,4.4/2.6/orange,1.1/3.2/blue,1.3/3.0/blue,4.8/0.8/green,3.0/3.4/orange,2.0/1.7/blue}
+    \fill[\c!50,opacity=0.75,draw=\c!70!black] (\x,\y) rectangle +(0.5,0.45);
+  % detailed: on rows, legal
+  \begin{scope}[xshift=7.2cm]
+  \foreach \x/\y/\c in {0.3/0.6/blue,0.8/0.6/blue,1.6/1.2/green,2.1/1.2/green,2.6/2.4/orange,3.1/2.4/orange,3.5/1.2/blue,3.9/3.0/green,4.4/2.4/orange,1.1/3.0/blue,1.6/3.0/blue,4.8/0.6/green,3.0/3.0/orange,2.0/1.8/blue}
+    \fill[\c!50,draw=\c!70!black] (\x,\y+0.03) rectangle +(0.48,0.54);
+  \end{scope}
+  \draw[-{Stealth},very thick] (5.9,2.1) -- (7.0,2.1);
+\end{tikzpicture}
+\caption{全局布局与详细布局（示意）}
+\label{s8-02:fig-place}
+\end{figure}
+
+\subsection{该看什么}
+
+\begin{itemize}
+  \item 报告有三份，文件名由 \code{report\_metrics} 按“阶段号\_时机”拼成：
+  \begin{itemize}
+    \item \path{3_global_place.rpt}：全局布局后；
+    \item \path{3_resizer.rpt}：Resizer 修完后；
+    \item \path{3_detailed_place.rpt}：详细布局后。
+  \end{itemize}重点看 \textbf{worst slack 和 tns 在这几步之间怎么变}。布局后线长有了更真实的估计，时序通常会比综合后差一些；Resizer 修完又会好一些。
+  \item 日志 \code{3\_3\_place\_gp.log} 里，全局布局每迭代一次会打印一行“overflow”（重叠程度），它应该一路下降到目标值以下。
+  \item 日志 \code{3\_4\_place\_resized.log} 里看 Resizer 插了多少缓冲器、改了多少单元尺寸。插得太多，说明线太长或扇出太大。
+  \item \code{make gui\_place} 看单元分布，用 GUI 的热力图（heat map）看布局密度和预估拥塞。
+\end{itemize}
+
+\begin{backend}
+\textbf{对应前面的知识}：《延迟从哪来，时序违例怎么修》一章讲的“换大单元”“插缓冲器”，就是 Resizer 在这里自动做的事。\code{repair\_design} 先修“设计规则”（转换时间、电容、扇出），再由 \code{repair\_timing} 修建立/保持时间违例。
+\end{backend}
+
+\section{第 4 步：时钟树综合（cts）}
+
+\subsection{做了什么}
+
+在这之前，时钟被当成“理想时钟”：同时到达所有触发器，没有延迟（约束里设的 0.07\,ns latency 是预估值）。CTS 这一步真正把时钟网络搭出来：从时钟端口出发，用缓冲器建一棵树，让时钟尽量同时到达 gcd 的三十几个触发器。对应《时钟树综合 CTS》一章。
+
+ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\code{clock\_tree\_synthesis} 建树 $\to$ 详细布局把新插入的缓冲器摆合法 $\to$ 用\textbf{实际传播的时钟}重新算时序 $\to$ \code{repair\_timing} 修违例（包括 hold 违例）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  buf/.style={draw,isosceles triangle,shape border rotate=-90,fill=orange!30,minimum size=0.42cm,inner sep=0pt},
+  ff/.style={draw,fill=yellow!25,minimum width=0.45cm,minimum height=0.4cm,font=\tiny,inner sep=1pt},
+  >={Stealth}]
+  \node[draw,fill=gray!15,font=\footnotesize] (clk) at (5,4.6) {clk 端口};
+  \node[buf] (b0) at (5,3.6) {};
+  \node[buf] (b1) at (2.5,2.4) {};
+  \node[buf] (b2) at (7.5,2.4) {};
+  \foreach \i/\x in {1/1.2,2/3.8,3/6.2,4/8.8} \node[buf] (c\i) at (\x,1.3) {};
+  \draw[->] (clk) -- (b0);
+  \draw (b0.south) -- ++(0,-0.3) -| (b1.north); \draw (b0.south) -- ++(0,-0.3) -| (b2.north);
+  \draw (b1.south) -- ++(0,-0.25) -| (c1.north); \draw (b1.south) -- ++(0,-0.25) -| (c2.north);
+  \draw (b2.south) -- ++(0,-0.25) -| (c3.north); \draw (b2.south) -- ++(0,-0.25) -| (c4.north);
+  \foreach \i/\x in {1/1.2,2/3.8,3/6.2,4/8.8} {
+    \foreach \d [count=\k] in {-0.75,-0.25,0.25,0.75} {
+      \node[ff] (f\i\k) at (\x+\d,0) {FF};
+      \draw[->] (c\i.south) -- ++(0,-0.2) -| (f\i\k.north);
+    }
+  }
+  \node[font=\footnotesize,align=left,anchor=west] at (10,2.6) {橙色三角：CTS 插入的\\时钟缓冲器};
+  \node[font=\footnotesize,align=left,anchor=west] at (10,1.3) {目标：时钟到达各触发器\\的时间差（skew）尽量小};
+\end{tikzpicture}
+\caption{时钟树示意：一个时钟端口，经过几级缓冲器扇出到所有触发器}
+\label{s8-02:fig-cts}
+\end{figure}
+
+\subsection{该看什么}
+
+\begin{itemize}
+  \item 报告 \code{4\_cts\_final.rpt}：其中有 \code{report\_clock\_skew}（时钟偏斜）的结果，还有 setup 和 hold 两个方向的时序。
+  \item \textbf{特别注意 hold}。理想时钟下几乎不会有 hold 问题，时钟树建好后有了真实的 skew，hold 违例才会冒出来。这正是《STA 基础：时序路径与 setup/hold》一章说的“hold 和频率无关、和 skew 有关”。
+  \item 日志 \code{4\_1\_cts.log} 里能看到插了多少个时钟缓冲器、树有几级。
+  \item GUI 里可以显示时钟树（官方教程有“Tracing The Clock Tree”一节）。
+\end{itemize}
+
+\section{第 5 步：布线（route）}
+
+\subsection{做了什么}
+
+把所有连线真正画到金属层上，对应《布线 Routing 与设计规则》和《寄生参数与信号完整性》两章。ORFS 分三个小步骤：
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{5\_1\_grt}] \textbf{全局布线}（global route）：把芯片切成小方格（GCell），只决定每根线经过哪些格子、用哪些层，不画具体几何形状。之后根据全局布线的结果估算寄生参数，再修一轮设计规则和时序，最后做天线检查。
+  \item[\code{5\_2\_route}] \textbf{详细布线}（detailed route，TritonRoute）：在每个格子里画出符合设计规则的真实走线和通孔。
+  \item[\code{5\_3\_fillcell}] 在单元行的空隙里插填充单元（filler），让每一行连续。
+\end{description}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \def\N{8}
+  \foreach \i in {0,...,7} \foreach \j in {0,...,5} {
+    \pgfmathsetmacro{\v}{max(0,100-18*((\i-4.2)^2+(\j-2.6)^2))}
+    \fill[red!\v!green!35] (\i*0.7,\j*0.7) rectangle +(0.7,0.7);
+  }
+  \draw[step=0.7,gray!60] (0,0) grid (5.6,4.2);
+  \node[font=\footnotesize,align=center,text width=5.6cm] at (2.8,-0.5) {全局布线：GCell 网格和拥塞热力图（红 = 拥挤）};
+  \draw[very thick,blue!70!black] (0.35,0.35) -- (0.35,2.45) -- (3.15,2.45) -- (3.15,3.85);
+  \draw[very thick,blue!70!black] (5.25,0.35) -- (2.45,0.35) -- (2.45,1.75);
+  \begin{scope}[xshift=7.2cm]
+    \draw[thick] (0,0) rectangle (5.6,4.2);
+    \foreach \y in {0.35,0.7,...,3.85} \draw[gray!30] (0,\y) -- (5.6,\y);
+    \draw[line width=2pt,blue!60] (0.5,1.05) -- (4.0,1.05);
+    \draw[line width=2pt,red!60] (4.0,1.05) -- (4.0,3.15);
+    \draw[line width=2pt,blue!60] (1.2,3.15) -- (4.0,3.15);
+    \draw[line width=2pt,blue!60] (1.0,2.1) -- (5.0,2.1);
+    \draw[line width=2pt,red!60] (2.5,0.35) -- (2.5,2.1);
+    \foreach \p in {(4.0,1.05),(4.0,3.15),(2.5,2.1)} \fill[black] \p ++(-0.08,-0.08) rectangle ++(0.16,0.16);
+    \node[font=\footnotesize,align=center,text width=5.6cm] at (2.8,-0.5) {详细布线：真实的金属线（蓝 = 横向层，红 = 纵向层，黑块 = 通孔）};
+  \end{scope}
+\end{tikzpicture}
+\caption{全局布线与详细布线（示意）}
+\label{s8-02:fig-route}
+\end{figure}
+
+\subsection{该看什么}
+
+\begin{itemize}
+  \item 日志 \code{5\_1\_grt.log}：有没有 \textbf{overflow}（某些格子需要的线比能放的多）。gcd 这么小一般不会有；如果有，说明拥塞了，详细布线可能布不通。
+  \item 报告 \code{congestion\_post\_*.rpt}：全局布线阶段在修复设计规则、修复时序之后各写一份拥塞报告。
+  \item 报告 \code{5\_global\_route.rpt}：全局布线后的时序。这是第一次用“比较真实的线”算出来的时序，比布局后的估计更可信。
+  \item 报告 \code{5\_route\_drc.rpt}：详细布线后剩下的 DRC 违例。\textbf{理想情况是 0 个}。不为 0 的话，GUI 有 DRC Viewer 可以逐个定位。
+  \item 日志 \code{grt\_antennas.log}、\code{drt\_antennas.log}：天线检查结果。
+\end{itemize}
+
+\section{第 6 步：收尾（finish）}
+
+\subsection{做了什么}
+
+\begin{description}[style=nextline,leftmargin=1.5em]
+  \item[\code{6\_1\_fill}] 金属密度填充（如果平台配置了填充规则）。
+  \item[\code{6\_report}] 提取寄生参数、写出最终的网表、DEF、SPEF、SDC，生成最终报告。
+  \item[合并 GDS] 用 KLayout 把版图和标准单元的 GDS 合并成 \code{6\_final.gds}。
+\end{description}
+
+\subsection{最终产物}
+
+\begin{table}[htbp]
+\centering
+\caption{收尾阶段的最终产物（都在 \code{results/<平台>/<设计>/base/} 下）}
+\label{s8-02:tab-final}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+文件 & 内容和用途 \\
+\midrule
+\code{6\_final.gds} & 最终版图，交给代工厂的就是它（或 OASIS 格式） \\
+\code{6\_final.odb} & 最终的 OpenDB 数据库，GUI 打开的就是它 \\
+\code{6\_final.def} & DEF 格式的版图（单元位置和连线） \\
+\code{6\_final.v} & 最终的门级网表（含时钟缓冲器、Resizer 插的缓冲器） \\
+\code{6\_final.spef} & 提取出的寄生参数，签核 STA 用 \\
+\code{6\_final.sdc} & 最终约束 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+最终报告是 \code{reports/.../6\_finish.rpt}，日志是 \code{logs/.../6\_report.log}。\code{6\_finish.rpt} 里的时序用的是提取出的寄生参数，是整个流程里\textbf{最接近签核}的数字。
+
+\begin{backend}
+\textbf{对应前面的知识}：《签核时序与 ECO》一章讲过，真正的签核要在多个工艺角下、用签核级的寄生提取和 STA 工具做。ORFS 的 \code{6\_finish.rpt} 只是在平台配置的角下做的分析，是“接近签核”，不等于签核。DRC/LVS 在 ORFS 里也有对应的目标（用 KLayout 规则），但不是每个平台都配了规则文件。
+\end{backend}
+
+\section{看版图：GUI 与 KLayout}
+
+\subsection{OpenROAD GUI}
+
+ORFS 为每个阶段都准备了打开 GUI 的目标：
+
+\begin{lstlisting}[language=bash]
+make gui_floorplan     # 打开 2_floorplan.odb
+make gui_place         # 打开 3_place.odb
+make gui_cts           # 打开 4_cts.odb
+make gui_route         # 打开 5_route.odb
+make gui_final         # 打开 6_final.odb
+make open_final        # 不开窗口，只进 openroad 的 Tcl 命令行
+\end{lstlisting}
+
+某一步失败时，ORFS 会保存一个失败时刻的数据库，可以用 \code{make gui\_<步骤>-failed} 打开，例如 \code{make gui\_3\_3\_place\_gp-failed}，这对排查问题很有用。
+
+GUI 打开后，界面大致如图~\ref{s8-02:fig-gui} 所示。最下面的 Tcl 命令框可以直接敲命令，官方教程推荐的几个：
+
+\begin{lstlisting}[language=Tcl]
+report_design_area     ;# 面积和利用率
+report_worst_slack     ;# 最差裕量
+report_tns             ;# 总负裕量
+report_wns             ;# 最差负裕量
+report_power           ;# 功耗
+report_clock_skew      ;# 时钟偏斜
+\end{lstlisting}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\footnotesize]
+  \draw[thick,fill=gray!5] (0,-0.5) rectangle (12,7);
+  \fill[gray!25] (0,6.6) rectangle (12,7); \node[anchor=west] at (0.1,6.8) {菜单栏 / 工具栏};
+  \draw[fill=white] (0.1,1.6) rectangle (2.8,6.5);
+  \node[anchor=north west,align=left] at (0.15,6.45) {\textbf{Display}\\ \textbf{Control}\\ \quad 层（metal1 …）\\ \quad 单元 / 线网\\ \quad 热力图\\ \quad 时钟树};
+  \draw[fill=black!85] (2.9,1.6) rectangle (9.1,6.5);
+  \foreach \y in {2.0,2.4,...,6.0} \draw[gray!60] (3.3,\y) -- (8.7,\y);
+  \foreach \x/\y in {3.5/2.05,4.4/2.45,5.6/2.85,6.8/3.25,3.9/3.65,7.6/4.05,5.0/4.45,6.2/4.85,4.2/5.25,7.2/5.65}
+    \fill[cyan!60] (\x,\y) rectangle +(0.6,0.3);
+  \draw[yellow!80,thick] (3.8,2.2) -- (3.8,4.6) -- (6.6,4.6);
+  \draw[magenta!80,thick] (5.9,3.0) -- (7.9,3.0) -- (7.9,5.8);
+  \node[white] at (6,6.2) {版图视图};
+  \draw[fill=white] (9.2,1.6) rectangle (11.9,6.5);
+  \node[anchor=north west,align=left] at (9.25,6.45) {\textbf{Inspector}\\ 选中对象的属性\\[4pt] \textbf{Timing Report}\\ 关键路径列表};
+  \draw[fill=white] (0.1,-0.4) rectangle (11.9,1.5);
+  \node[anchor=north west,align=left,font=\footnotesize\ttfamily] at (0.2,1.45) {Tcl Commands\\> report\_worst\_slack\\worst slack ...};
+\end{tikzpicture}
+\caption{OpenROAD GUI 的大致布局（示意，具体以你看到的版本为准）}
+\label{s8-02:fig-gui}
+\end{figure}
+
+\subsection{KLayout}
+
+GUI 看的是数据库（\code{.odb}），KLayout 看的是最终的 GDS。ORFS 提供了快捷目标，会自动加载为该平台生成的层定义：
+
+\begin{lstlisting}[language=bash]
+make klayout_6_final.gds
+# 等价于：klayout -nn objects/<平台>/gcd/base/klayout.lyt results/<平台>/gcd/base/6_final.gds
+\end{lstlisting}
+
+在 KLayout 里可以逐层打开、关闭金属层，看到每个标准单元内部的多边形。这就是代工厂最终拿去做光罩的东西，也是《芯片是怎么造出来的》一章里“版图”的真面目。
+
+\section{读一份时序报告}
+
+在 GUI 的 Timing Report 里，或在 \code{6\_finish.rpt} 中，你会看到 OpenSTA 格式的路径报告。格式如下（\textbf{数字为示意}）：
+
+\begin{lstlisting}
+Startpoint: _345_ (rising edge-triggered flip-flop clocked by core_clock)
+Endpoint: _350_ (rising edge-triggered flip-flop clocked by core_clock)
+Path Group: core_clock
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock core_clock (rise edge)
+   0.07    0.07   clock network delay (propagated)
+   0.00    0.07 ^ _345_/CK (DFF_X1)
+   0.09    0.16 ^ _345_/Q (DFF_X1)
+   ...
+           0.36   data arrival time
+
+   0.25    0.25   clock core_clock (rise edge)
+   0.07    0.32   clock network delay (propagated)
+  -0.04    0.28   library setup time
+           0.28   data required time
+---------------------------------------------------------
+           0.28   data required time
+          -0.36   data arrival time
+---------------------------------------------------------
+          -0.08   slack (VIOLATED)
+\end{lstlisting}
+
+这和《读懂时序报告》一章的格式完全一样：上半段是数据到达时间（arrival），下半段是要求时间（required），两者相减得到 slack。图~\ref{s8-02:fig-slack} 把它画成了时间轴。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=28cm,y=1cm,>={Stealth}]
+  \draw[->] (0,0) -- (0.42,0) node[right,font=\footnotesize]{时间（ns）};
+  \foreach \t in {0,0.1,0.2,0.3,0.4} \draw (\t,0.08) -- (\t,-0.08) node[below,font=\scriptsize]{\t};
+  \fill[blue!25] (0,0.4) rectangle (0.07,0.9);
+  \fill[blue!45] (0.07,0.4) rectangle (0.16,0.9);
+  \fill[blue!65] (0.16,0.4) rectangle (0.36,0.9); \node[font=\scriptsize,white] at (0.24,0.65) {组合逻辑 + 线};
+  \draw[gray] (0.035,0.9) -- (0.035,1.5) node[above,font=\scriptsize]{时钟延迟 0.07};
+  \draw[gray] (0.115,0.9) -- (0.115,2.0) node[above,font=\scriptsize]{clk$\to$Q 0.09};
+  \draw[blue!60!black,thick] (0.36,0.4) -- (0.36,2.6) node[above,font=\footnotesize,blue!60!black]{到达 arrival $=0.36$};
+  \draw[red!70!black,thick,dashed] (0.28,-0.1) -- (0.28,3.3) node[above,font=\footnotesize,red!70!black]{要求 required $=0.28$};
+  \draw[<->,red!70!black,thick] (0.28,1.2) -- (0.36,1.2);
+  \node[font=\footnotesize,red!70!black,anchor=west] at (0.365,1.2) {slack $=-0.08$};
+\end{tikzpicture}
+\caption{把上面的路径报告画成时间轴（数字为示意）：到达得比要求晚 0.08\,ns，所以违例}
+\label{s8-02:fig-slack}
+\end{figure}
+
+\section{动手实验：改时钟周期、改利用率}
+
+照着菜谱做成了第一道菜，现在来改火候。我们做两个实验，每次只改一个变量。
+
+\subsection{怎么改而不破坏原来的结果}
+
+有两个技巧：
+
+\begin{enumerate}
+  \item \textbf{用 \code{FLOW\_VARIANT} 分开存放结果}。它默认是 \code{base}，改成别的名字，结果就会放到 \code{results/<平台>/gcd/<新名字>/} 下，互不覆盖。
+  \item \textbf{在命令行覆盖变量}。Make 的规则是命令行上给的变量优先于 Makefile 里的普通赋值。所以不用改官方的 \code{config.mk}。
+\end{enumerate}
+
+\textbf{实验一：改时钟周期}。周期写在 SDC 文件里，不是 make 变量。做法是复制一份 SDC，改掉 \code{clk\_period}，再用 \code{SDC\_FILE} 指过去：
+
+\begin{lstlisting}[language=bash]
+cd flow
+mkdir -p ~/gcd_exp
+for p in 0.20 0.25 0.35 0.50 0.80; do
+  sed "s/set clk_period 0.25/set clk_period $p/" \
+      designs/nangate45/gcd/constraint.sdc > ~/gcd_exp/clk_$p.sdc
+  make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk \
+       SDC_FILE=$HOME/gcd_exp/clk_$p.sdc FLOW_VARIANT=clk_$p
+done
+\end{lstlisting}
+
+（用 Docker 的 \code{docker\_shell} 时，容器只看得到当前目录，SDC 要放在 \code{flow/} 下面，比如 \code{flow/gcd\_exp/}。）
+
+\textbf{实验二：改利用率}。gcd 的 \code{CORE\_UTILIZATION} 用的是 \code{?=}，直接在命令行给就行：
+
+\begin{lstlisting}[language=bash]
+for u in 20 35 55 70 85; do
+  make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk \
+       CORE_UTILIZATION=$u FLOW_VARIANT=util_$u
+done
+\end{lstlisting}
+
+利用率很高时，可能在布局或全局布线阶段报错退出（放不下或布不通），这本身就是实验结果，记下来即可。
+
+每跑完一个，记录这几个数字，填进表~\ref{s8-02:tab-record}：
+
+\begin{table}[htbp]
+\centering
+\caption{实验记录表（自己填）。前两列取自 \code{6\_finish.rpt}，面积用 GUI 里的 \code{report\_design\_area}，overflow 看 \code{5\_1\_grt.log}，DRC 数看 \code{5\_route\_drc.rpt}}
+\label{s8-02:tab-record}
+\small
+\begin{tabularx}{\textwidth}{lXXXXX}
+\toprule
+变体 & worst slack & tns & 设计面积 / 利用率 & 全局布线 overflow & 详细布线 DRC 数 \\
+\midrule
+\code{clk\_0.20} & & & & & \\
+\code{clk\_0.25} & & & & & \\
+\code{\dots} & & & & & \\
+\code{util\_20} & & & & & \\
+\code{\dots} & & & & & \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{实验一应该看到的趋势}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=7.2cm, height=5.6cm,
+  xlabel={时钟周期（ns）}, ylabel={worst slack（ns）},
+  xmin=0.15, xmax=0.85, ymin=-0.15, ymax=0.5,
+  grid=major, grid style={gray!25},
+  title={\small (a) 周期 vs. 裕量（示意）},
+  every axis plot/.append style={thick},
+]
+\addplot[blue,mark=*] coordinates {(0.20,-0.10) (0.25,-0.06) (0.35,0.02) (0.50,0.16) (0.80,0.45)};
+\addplot[red,dashed,domain=0.15:0.85] {0};
+\node[font=\scriptsize,anchor=west] at (axis cs:0.52,-0.05) {slack $=0$};
+\end{axis}
+\end{tikzpicture}
+\hspace{0.3cm}
+\begin{tikzpicture}
+\begin{axis}[
+  width=7.2cm, height=5.6cm,
+  xlabel={时钟周期（ns）}, ylabel={单元面积（相对值）},
+  xmin=0.15, xmax=0.85, ymin=0.9, ymax=1.5,
+  grid=major, grid style={gray!25},
+  title={\small (b) 周期 vs. 面积（示意）},
+  every axis plot/.append style={thick},
+]
+\addplot[green!50!black,mark=square*] coordinates {(0.20,1.42) (0.25,1.30) (0.35,1.12) (0.50,1.03) (0.80,1.00)};
+\end{axis}
+\end{tikzpicture}
+\caption{改时钟周期的典型趋势（\textbf{曲线形状是示意}，用来说明方向，不是实测数据）}
+\label{s8-02:fig-clk}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{周期放宽，slack 变好}。这是最直接的：要求时间 $=$ 周期 $+$ 时钟延迟 $-$ 建立时间，周期每加 0.1\,ns，要求时间就晚 0.1\,ns。但 slack 的增加\textbf{往往不是一比一}，见下一条。
+  \item \textbf{周期收紧，面积变大}。周期紧时，综合和 Resizer 会拼命换大单元、插缓冲器、减少逻辑级数（《延迟从哪来，时序违例怎么修》一章的四种方法），这些都要面积。周期松时，工具会用小单元省面积，路径反而可能变慢一点，所以 slack 的增长比周期的增长少。
+  \item \textbf{周期紧到一定程度，再怎么优化也修不好}。曲线左端 slack 一直为负，就是工具“尽力了”。这时剩下的办法只有改 RTL（加流水线）或者换更快的工艺。
+  \item 功耗也会随频率变化：动态功耗和频率成正比（《功耗、IR/EM 与可靠性签核》一章），周期紧的版本单元更大，功耗更高。可以用 \code{report\_power} 验证。
+\end{itemize}
+
+\subsection{实验二应该看到的趋势}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=11cm, height=6cm,
+  xlabel={\code{CORE\_UTILIZATION}（\%）},
+  ylabel={相对值},
+  xmin=15, xmax=90, ymin=0, ymax=5.4,
+  grid=major, grid style={gray!25},
+  legend style={font=\footnotesize,at={(0.5,-0.28)},anchor=north},legend columns=3,
+  every axis plot/.append style={thick},
+]
+\addplot[blue,mark=*] coordinates {(20,5.0) (35,2.86) (55,1.82) (70,1.43) (85,1.18)};
+\addlegendentry{die 面积（$\propto 1/$利用率）}
+\addplot[orange,mark=triangle*] coordinates {(20,0.1) (35,0.15) (55,0.3) (70,0.8) (85,2.6)};
+\addlegendentry{全局布线拥塞（示意）}
+\addplot[green!50!black,mark=square*] coordinates {(20,1.35) (35,1.15) (55,1.0) (70,0.95) (85,1.05)};
+\addlegendentry{总线长（示意）}
+\draw[red!70!black,dashed] (axis cs:78,0) -- (axis cs:78,5.4);
+\node[font=\footnotesize,red!70!black,anchor=north west,align=left] at (axis cs:78.5,5.2) {再往右：\\可能\\布不通};
+\end{axis}
+\end{tikzpicture}
+\caption{改利用率的典型趋势。die 面积按 $1/\text{利用率}$ 计算（以 100\% 为 1），拥塞和线长曲线是\textbf{示意}}
+\label{s8-02:fig-util}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{die 面积}：最确定的趋势。core 面积 $=$ 单元面积 $\div$ 利用率，利用率从 20\% 提到 55\%，core 面积缩小到原来的 $20/55 \approx 36\%$。单元面积本身变化不大。
+  \item \textbf{线长和时序}：利用率太低，单元摊得太开，线变长，时序反而略差；利用率适中时线长最短。
+  \item \textbf{拥塞}：利用率越高，单位面积里的线越多，全局布线的 overflow 会上升，到某个点后急剧恶化，详细布线出现 DRC 违例甚至失败。
+  \item \textbf{gcd 太小，趋势可能不明显}。它只有几百个单元，边界效应、IO 引脚、电源网格占的比例都很大。想看清趋势，可以换 ORFS 里更大的设计，比如 \code{ibex} 或 \code{aes}。
+\end{itemize}
+
+\begin{keypoint}
+实验的原则：\textbf{一次只改一个变量}，其余保持不变；每次都用新的 \code{FLOW\_VARIANT}；结果从同一个报告的同一个位置读。否则你看到的变化可能是别的因素造成的。
+\end{keypoint}
+
+\section{真实案例}
+
+\begin{casestudy}[：官方教程里的 ibex（sky130hd）]
+ORFS 官方教程用 sky130hd 上的 \code{ibex}（一个开源 32 位 RISC-V 核）做示范。教程给出的设计目标是：die 尺寸 $798 \times 800\,\mu\text{m}$（core 为 \code{2 2 796 798}），满足时序需要的时钟周期是 17.4\,ns。教程称在“8 核、16\,GB 内存”的机器上大约 8 分钟跑完。
+
+教程中展示的结果片段：\code{report\_design\_area} 输出“Design area 191262 u\^{}2 30\% utilization.”；时序是 worst slack $-0.99$、tns $-1.29$、wns $-0.99$。
+
+值得注意的是：\textbf{官方教程的示例本身就有负 slack}。这说明“跑通”（生成了 GDS）和“收敛”（时序、DRC 全部满足）是两回事。新人第一次跑完看到 \code{6\_final.gds} 很兴奋，但一定要接着看 \code{6\_finish.rpt} 里的 slack 和 \code{5\_route\_drc.rpt} 里的违例数。
+
+来源：ORFS 官方文档 \emph{OpenROAD Flow Scripts Tutorial}（\url{https://openroad-flow-scripts.readthedocs.io/en/latest/tutorials/FlowTutorial.html}）。
+\end{casestudy}
+
+\begin{casestudy}[：Basilisk 的物理设计改进——利用率不是越低越安全]
+上一章提到的 Basilisk（ETH Zürich 用 Yosys + OpenROAD 在 IHP 130\,nm 上做的 Linux 级 RISC-V SoC），其论文报告：通过改进 OpenROAD 的布局布线流程（包括电源网格和布局的配合），他们让设计收敛到\textbf{零 DRC 违例}，同时把核心区利用率提高了约 10\%，die 面积减小了约 12\%。
+
+这和本章实验二是同一个主题：利用率越高，面积越省，但越难布通。新人常以为“利用率调低就安全”，但真实项目里面积就是钱。Basilisk 的经验说明，\textbf{把流程调好，可以在不牺牲可布线性的前提下提高利用率}。
+
+来源：P. Sauter 等，\emph{Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC}，arXiv:2405.03523。
+\end{casestudy}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{误区 1：“生成了 GDS 就是成功。”} 还要看时序（\code{6\_finish.rpt}）、DRC（\code{5\_route\_drc.rpt}）、天线（\code{*\_antennas.log}）。
+  \item \textbf{误区 2：“综合后时序是正的，后面就没问题。”} 综合后的时序没算真实线延迟，是乐观的。要看布局后、CTS 后、布线后的数字一路怎么变。
+  \item \textbf{误区 3：“hold 违例在 CTS 前没出现，就不会有。”} 理想时钟下 skew 为 0，hold 很难违例；CTS 之后有了真实 skew，hold 才是真正的考验。
+  \item \textbf{误区 4：“改了 config.mk 再跑，结果自动更新。”} 如果旧结果还在，有些步骤可能不会重跑。最稳妥的是用新的 \code{FLOW\_VARIANT}，或先 \code{make clean\_all}。
+  \item \textbf{误区 5：“不同平台的报告数字可以直接比。”} asap7 的时间单位是 ps，nangate45 和 sky130 是 ns；面积单位也要看清。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{itemize}
+  \item ORFS 的六个阶段：1 synth、2 floorplan、3 place、4 cts、5 route、6 finish，文件名都以阶段号开头。
+  \item 每个阶段的产物是 \code{results/} 下的 \code{.odb}（加同名 \code{.sdc}），报告在 \code{reports/}，日志在 \code{logs/}。
+  \item 关键报告：\code{synth\_stat.txt}、\code{2\_floorplan\_final.rpt}、\code{3\_*.rpt}、\code{4\_cts\_final.rpt}、\code{5\_global\_route.rpt}、\code{5\_route\_drc.rpt}、\code{6\_finish.rpt}。
+  \item \code{make gui\_<阶段>} 打开 GUI，\code{make klayout\_6\_final.gds} 用 KLayout 看 GDS。
+  \item 周期收紧 $\to$ 面积、功耗上升，过紧则修不好；利用率提高 $\to$ 面积下降、拥塞上升，过高则布不通。
+\end{itemize}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 你执行完 \code{make floorplan} 后，发现想改 \code{CORE\_UTILIZATION} 重新做布局规划。应该怎么做，才能既不重跑综合，又能让布局规划用上新值？
+  \item 在 \code{3\_global\_place.rpt} 里 worst slack 是 $-0.02$\,ns，在 \code{3\_resizer.rpt} 里变成了 $+0.01$\,ns，到 \code{4\_cts\_final.rpt} 又变成了 $-0.01$\,ns。请解释每一次变化可能的原因。
+  \item 用 nangate45 的 gcd 约束（周期 0.25\,ns、IO 延迟 20\%、时钟延迟 0.07\,ns）计算：一条从输入端口到触发器的路径，如果触发器建立时间是 0.04\,ns，CTS 后时钟到该触发器的实际延迟是 0.07\,ns，那么端口之后的组合逻辑最多能有多长延迟？（忽略 uncertainty）
+  \item 某同学做实验二，利用率 85\% 那一次在 \code{5\_1\_grt} 报错退出了。他问：“是不是工具坏了？”你怎么回答？他该看哪个文件？
+  \item 为什么本章实验一建议用 \code{FLOW\_VARIANT}，而不是直接改 \code{constraint.sdc} 重跑？
+  \item 打开 \code{6\_final.v} 和 \code{1\_2\_yosys.v} 比较，前者多了哪些单元？分别是哪一步加进去的？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\begin{enumerate}
+  \item \textbf{答}：先清掉布局规划及之后的结果，再带新值重跑布局规划：
+\begin{lstlisting}[language=bash]
+make clean_floorplan
+make floorplan CORE_UTILIZATION=40
+\end{lstlisting}
+  \code{clean\_floorplan} 只删 \code{2\_*} 的结果，\code{1\_synth.odb} 还在，所以不会重跑综合。注意如果已经跑了 place、cts 等后续步骤，它们也要清掉（\code{clean\_place} 等），否则后续步骤用的还是旧的布局规划。更省心的做法是换一个 \code{FLOW\_VARIANT}，但那样综合也会在新变体里重跑一次（gcd 很小，无所谓）。
+
+  \item \textbf{答}：
+  \begin{itemize}
+    \item 全局布局后 $-0.02$：单元有了位置，线长有了估计（\code{estimate\_parasitics}），比综合时更真实，暴露出违例。
+    \item Resizer 后 $+0.01$：\code{repair\_design} 和 \code{repair\_timing} 换大了关键路径上的单元、插了缓冲器，修好了违例。
+    \item CTS 后 $-0.01$：时钟从“理想”变成“实际传播”。如果关键路径的捕获触发器时钟到得早、或发射触发器时钟到得晚（不利的 skew），setup 裕量就会减小。另外 CTS 后的详细布局会挪动一些单元，线长也可能变化。CTS 阶段的 \code{repair\_timing} 会再修一次，最后能否修好要看最终报告。
+  \end{itemize}
+  这个过程说明：\textbf{时序在每一步都在变}，要一路跟踪，不能只看某一步。
+
+  \item \textbf{答}：输入延迟 $= 0.25 \times 0.2 = 0.05$\,ns，它是相对虚拟时钟 \code{vclk\_core\_clock} 的，而虚拟时钟也设了 0.07\,ns 的延迟，所以数据到达端口的时刻是 $0.07 + 0.05 = 0.12$\,ns。
+
+  要求时间：下一个时钟沿 0.25\,ns，加上到触发器的时钟延迟 0.07\,ns，减去建立时间 0.04\,ns：
+  \[
+  T_\text{required} = 0.25 + 0.07 - 0.04 = 0.28\,\text{ns}
+  \]
+  组合逻辑最大延迟：
+  \[
+  T_\text{logic} \le 0.28 - 0.12 = 0.16\,\text{ns}
+  \]
+  也就是说 0.25\,ns 的周期里，只有 0.16\,ns 留给端口后面的逻辑和连线。这个算例说明 IO 约束会实实在在吃掉内部逻辑的时间。
+
+  \item \textbf{答}：多半不是工具坏了，而是利用率太高，\textbf{全局布线需要的布线资源超过了可用资源}（overflow 太大），ORFS 默认在这种情况下报错停止。要看：
+  \begin{itemize}
+    \item \code{logs/.../5\_1\_grt.log}：最后几行的错误信息和 overflow 统计；
+    \item \code{reports/.../congestion\_post\_*.rpt}：哪里拥塞；
+    \item \code{make gui\_grt} 打开全局布线结果，用拥塞热力图看拥塞的位置。
+  \end{itemize}
+  这正是实验想观察的现象：利用率过高就布不通。记录下“85\% 失败”这个结果就好。真实项目里则要降低利用率、降低 \code{PLACE\_DENSITY}、或调整布局规划。
+
+  \item \textbf{答}：两个原因。第一，直接改 \code{constraint.sdc} 会\textbf{覆盖原来的结果}，你无法同时比较 0.25\,ns 和 0.50\,ns 两个版本。第二，ORFS 靠文件时间戳判断要不要重跑，改了 SDC 后哪些步骤会重跑、哪些不会，新人很难判断清楚，容易出现“前半段用旧约束、后半段用新约束”的混合结果。用不同的 \code{FLOW\_VARIANT}，每个实验从头到尾独立一套目录，干净可比。另外，不改官方文件，以后 \code{git pull} 更新 ORFS 时也不会冲突。
+
+  \item \textbf{答}：\code{6\_final.v} 比综合网表多出来的主要有：
+  \begin{itemize}
+    \item \textbf{缓冲器和改了尺寸的单元}：Resizer 在布局（\code{3\_4\_place\_resized}）、CTS 后、全局布线后修设计规则和时序时插入/替换；
+    \item \textbf{时钟缓冲器}：CTS（\code{4\_1\_cts}）插入；
+    \item \textbf{tie cell}：把常量 0/1 接到专门的 tie 单元上（布局规划脚本里的 \code{repair\_tie\_fanout}）。
+  \end{itemize}
+  还有一类单元，版图里有，最终网表里却\textbf{看不到}：tap cell、endcap（\code{2\_3\_floorplan\_tapcell} 插入）和填充单元（\code{5\_3\_fillcell} 插入）。它们没有逻辑功能，属于“只有物理意义的单元”，ORFS 写网表时用下面这条命令把它们去掉了：
+\begin{lstlisting}[language=Tcl]
+write_verilog $::env(RESULTS_DIR)/6_final.v -remove_cells [find_physical_only_masters]
+\end{lstlisting}
+要看它们，得打开 \code{6\_final.def} 或 GDS。
+
+  这说明从综合网表到最终网表，后端会加入大量“非功能”的单元。它们不改变逻辑功能，但影响面积、时序和功耗。所以签核时要用最终网表，并且要做形式验证确认功能没变（《物理验证：DRC、LVS 与形式验证》一章）。
+\end{enumerate}
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item ORFS 官方教程 \emph{OpenROAD Flow Scripts Tutorial}（含 GUI 使用、各阶段命令详解、拥塞调试），在 \url{https://openroad-flow-scripts.readthedocs.io/} 的 Tutorials 部分
+  \item ORFS 变量说明：\url{https://openroad-flow-scripts.readthedocs.io/en/latest/user/FlowVariables.html}
+  \item OpenROAD 各模块手册：\url{https://openroad.readthedocs.io/}
+  \item ORFS 的 \path{flow/Makefile} 与 \path{flow/scripts/}：读它们是理解每一步到底执行了什么的最好办法。
+\end{itemize}

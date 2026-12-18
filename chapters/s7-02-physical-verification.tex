@@ -1,0 +1,625 @@
+\chapter{物理验证：DRC、LVS 与形式验证}
+
+\begin{goal}
+\begin{itemize}
+  \item 知道物理验证要回答的几个问题：能不能造（DRC）、造出来的是不是想要的电路（LVS）、电气上有没有低级错误（ERC）
+  \item 能看图识别 LVS 的三类典型错误：短路、开路、器件不匹配
+  \item 理解天线检查、金属密度与填充（fill）为什么也要签核
+  \item 理解形式等价性检查（LEC）：不跑仿真，如何证明两份电路功能一样
+  \item 了解流片前的检查清单和 GDS 交付；认识 Calibre、ICV、KLayout、Magic、Netgen 等工具
+\end{itemize}
+\end{goal}
+
+上一章的签核 STA 回答了“够不够快”。但是一颗芯片要能交给工厂，还有几个同样要命的问题：版图能不能被造出来？造出来的电路，和我们设计的网表是不是同一个东西？网表本身，和最初写的 RTL 功能一致吗？回答这些问题的检查，统称为\textbf{物理验证}（physical verification）和\textbf{形式验证}（formal verification）。它们没有“差一点也行”的说法：任何一项不过，都不能流片。
+
+\section{打个比方：盖楼前的三次审查}
+
+还是盖楼。
+
+\begin{itemize}
+  \item \textbf{DRC}（design rule check，设计规则检查）像\textbf{施工规范审查}：墙够不够厚，两栋楼间距够不够，消防通道够不够宽。它只看图纸的几何形状，不关心这栋楼是干什么用的。
+  \item \textbf{LVS}（layout versus schematic，版图与原理图一致性检查）像\textbf{竣工图和设计图对账}：设计图上有 3 个卧室 2 个卫生间，水管从厨房接到 2 楼；竣工图上是不是一模一样？有没有哪根水管接错了、漏接了、两根管子接到一起了？
+  \item \textbf{LEC}（logic equivalence check，逻辑等价性检查）像\textbf{设计方案和施工图对账}：建筑师的方案说“这是一栋三层住宅”，施工图画出来的是不是真的满足这个方案？
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.4cm,minimum height=0.9cm,align=center,font=\small},
+  chk/.style={draw,rounded corners,fill=orange!15,minimum width=1.6cm,minimum height=0.7cm,align=center,font=\small\bfseries},
+  >=Stealth]
+  \node[box] (rtl) at (0,0) {RTL};
+  \node[box] (net) at (4.2,0) {门级网表};
+  \node[box] (gds) at (8.4,0) {版图 GDS};
+  \node[box,fill=gray!10] (fab) at (12.2,0) {晶圆厂};
+  \draw[->] (rtl) -- node[above,font=\scriptsize]{综合} (net);
+  \draw[->] (net) -- node[above,font=\scriptsize]{布局布线} (gds);
+  \draw[->] (gds) -- node[above,font=\scriptsize]{流片} (fab);
+  \node[chk] (lec) at (2.1,-1.6) {LEC};
+  \draw[<->,thick,purple] (rtl.south) |- (lec.west);
+  \draw[<->,thick,purple] (net.south) |- (lec.east);
+  \node[chk] (lvs) at (6.3,-1.6) {LVS};
+  \draw[<->,thick,purple] ($(net.south)+(0.3,0)$) |- (lvs.west);
+  \draw[<->,thick,purple] (gds.south) |- (lvs.east);
+  \node[chk] (drc) at (8.4,1.6) {DRC};
+  \draw[->,thick,purple] (drc) -- (gds);
+  \node[font=\scriptsize,align=left,anchor=west] at (9.3,1.6) {只看版图本身：\\能不能造};
+  \node[chk] (erc) at (10.4,-1.6) {ERC / 天线 / 密度};
+  \draw[->,thick,purple] (erc.north) |- ($(gds.east)+(0,-0.2)$);
+  \node[font=\scriptsize,align=center] at (2.1,-2.4) {功能一样吗};
+  \node[font=\scriptsize,align=center] at (6.3,-2.4) {连接一样吗};
+\end{tikzpicture}
+\caption{物理验证与形式验证全景：各项检查分别比较什么}
+\label{s7-02:fig-overview}
+\end{figure}
+
+\section{DRC 签核}
+
+\subsection{和布线时的 DRC 有什么区别}
+
+《布线 Routing 与设计规则》一章说过，布线器读 LEF 里的简化规则，边布边检查。签核 DRC 不同：
+
+\begin{itemize}
+  \item 规则来源是\textbf{晶圆厂发布的完整规则文件}（rule deck），一个先进工艺可能有几千条规则；
+  \item 检查对象是\textbf{最终的 GDS}，包括标准单元内部、SRAM 等宏单元、IO、密封环（seal ring）等所有图形，而不只是布线器画的线；
+  \item 用晶圆厂认证过的签核工具，结果以它为准。
+\end{itemize}
+
+\subsection{DRC 的流程}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.4cm,minimum height=0.9cm,align=center,font=\small},
+  >=Stealth]
+  \node[box] (g) at (0,1.0) {最终 GDS};
+  \node[box] (r) at (0,-0.5) {规则文件\\rule deck};
+  \node[box,fill=orange!12] (t) at (3.6,0.25) {DRC 引擎\\逐条规则检查};
+  \node[box] (db) at (7.2,0.25) {违例数据库\\（每条违例的位置）};
+  \node[box] (v) at (10.6,0.25) {在版图里\\逐条查看、修改};
+  \draw[->] (g) -- (t); \draw[->] (r) -- (t); \draw[->] (t) -- (db); \draw[->] (db) -- (v);
+  \draw[->] (v.south) |- node[pos=0.75,below,font=\scriptsize]{改完再跑，直到 0 个违例（或剩下的都被批准豁免）} (-1.8,-1.6) |- (g.west);
+\end{tikzpicture}
+\caption{DRC 签核流程}
+\label{s7-02:fig-drc-flow}
+\end{figure}
+
+DRC 规则在规则文件里是用一种专门的语言写的。比如开源工具 KLayout 用基于 Ruby 的 DRC 脚本语言。下面是一个只检查 sky130 met1 三条规则的\textbf{示意}脚本（met1 在 sky130 GDS 里的层号是 68/20；数值来自 SkyWater 官方规则 m1.1、m1.2、m1.6）：
+
+\begin{lstlisting}
+# m1_check.drc  —— KLayout DRC 脚本（示意，只含三条规则）
+source($input)
+report("met1 basic rules", $report)
+met1 = input(68, 20)
+met1.width(0.14).output("m1.1", "met1 width < 0.14um")
+met1.space(0.14).output("m1.2", "met1 spacing < 0.14um")
+met1.with_area(nil, 0.083).output("m1.6", "met1 area < 0.083um^2")
+\end{lstlisting}
+
+在命令行里批处理运行：
+
+\begin{lstlisting}[language=bash]
+klayout -b -r m1_check.drc -rd input=top.gds -rd report=m1.lyrdb
+\end{lstlisting}
+
+\code{-b} 是不开图形界面的批处理模式，\code{-rd} 给脚本传变量。生成的 \code{.lyrdb} 可以在 KLayout 图形界面里打开，逐条点击违例，自动跳到版图中的位置。真实的 PDK 会提供完整的 DRC 脚本，不需要自己写。
+
+\subsection{豁免（waiver）}
+
+有时某些“违例”是已知安全的，比如晶圆厂自己提供的 SRAM 宏单元内部，用了经过特别验证的更紧凑的图形，通用规则会报错。这类情况由晶圆厂或 IP 提供方确认后，可以\textbf{豁免}（waive）。但豁免必须有书面依据，不能自己觉得“应该没事”就跳过。
+
+\section{LVS：版图和网表是同一个电路吗}
+
+\subsection{原理}
+
+LVS 分两步：
+
+\begin{enumerate}
+  \item \textbf{提取}（extraction）：从版图里认出所有器件（晶体管、电阻、二极管……）以及它们之间的连接关系，生成一个\textbf{版图网表}。比如“多晶硅跨过有源区”就认作一个晶体管，金属图形相互接触或者通过通孔相连就认作同一个线网。
+  \item \textbf{比较}（comparison）：把版图网表和\textbf{源网表}（布局布线前的门级网表，展开到晶体管级）当作两张图，比较它们的结构是否相同：器件一一对应、器件的类型和尺寸相同、连接关系相同。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.6cm,minimum height=0.9cm,align=center,font=\small},
+  >=Stealth]
+  \node[box] (gds) at (0,1.2) {版图 GDS};
+  \node[box] (ext) at (3.8,1.2) {提取：认器件、\\认连接};
+  \node[box] (ln) at (7.6,1.2) {版图网表};
+  \node[box] (vn) at (0,-0.6) {门级网表\\（Verilog）};
+  \node[box] (cdl) at (3.8,-0.6) {展开成晶体管级\\（借助单元的 CDL/SPICE）};
+  \node[box] (sn) at (7.6,-0.6) {源网表};
+  \node[box,fill=orange!15,minimum width=2.2cm] (cmp) at (11.0,0.3) {图比较};
+  \draw[->] (gds) -- (ext); \draw[->] (ext) -- (ln);
+  \draw[->] (vn) -- (cdl); \draw[->] (cdl) -- (sn);
+  \draw[->] (ln) -- (cmp); \draw[->] (sn) -- (cmp);
+  \node[font=\small,align=center] at (11.0,-0.9) {一致 / 不一致\\+ 差异报告};
+\end{tikzpicture}
+\caption{LVS 的两步：从版图提取网表，再和源网表比较}
+\label{s7-02:fig-lvs-flow}
+\end{figure}
+
+在数字后端里，标准单元内部的晶体管通常已经由单元库厂商验证过，所以很多流程把每个标准单元当作一个“黑盒器件”来比较：只要单元的种类、位置上的连接一致就行。但单元的电源、阱连接，以及全部的金属连线，都要逐一核对。
+
+\subsection{错误一：短路}
+
+两根本该分开的线网，在版图上碰到了一起。最常见的原因：手工改版图时画错了、ECO 时新加的线和旧线重叠、两个电源网络（比如 VDD 和 VDD\_SRAM）意外接通。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \node[font=\small\bfseries] at (2.2,3.0) {网表：A、B 是两根线};
+    \draw[thick,blue] (0,2.0) -- (4.4,2.0) node[right,font=\small]{A};
+    \draw[thick,red] (0,1.0) -- (4.4,1.0) node[right,font=\small]{B};
+  \end{scope}
+  \begin{scope}[xshift=6.6cm]
+    \node[font=\small\bfseries] at (2.2,3.0) {版图：A、B 碰到了一起};
+    \fill[orange!60] (0,1.85) rectangle (4.4,2.15);
+    \fill[orange!60] (0,0.85) rectangle (4.4,1.15);
+    \fill[orange!60] (2.0,1.15) rectangle (2.3,1.85);
+    \node[right,font=\small] at (4.4,2.0) {A};
+    \node[right,font=\small] at (4.4,1.0) {B};
+    \draw[red,very thick] (1.8,0.7) rectangle (2.5,2.3);
+    \node[red,font=\small,align=center] at (2.15,0.2) {多出来的一小块金属};
+  \end{scope}
+\end{tikzpicture}
+\caption{LVS 短路（short）：提取出来 A 和 B 成了同一个线网}
+\label{s7-02:fig-short}
+\end{figure}
+
+LVS 报告会说：源网表里有两个线网 A 和 B，版图里只找到一个线网，它同时连着 A 和 B 应该连的引脚。短路往往会连带出很多“看起来不匹配”的报告，所以\textbf{先修短路}。
+
+\subsection{错误二：开路}
+
+一根本该连通的线网，在版图上断开了。原因：漏了一个通孔、某段线被误删、单元引脚没有接上。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \node[font=\small\bfseries] at (2.4,2.7) {网表：N 连接 U1.Y 和 U2.A};
+    \draw[fill=gray!15] (0,1.0) rectangle (0.8,1.8) node[midway,font=\scriptsize]{U1};
+    \draw[fill=gray!15] (4.0,1.0) rectangle (4.8,1.8) node[midway,font=\scriptsize]{U2};
+    \draw[thick,blue] (0.8,1.4) -- (4.0,1.4) node[midway,above,font=\small]{N};
+  \end{scope}
+  \begin{scope}[xshift=6.6cm]
+    \node[font=\small\bfseries] at (2.4,2.7) {版图：换层处少了一个通孔};
+    \draw[fill=gray!15] (0,1.0) rectangle (0.8,1.8) node[midway,font=\scriptsize]{U1};
+    \draw[fill=gray!15] (4.0,1.0) rectangle (4.8,1.8) node[midway,font=\scriptsize]{U2};
+    \fill[orange!60] (0.8,1.28) rectangle (2.6,1.52);
+    \fill[cyan!50!blue!50] (2.35,1.28) rectangle (4.0,1.52);
+    \draw[red,very thick] (2.2,1.1) rectangle (2.75,1.7);
+    \node[red,font=\small,align=center] at (2.45,0.5) {M1 和 M2 重叠，但没有通孔};
+  \end{scope}
+\end{tikzpicture}
+\caption{LVS 开路（open）：提取出来 N 变成了两段互不相连的线网}
+\label{s7-02:fig-open}
+\end{figure}
+
+注意：两层金属在俯视图上“重叠”不代表连通，它们之间隔着绝缘介质，必须有通孔才连通。这是新人看版图时最容易误会的一点。
+
+\subsection{错误三：器件不匹配}
+
+连接都对，但器件本身不对：类型不同（网表里是 NAND2，版图里放的是 NOR2）、尺寸不同（网表里晶体管宽 0.42$\mu$m，版图里是 0.36$\mu$m）、或者器件数量不同（少放了一个单元）。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}
+  \node[font=\small\bfseries] at (0,1.3) {网表};
+  \draw (0,0) node[nand port] (n1) {};
+  \node[font=\small] at (0,-1.0) {U7：NAND2\_X1};
+  \node[font=\small\bfseries] at (4.5,1.3) {版图};
+  \draw (4.5,0) node[nor port] (n2) {};
+  \node[font=\small] at (4.5,-1.0) {U7：NOR2\_X1};
+  \draw[red,very thick] (3.0,-1.35) rectangle (6.0,0.9);
+  \node[red,font=\small] at (2.25,0) {$\neq$};
+  \node[red,font=\small,anchor=west] at (6.2,0) {类型不同};
+\end{circuitikz}
+
+\vspace{4mm}
+\begin{tabular}{lcccc}
+\toprule
+ & 器件 & 类型 & W & L \\
+\midrule
+网表 & M5 & nfet & 0.42$\mu$m & 0.15$\mu$m \\
+版图 & M5 & nfet & \textcolor{red}{\textbf{0.36$\mu$m}} & 0.15$\mu$m \\
+\bottomrule
+\end{tabular}
+\quad\textcolor{red}{\small 尺寸不同}
+\caption{LVS 器件不匹配：类型或参数和网表不同（示意数值）}
+\label{s7-02:fig-mismatch}
+\end{figure}
+
+数字设计里，器件不匹配最常见的来源是：ECO 在网表里换了单元，版图却没跟着换（或者反过来）；用了错误版本的单元库；以及模拟、IO 等手工版图里的尺寸错误。
+
+\subsection{怎么读 LVS 报告}
+
+不同工具格式不同，但都会给出类似的统计：
+
+\begin{lstlisting}
+                 Layout    Source    Status
+Instances:        52314     52314    match
+Nets:             61877     61878    MISMATCH
+  -> net N_1042 in source not found in layout
+  -> layout net 'X3/net17' connects source nets {A_12, B_7}
+\end{lstlisting}
+
+这是一个手写的示意报告：版图线网比源网表少一个，并且有一个版图线网同时连着源网表的 A\_12 和 B\_7。这说明 A\_12 和 B\_7 在版图里\textbf{短路}了。修 LVS 的经验：\textbf{先看线网数量差几个，先修短路，再修开路，最后看器件}。
+
+\section{ERC：电气规则检查}
+
+\textbf{ERC}（electrical rule check，电气规则检查）检查一些“连接关系上没错，但电气上不合理”的问题。它通常和 LVS 一起跑，用 LVS 提取出的连接信息。常见项目：
+
+\begin{itemize}
+  \item \textbf{浮空的输入}（floating gate）：某个晶体管的栅极没有接任何驱动，电压不确定，可能半开半关，漏电甚至振荡。
+  \item \textbf{阱没有接电源}：N 阱必须接 VDD、P 衬底（或 P 阱）必须接 VSS。标准单元行里有专门的接阱单元（tap cell）做这件事，漏放了就会报错，严重时导致闩锁（latch-up）。
+  \item \textbf{电源和地直接短接}、\textbf{输出和输出相连}（两个驱动器互相打架）。
+  \item \textbf{多电压域}之间直接相连，缺了电平转换器。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \draw (0,0) node[not port] (g) {};
+    \draw (g.in) -- ++(-0.6,0) node[circ]{} node[left,font=\small,red]{?};
+    \node[font=\small,align=center] at (-0.1,-1.6) {输入悬空：\\电压不确定 \bad};
+  \end{scope}
+  \begin{scope}[xshift=4.6cm]
+    \fill[blue!20] (-1.4,0) rectangle (2.2,0.8);
+    \fill[gray!15] (-1.4,-0.8) rectangle (2.2,0);
+    \foreach \x in {-0.8,0,0.8,1.6} \draw[fill=white,opacity=0.6] (\x-0.25,-0.5) rectangle (\x+0.25,0.5);
+    \node[font=\scriptsize,anchor=west] at (2.3,0.4) {N 阱};
+    \node[font=\scriptsize,anchor=west] at (2.3,-0.4) {P 衬底};
+    \node[font=\small,align=center] at (0.4,-1.6) {一整行单元都没有\\接阱单元（tap）\bad};
+  \end{scope}
+  \begin{scope}[xshift=9.8cm]
+    \draw (0,0.55) node[not port,scale=0.6] (a) {};
+    \draw (0,-0.55) node[not port,scale=0.6] (b) {};
+    \draw (a.out) -- ++(0.5,0) coordinate(c1) -- ($(b.out)+(0.5,0)$) -- (b.out);
+    \node[circ] at ($(c1)+(0,-0.55)$) {};
+    \draw ($(c1)+(0,-0.55)$) -- ++(0.6,0) node[right,font=\scriptsize]{Y};
+    \node[font=\small,align=center] at (0.2,-1.6) {两个输出接在一起：\\互相打架 \bad};
+  \end{scope}
+\end{tikzpicture}
+\caption{几种典型的 ERC 错误}
+\label{s7-02:fig-erc}
+\end{figure}
+
+\section{天线检查}
+
+天线效应的原理和修复方法在《布线 Routing 与设计规则》一章讲过。到了签核阶段，要用签核 DRC 工具按晶圆厂的完整天线规则\textbf{再查一遍}。原因是布线器用的天线规则可能是简化的，而且 ECO 改动后新增的线也可能产生新的天线违例。天线检查通常是 DRC 规则文件里的一组规则，有的流程会单独跑。
+
+\section{金属密度与填充}
+
+\subsection{为什么金属不能太稀也不能太密}
+
+每做完一层金属，工厂要用\textbf{化学机械抛光}（CMP，chemical mechanical polishing）把表面磨平，才能做下一层。打个比方：拖地时，地上有的地方铺了很多小砖（金属多），有的地方是大片软泥（介质多），拖完以后软泥会被磨下去一个坑。
+
+\begin{itemize}
+  \item 金属太稀的区域，周围介质被磨得多，表面凹下去；
+  \item 金属太密的大块区域，金属本身被磨出“碟形”凹陷（dishing）；
+  \item 表面不平，后面的光刻就对不准焦，导线厚度也不均匀，电阻电容都偏了。
+\end{itemize}
+
+所以晶圆厂规定：在任何一个指定大小的窗口里，每层金属所占的面积比例（\textbf{密度}，density）必须在一个范围之内，比如“不低于某个百分比，不高于某个百分比”。具体的窗口大小和上下限看 PDK。
+
+\subsection{填充（fill）}
+
+布完线后，很多区域金属太稀，于是要往空白处加一些\textbf{不连接任何电路的金属小块}，把密度补上来，这叫\textbf{金属填充}（metal fill，也叫 dummy fill）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \draw[gray] (0,0) rectangle (4,4);
+    \draw[gray,dashed] (2,0) -- (2,4); \draw[gray,dashed] (0,2) -- (4,2);
+    \fill[orange!60] (0.2,3.2) rectangle (3.8,3.4);
+    \fill[orange!60] (0.2,2.6) rectangle (3.8,2.8);
+    \fill[orange!60] (2.4,0.3) rectangle (2.6,1.7);
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (1,1) {12\% \bad};
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (3.2,1) {8\% \bad};
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (1,2.25) {35\%};
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (3.2,2.25) {35\%};
+    \node[font=\small] at (2,-0.5) {填充前：下面两个窗口太稀};
+  \end{scope}
+  \begin{scope}[xshift=6cm]
+    \draw[gray] (0,0) rectangle (4,4);
+    \draw[gray,dashed] (2,0) -- (2,4); \draw[gray,dashed] (0,2) -- (4,2);
+    \fill[orange!60] (0.2,3.2) rectangle (3.8,3.4);
+    \fill[orange!60] (0.2,2.6) rectangle (3.8,2.8);
+    \fill[orange!60] (2.4,0.3) rectangle (2.6,1.7);
+    \foreach \x in {0.25,0.75,1.25} \foreach \y in {0.25,0.75,1.25}
+      \fill[gray!55] (\x,\y) rectangle ++(0.3,0.3);
+    \foreach \x in {2.9,3.4} \foreach \y in {0.25,0.75,1.25}
+      \fill[gray!55] (\x,\y) rectangle ++(0.3,0.3);
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (1,1.8) {35\% \ok};
+    \node[font=\scriptsize,fill=white,inner sep=1pt] at (3.2,1.8) {32\% \ok};
+    \node[font=\small] at (2,-0.5) {填充后：灰色是 dummy 金属};
+  \end{scope}
+  \node[font=\scriptsize,align=left,anchor=west] at (10.4,2.6) {虚线格 = 密度检查窗口};
+  \node[font=\scriptsize,align=left,anchor=west] at (10.4,2.0) {百分比 = 窗口内金属\\面积占比（示意数字）};
+\end{tikzpicture}
+\caption{金属密度检查与填充：往稀疏的窗口里加 dummy 金属（俯视示意）}
+\label{s7-02:fig-fill}
+\end{figure}
+
+填充有代价：dummy 金属虽然不接电路，但会和旁边的信号线形成\textbf{耦合电容}，让信号线变慢。所以：
+
+\begin{itemize}
+  \item 填充要在\textbf{最终寄生参数提取之前}做，签核 STA 要包含填充的影响；
+  \item 时钟线、关键线附近可以设置“禁止填充”的区域，或者让填充离它们远一点；
+  \item 填充之后，DRC 要再跑一遍（填充本身也要满足规则）。
+\end{itemize}
+
+\section{形式等价性检查 LEC}
+
+\subsection{为什么不用仿真}
+
+综合把 RTL 变成门级网表，之后又插了扫描链、时钟门控，做了 ECO……怎么确认网表的功能还和 RTL 一样？
+
+最直接的办法是仿真：给两边同样的输入，比较输出。但一个 64 位加法器就有 $2^{128}$ 种输入组合，加上寄存器状态，仿真永远跑不完，只能抽样。\textbf{形式等价性检查}（LEC，logic equivalence check）用数学方法\textbf{证明}两份电路在所有可能的输入下都相同，不是抽样。
+
+\subsection{怎么做：对比较点逐一证明}
+
+LEC 的基本思路是“分而治之”：
+
+\begin{enumerate}
+  \item \textbf{找比较点}（compare points / key points）：两边的主输出端口、每个寄存器的输入端、黑盒的输入端。
+  \item \textbf{配对}（mapping）：把参考设计（比如 RTL）的每个比较点和实现设计（网表）的对应点配对。综合一般会保留寄存器名字（可能加个后缀），工具靠名字和结构配对。
+  \item \textbf{逐对证明}：每个比较点前面的那片组合逻辑，输入是主输入和寄存器输出（两边已经配对好了），只要证明两边这片组合逻辑的函数相同即可。这是一个纯组合逻辑问题，用 SAT 求解器、BDD 等算法可以高效证明。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  ff/.style={draw,fill=gray!15,minimum width=0.7cm,minimum height=0.7cm,font=\scriptsize},
+  cl/.style={draw,cloud,cloud puffs=10,aspect=1.6,fill=blue!8,font=\scriptsize,inner sep=1pt},
+  >=Stealth]
+  \node[font=\small\bfseries] at (2.4,2.4) {参考：RTL};
+  \node[ff] (ra) at (0,0.8) {a\_q};
+  \node[ff] (rb) at (0,-0.6) {b\_q};
+  \node[cl] (rc) at (2.4,0.1) {组合逻辑 f};
+  \node[ff,fill=yellow!40] (rs) at (4.8,0.1) {s\_q};
+  \draw[->] (ra) -- (rc); \draw[->] (rb) -- (rc); \draw[->] (rc) -- (rs);
+  \begin{scope}[xshift=7.6cm]
+    \node[font=\small\bfseries] at (2.4,2.4) {实现：网表};
+    \node[ff] (na) at (0,0.8) {a\_q\_reg};
+    \node[ff] (nb) at (0,-0.6) {b\_q\_reg};
+    \node[cl] (nc) at (2.4,0.1) {门电路 g};
+    \node[ff,fill=yellow!40] (ns) at (4.8,0.1) {s\_q\_reg};
+    \draw[->] (na) -- (nc); \draw[->] (nb) -- (nc); \draw[->] (nc) -- (ns);
+  \end{scope}
+  \draw[<->,dashed,purple] (ra.north) to[bend left=10] node[pos=0.5,above,font=\scriptsize]{寄存器配对} (na.north);
+  \draw[<->,dashed,purple] (rs.south) to[bend right=25] node[pos=0.5,below,font=\scriptsize]{比较点：证明 $f \equiv g$} (ns.south);
+\end{tikzpicture}
+\caption{LEC 的比较点：寄存器配对以后，只需证明每个比较点前面的组合逻辑等价}
+\label{s7-02:fig-lec}
+\end{figure}
+
+如果某个比较点不等价，工具会给出一个\textbf{反例}（counterexample）：一组具体的输入值，在这组输入下两边输出不同。这对查 bug 非常有用。
+
+\subsection{两种典型用法}
+
+\begin{itemize}
+  \item \textbf{RTL 对网表}（RTL vs netlist）：确认综合没有改错功能。
+  \item \textbf{网表对网表}（netlist vs netlist）：确认后端的每一步（插扫描链、CTS 插的缓冲器、优化时的换单元、ECO）都没改坏功能。比如功能 ECO 后，就要拿“新 RTL”或“新 RTL 综合出的网表”去和“手工 ECO 后的网表”比。
+\end{itemize}
+
+\subsection{要告诉工具的事}
+
+有些变化是“故意的”，要先告诉 LEC 工具，否则它会报不等价：
+
+\begin{itemize}
+  \item \textbf{扫描链}：网表插了扫描链，多了扫描使能和扫描输入。LEC 时要把扫描使能约束为 0（功能模式），两边才能比较。
+  \item \textbf{时钟门控}：网表里多了时钟门控单元，工具需要识别它，否则寄存器的时钟会对不上。
+  \item \textbf{寄存器被优化掉或合并}：综合发现某个寄存器恒为常数而删掉它，或者把两个等价寄存器合并成一个，配对时要处理。
+  \item \textbf{重定时}（retiming）：寄存器被挪过组合逻辑，比较点对不上，需要时序等价检查，比普通 LEC 难得多。
+\end{itemize}
+
+\subsection{工具}
+
+商用：Synopsys Formality、Cadence Conformal LEC。开源：Yosys 自带一组以 \code{equiv\_} 开头的等价性检查命令（如 \code{equiv\_make}、\code{equiv\_simple}、\code{equiv\_induct}），YosysHQ 还提供 EQY（基于 Yosys 的等价性检查前端驱动程序）。
+
+\begin{casestudy}[：curryGPU 项目里的等价性检查]
+项目的 \code{rtl/impl/asic/} 目录下有两个和本节直接相关的脚本（以下只描述读到的内容）：
+
+\begin{itemize}
+  \item \code{check\_hierarchy\_fanout.py}：在一个自动生成的小层次化设计上运行扇出缓冲插入，然后用 Yosys 读入插入前（\code{gold}）和插入后（\code{gate}）两份网表，执行 \code{equiv\_make gold gate equiv}、\code{equiv\_simple}、\code{equiv\_induct -seq 4}、\code{equiv\_status -assert}，证明插缓冲器没有改变功能。这正是“网表对网表”的 LEC：插缓冲器是后端的典型操作，插完必须证明等价。
+  \item \code{seq\_equiv.py}：比较某个 RTL 模块在两个版本（git 提交）之间是否\textbf{时序等价}：把两边各自用 Yosys 降成与门和触发器，组成一个 miter（两边输出不同时输出 1），再用 ABC 证明 miter 的输出在任何输入、任何周期下都是 0。结果打印 EQUIVALENT、NOT EQUIVALENT（并给出第一次出现差异的周期）或 UNDECIDED。
+\end{itemize}
+
+\code{seq\_equiv.py} 用的 miter 思路就是形式等价检查的标准做法：与其“证明两个电路一样”，不如构造一个“两边不一样时报警”的电路，然后证明这个报警永远不会响。
+\end{casestudy}
+
+\section{流片前检查清单与 GDS 交付}
+
+\subsection{GDS 是什么}
+
+交给晶圆厂的最终版图文件，传统上是 \textbf{GDSII} 格式（二进制，按层和多边形描述全部图形），较新的还有更紧凑的 \textbf{OASIS} 格式。“流片”的英文 tape-out 据说来自早年把版图数据写到磁带上寄给工厂的做法。
+
+把布局布线数据库转成 GDS 的过程叫 \textbf{stream out}。此时要把标准单元、SRAM、IO 等单元的真实版图（之前在布局布线工具里只是 LEF 抽象）合并进来，加上金属填充、密封环、芯片标识等，得到完整的版图。
+
+\subsection{流片前检查清单（tape-out checklist）}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  item/.style={draw,rounded corners,fill=green!6,minimum height=0.6cm,align=left,font=\small,text width=8.6cm,inner sep=2pt},
+  >=Stealth]
+  \foreach \t [count=\i] in {
+    {签核 STA：全部场景 setup / hold / DRV 通过},
+    {LEC：RTL 与最终网表等价},
+    {DRC：完整规则 0 违例（含天线、密度）},
+    {LVS：版图与最终网表一致，ERC 通过},
+    {IR drop / EM 签核通过（见下一章）},
+    {填充已加入，且含填充的寄生参数已签核},
+    {GDS 完整：单元版图已合并、层映射正确},
+    {与上一版 GDS 做 XOR，确认只有预期的改动}}
+    \node[item] at (0,-0.72*\i) {\ok\ \t};
+  \draw[->,very thick,gray] (4.9,-0.72) -- (4.9,-5.76);
+  \node[font=\small,align=left,anchor=west] at (5.1,-3.2) {全部打勾\\才能交付\\晶圆厂};
+\end{tikzpicture}
+\caption{流片前检查清单（示意，各公司和晶圆厂的清单会更长）}
+\label{s7-02:fig-checklist}
+\end{figure}
+
+最后一项 \textbf{XOR} 检查值得一提：把这次的 GDS 和上一个已知正确的版本逐层做“异或”运算，结果里只剩下两个版本不同的地方。如果做了一个小 ECO，XOR 结果应该只出现在改动的那一小片；如果别处也冒出差异，说明有意料之外的改动。
+
+\begin{casestudy}[：Efabless Caravel 开放流片的 MPW 预检查]
+Efabless 曾组织基于 sky130 的开放多项目晶圆（MPW）流片，用户的设计放在 Caravel 芯片框架里的用户区域。提交之前，必须通过开源的 \code{mpw\_precheck} 工具。按其 GitHub 仓库说明，检查项包括：
+
+\begin{itemize}
+  \item 许可证、文档、Makefile 等工程检查；网表一致性检查（网表是结构化的、不含行为级代码等）；
+  \item \textbf{XOR}：确认用户没有改动规定区域以外的版图；
+  \item \textbf{Magic DRC}，以及 \textbf{KLayout} 的前道（FEOL）DRC、后道（BEOL）DRC、偏离网格（off-grid）检查；
+  \item \textbf{KLayout 金属密度}检查；
+  \item \textbf{LVS}（包括层次、软连接、ERC 等子项）；
+  \item 输出使能（OEB）连接等与 Caravel 框架相关的检查。
+\end{itemize}
+
+这份清单几乎就是本章的目录：XOR、DRC（两种工具交叉检查）、密度、LVS、ERC。对一个开放流片平台来说，自动化的预检查是保证上百个用户设计不会毁掉整片晶圆的关键。
+
+来源：GitHub efabless/mpw\_precheck 仓库 README。
+\end{casestudy}
+
+\begin{casestudy}[：IHP 开源 PDK 的 KLayout DRC]
+IHP 的 SG13G2 是一个开放的 130nm SiGe BiCMOS 工艺 PDK，Basilisk 等开源芯片就是用这个工艺制造的。它的官方文档提供了基于 KLayout 的 DRC 规则和运行方法，文档写明需要 Python 3.9 以上、KLayout 0.29.0 以上版本。这说明：开源 PDK 已经可以用开源工具完成 DRC 签核，学生和小团队不必依赖昂贵的商用工具就能实践完整的物理验证流程。
+
+来源：IHP Open PDK 文档，Verification / DRC 章节，\url{https://ihp-open-pdk-docs.readthedocs.io}。
+\end{casestudy}
+
+\section{工具对照}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{llX}
+\toprule
+工具 & 来源 & 主要用途 \\
+\midrule
+Calibre（nmDRC、nmLVS 等） & Siemens EDA（原 Mentor） & 业界最常用的签核 DRC/LVS，规则文件用 SVRF 语言 \\
+IC Validator（ICV） & Synopsys & 签核 DRC/LVS \\
+Pegasus & Cadence & 签核 DRC/LVS \\
+KLayout & 开源 & 版图查看编辑；Ruby/Python 脚本的 DRC 和 LVS \\
+Magic & 开源 & 版图编辑、交互式 DRC、寄生提取，可导出 GDS \\
+Netgen & 开源 & 网表比较，做 LVS；常与 Magic 搭配 \\
+Formality & Synopsys & 形式等价性检查 \\
+Conformal LEC & Cadence & 形式等价性检查 \\
+Yosys（equiv\_*）/ EQY & 开源（YosysHQ） & 形式等价性检查 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+开源工具组合在 sky130、GF180、IHP SG13G2 等开放 PDK 上的典型用法：KLayout 和 Magic 跑 DRC（两个工具互相印证），Magic 从版图提取 SPICE 网表、Netgen 和源网表比较完成 LVS。Netgen 典型的批处理调用形如：
+
+\begin{lstlisting}[language=bash]
+netgen -batch lvs "top_extracted.spice top" "top.v top" \
+       sky130A_setup.tcl lvs_report.out
+\end{lstlisting}
+
+第一个引号里是版图提取出的网表和顶层名，第二个是源网表，后面是 PDK 提供的设置文件和输出报告。
+
+\begin{backend}
+物理验证和形式验证是“能不能流片”的硬门槛。每次 ECO（见《签核时序与 ECO》）之后，DRC、LVS、LEC 都要重跑。下一章《功耗、IR/EM 与可靠性签核》讲最后一类签核：芯片会不会因为电源问题、发热或老化而出错。
+\end{backend}
+
+\begin{tryit}
+\begin{enumerate}
+  \item 在 OpenROAD-flow-scripts 跑完 sky130hd 的 \code{gcd} 设计后，用 KLayout 打开最终的 GDS，打开图层面板，找到 met1（68/20）层，观察标准单元行和布线。
+  \item 把本章的 \code{m1\_check.drc} 脚本用在这个 GDS 上，看看结果（应该是 0 个违例）；再故意在 KLayout 里画一个宽 0.1$\mu$m 的 met1 矩形，保存后重跑，看看是否报出 m1.1 和 m1.6。
+  \item 用 Yosys 对一个小模块综合前后做 \code{equiv\_make} / \code{equiv\_simple} / \code{equiv\_status -assert}，再故意改坏网表里的一个门，看看工具怎么报错。
+\end{enumerate}
+\end{tryit}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{以为俯视图上重叠就是连通}。不同层之间必须有通孔才连通，这是 LVS 开路的常见原因。
+  \item \textbf{LVS 报告一大堆，从第一条开始逐条修}。应该先看线网总数差多少，先修短路，短路修好后很多“不匹配”会自动消失。
+  \item \textbf{用了一个版本的网表做 LVS，另一个版本做 STA}。所有签核必须针对\textbf{同一个最终版本}。
+  \item \textbf{填充后没有重新提取寄生}。填充会增加耦合电容，签核 STA 必须包含它。
+  \item \textbf{LEC 不过，就加约束把比较点屏蔽掉}。每一个被屏蔽或豁免的比较点，都要有站得住的理由。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item DRC 只看版图几何，检查能不能造；签核用晶圆厂完整规则和认证工具，以它为准。
+  \item LVS 从版图提取网表，和源网表做图比较；典型错误是短路、开路、器件不匹配，先修短路。
+  \item ERC 检查悬空输入、阱未接电源、输出互连等电气错误。
+  \item 天线规则在签核时要用完整规则再查一遍。
+  \item CMP 要求每个窗口的金属密度在范围内；稀的地方加 dummy fill，fill 会增加耦合电容，必须在最终提取前加入。
+  \item LEC 用数学证明代替仿真：配对比较点，逐点证明组合逻辑等价；分 RTL 对网表、网表对网表；扫描、时钟门控等要告诉工具。
+  \item 流片前对照清单逐项确认，交付 GDS/OASIS，并用 XOR 确认改动范围。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item DRC 干净的版图，LVS 一定能过吗？LVS 干净的版图，DRC 一定能过吗？各举一个例子。
+  \item LVS 报告：源网表 1000 个线网，版图 998 个线网，器件数一致。最可能是什么问题？下一步怎么查？
+  \item 在一块 50$\mu$m $\times$ 50$\mu$m 的密度窗口里，M3 只有一根宽 0.2$\mu$m、长 50$\mu$m 的线。如果规则要求最低密度 20\%（示意数字），现在密度是多少？至少要补多少面积的填充？
+  \item 后端在网表里插入了扫描链。不做任何设置直接跑 RTL 对网表的 LEC，会出现什么情况？应该怎么设置？
+  \item 做了一个只改金属层的 ECO（用备用单元修了一个 bug）。请列出流片前必须重新执行的检查，并说明为什么 XOR 检查在这里特别有用。
+  \item 为什么开源流程里常常同时用 Magic 和 KLayout 两个工具做 DRC？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+都不一定。
+
+DRC 干净、LVS 不过：比如两根本该相连的线之间少了一个通孔。每根线自己的宽度、间距都合规，DRC 挑不出毛病，但连接断了，LVS 报开路。又比如 ECO 时把一个单元换错成另一个同样尺寸的单元，几何上完全合规，LVS 报器件不匹配。
+
+LVS 干净、DRC 不过：比如两根线连接全对，但它们离旁边一根无关的线只有最小间距的一半。没有碰上，所以没有短路，LVS 通过；但违反了间距规则，DRC 报错。或者某块金属面积太小、密度不够，都和连接关系无关。
+
+两种检查看的是不同的东西：DRC 看“形状合不合规”，LVS 看“连接对不对”，缺一不可。
+
+\textbf{第 2 题。}
+版图比源网表少了 2 个线网，器件数一致，最可能是\textbf{短路}：版图里有两处（或一处三根线）把本应分开的线网连在了一起，提取后它们合并成一个线网，总数就少了。
+
+下一步：在 LVS 报告里找“一个版图线网对应多个源网表线网”的条目，找出是哪两个线网被短接；然后在版图查看工具里高亮这个线网，沿着它找到两根线接触的位置。常见位置是 ECO 改动处、手工修改过的地方、电源网络和信号线交界处。修好短路后重跑 LVS，再看是否还有别的问题。
+
+\textbf{第 3 题。}
+窗口面积 $= 50 \times 50 = 2500\,\mu\text{m}^2$。M3 面积 $= 0.2 \times 50 = 10\,\mu\text{m}^2$。密度 $= 10/2500 = 0.4\%$，远低于 20\%。
+
+需要的金属面积 $= 2500 \times 20\% = 500\,\mu\text{m}^2$，至少要补 $500 - 10 = 490\,\mu\text{m}^2$ 的填充。比如用 1$\mu$m $\times$ 1$\mu$m 的 dummy 小块（示意），大约要放 490 个。实际的填充工具会按规则自动计算小块的尺寸和间距，并和信号线保持一定距离。注意这根孤零零的 M3 信号线，填充后两侧会出现 dummy 金属，耦合电容增加，所以要在最终提取之前加填充。
+
+\textbf{第 4 题。}
+网表多了扫描使能（SE）、扫描输入（SI）等端口，每个寄存器前面多了一个选择器：SE $= 1$ 时选 SI，SE $= 0$ 时选原来的 D。不做设置直接比，LEC 会认为 SE $= 1$ 的情况下寄存器输入和 RTL 不同，于是报大量比较点\textbf{不等价}。
+
+正确做法：告诉 LEC 工具把 SE 约束为 0（功能模式），并把扫描链相关的新端口标注为不参与比较（或忽略扫描输出）。在 SE $= 0$ 时，选择器选原来的 D，网表和 RTL 应该完全等价。
+
+\textbf{第 5 题。}
+必须重做：
+\begin{itemize}
+  \item \textbf{LEC}：手工或工具做的功能 ECO，必须证明新网表和修复后的 RTL 等价；
+  \item \textbf{签核 STA}（含重新提取 SPEF、SI）：新接进来的备用门和连线改变了时序；
+  \item \textbf{DRC}（含天线、密度）：新加的金属连线要合规；
+  \item \textbf{LVS 和 ERC}：版图要和 ECO 后的网表一致；
+  \item \textbf{IR/EM} 等，如果改动影响电源或大电流路径。
+\end{itemize}
+XOR 特别有用：金属层 ECO 的前提是\textbf{底层一张掩模都不变}。和上一版 GDS 做 XOR，可以确认：（1）FEOL 和不打算改的低层金属上的差异为 0，否则就要重做那些掩模，“只改金属”的前提被破坏；（2）有差异的金属层上，差异只出现在 ECO 改动的位置附近，没有意外改动。
+
+\textbf{第 6 题。}
+原因：
+\begin{itemize}
+  \item \textbf{交叉验证}：两个独立实现的工具，规则脚本也是分别编写的。一个工具的规则有遗漏或 bug 时，另一个可能查出来。开源 PDK 的规则文件不像商用 PDK 那样经过晶圆厂多年认证，交叉检查能提高信心。
+  \item \textbf{能力各有侧重}：Magic 和设计流程结合紧密，还能做提取、配合 Netgen 做 LVS；KLayout 处理大 GDS 文件速度快，规则脚本灵活，前道和后道规则可以分开跑。
+\end{itemize}
+Caravel 的 MPW 预检查就同时包含 Magic DRC 和 KLayout 的 FEOL/BEOL DRC，正是这个思路。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+\begin{itemize}
+  \item KLayout DRC 文档：\url{https://www.klayout.de/doc/manual/drc_basic.html}
+  \item Netgen 说明（R. Timothy Edwards）：\url{https://github.com/RTimothyEdwards/netgen}
+  \item Efabless MPW 预检查：\url{https://github.com/efabless/mpw_precheck}
+  \item YosysHQ EQY 文档：\url{https://yosyshq.readthedocs.io/projects/eqy}
+  \item IHP Open PDK 文档：\url{https://ihp-open-pdk-docs.readthedocs.io}
+  \item Andrew B. Kahng 等，\textit{VLSI Physical Design: From Graph Partitioning to Timing Closure}，Springer，2011
+\end{itemize}

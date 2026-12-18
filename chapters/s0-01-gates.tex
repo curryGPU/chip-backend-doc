@@ -1,0 +1,422 @@
+\chapter{从开关到逻辑门}
+
+\begin{goal}
+明白芯片里的 0 和 1 是什么，晶体管怎样组成逻辑门，以及为什么后端工程师要关心“门”。
+\end{goal}
+
+\section{0 和 1 是什么}
+
+芯片里只有电压，没有“数字”。我们约定：高电压表示 1，低电压表示 0。
+
+\begin{center}
+\begin{tikzpicture}
+  \draw[-{Stealth}] (0,0) -- (0,3.4) node[above]{电压};
+  \draw[-{Stealth}] (0,0) -- (9,0) node[right]{时间};
+  \fill[blue!15] (0.05,2.5) rectangle (8.8,3.0);
+  \fill[gray!15] (0.05,0.8) rectangle (8.8,2.2);
+  \fill[blue!15] (0.05,0.0) rectangle (8.8,0.5);
+  \node[left] at (0,2.75) {VDD};
+  \node[left] at (0,0.25) {GND};
+  \node at (4.5,2.75) {高电压 = 1（28nm 工艺里约 0.9V）};
+  \node at (4.5,1.5) {不确定区：电路设计会尽量避免停留在这里};
+  \node at (4.5,0.25) {低电压 = 0（0V，也叫“地”）};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{VDD}：电源，提供高电压
+  \item \textbf{GND}：地，0V
+\end{itemize}
+
+一根导线在某一时刻要么是 1 要么是 0，芯片就是用几十亿根这样的线做计算。
+
+\begin{backend}
+工作区里的 \code{tt\_v0p9\_25c} 就是在说“电压 0.9V、温度 25°C”的工作条件。电压和温度会影响电路速度，阶段 2 会详细讲。
+\end{backend}
+
+\section{晶体管：电控开关}
+
+芯片的基本元件是 \textbf{MOS 晶体管}。可以把它想成一个由电压控制的开关：G（栅极）是控制端，它的电压决定 S（源极）和 D（漏极）之间通不通。
+
+晶体管有两种，正好互补。PMOS 的符号在栅极上多一个\textbf{小圆圈}，表示“反过来”：
+
+\begin{center}
+\begin{circuitikz}
+  \draw (0,0) node[nmos] (n) {};
+  \draw (n.G) node[left]{G} (n.D) node[above]{D} (n.S) node[below]{S};
+  \node at (0,-1.7) {NMOS：G = 1 时导通};
+  \draw (5,0) node[pmos,emptycircle] (p) {};
+  \draw (p.G) node[left]{G} (p.D) node[below]{D} (p.S) node[above]{S};
+  \node at (5,-1.7) {PMOS：G = 0 时导通};
+\end{circuitikz}
+\end{center}
+
+\begin{center}
+\begin{tabular}{lccl}
+\toprule
+类型 & G = 1 时 & G = 0 时 & 擅长 \\
+\midrule
+\textbf{NMOS} & 导通 & 断开 & 接 GND，把输出拉到 0 \\
+\textbf{PMOS} & 断开 & 导通 & 接 VDD，把输出拉到 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+两种配合使用的技术叫 \textbf{CMOS}（Complementary MOS，互补 MOS），几乎所有数字芯片都用它。
+
+\section{第一个门：反相器（NOT）}
+
+一个 PMOS 加一个 NMOS 就能组成最简单的门：PMOS 在上面接 VDD，NMOS 在下面接 GND，两个栅极连在一起作为输入 A，中间引出输出 Y。
+
+\begin{center}
+\begin{circuitikz}
+  \draw (0,1.2) node[pmos,emptycircle] (p) {};
+  \draw (0,-1.2) node[nmos] (n) {};
+  \draw (p.S) node[vcc]{VDD};
+  \draw (n.S) node[ground]{};
+  \draw (p.D) -- (n.D);
+  \draw (p.G) -- ++(-0.6,0) coordinate(g1);
+  \draw (n.G) -- ++(-0.6,0) coordinate(g2);
+  \draw (g1) -- (g2);
+  \draw ($(g1)!0.5!(g2)$) to[short,*-o] ++(-1,0) node[left]{A};
+  \draw ($(p.D)!0.5!(n.D)$) to[short,*-o] ++(1.5,0) node[right]{Y};
+  \node[right] at (1.2,1.6) {\small A = 0 时导通};
+  \node[right] at (1.2,-1.6) {\small A = 1 时导通};
+\end{circuitikz}
+\end{center}
+
+\begin{itemize}
+  \item A = 0：PMOS 通、NMOS 断 $\to$ Y 接到 VDD $\to$ \textbf{Y = 1}
+  \item A = 1：PMOS 断、NMOS 通 $\to$ Y 接到 GND $\to$ \textbf{Y = 0}
+\end{itemize}
+
+所以 Y = 非 A，这就是\textbf{反相器}，也叫 NOT 门、INV。它的\textbf{真值表}（列出所有输入组合对应的输出）：
+
+\begin{center}
+\begin{tabular}{cc}
+\toprule
+A & Y \\
+\midrule
+0 & 1 \\
+1 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{keypoint}
+任何时刻，上下两个开关里只有一个是通的。所以稳定状态下 VDD 到 GND 之间没有直通电流，CMOS 静态时很省电。
+\end{keypoint}
+
+\section{常见逻辑门}
+
+\subsection{门的符号}
+
+电路图里的门有固定画法。AND 是一个“D”字形，OR 是一个弯月形，NOT 是三角形。\textbf{输出端的小圆圈表示“取反”}，所以 NAND 就是 AND 加一个小圆圈，NOR 就是 OR 加一个小圆圈。
+
+\begin{center}
+\begin{circuitikz}
+  \foreach \g/\name/\x/\y in {and port/AND/0/0, nand port/NAND/4/0, not port/NOT/8/0,
+                              or port/OR/0/-2.5, nor port/NOR/4/-2.5, xor port/XOR/8/-2.5} {
+    \draw (\x,\y) node[\g] (g) {};
+    \node[below] at ($(g.south)+(0,-0.15)$) {\name};
+  }
+\end{circuitikz}
+\end{center}
+
+\subsection{功能与真值表}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+门 & 写法 & 含义 \\
+\midrule
+NOT  & \code{Y = \textasciitilde A}      & 取反 \\
+AND  & \code{Y = A \& B}                 & 都为 1 才输出 1 \\
+OR   & \code{Y = A | B}                  & 有一个为 1 就输出 1 \\
+NAND & \code{Y = \textasciitilde(A \& B)} & AND 再取反 \\
+NOR  & \code{Y = \textasciitilde(A | B)}  & OR 再取反 \\
+XOR  & \code{Y = A \^{} B}               & 两个输入不同时输出 1 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{center}
+\begin{tabular}{cc|ccccc}
+\toprule
+A & B & AND & OR & NAND & NOR & XOR \\
+\midrule
+0 & 0 & 0 & 0 & 1 & 1 & 0 \\
+0 & 1 & 0 & 1 & 1 & 0 & 1 \\
+1 & 0 & 0 & 1 & 1 & 0 & 1 \\
+1 & 1 & 1 & 1 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\code{\textasciitilde\ \& | \^{}} 正好也是 Verilog 里的写法，后面学 Verilog 会直接用上。
+
+\subsection{NAND 门的内部}
+
+\begin{center}
+\begin{circuitikz}
+  \draw (-1.3,2.2) node[pmos,emptycircle] (pa) {};
+  \draw ( 1.3,2.2) node[pmos,emptycircle] (pb) {};
+  \draw (0,-0.6) node[nmos] (na) {};
+  \draw (0,-2.6) node[nmos] (nb) {};
+  % VDD 横线
+  \draw (pa.S) -- ++(0,0.3) coordinate(t1) -- (t1 -| pb.S) -- (pb.S);
+  \draw ($(t1)!0.5!(t1 -| pb.S)$) node[vcc]{VDD};
+  % 漏极连到 Y
+  \draw (pa.D) -- ++(0,-0.3) coordinate(b1) -- (b1 -| pb.D) -- (pb.D);
+  \draw (b1 -| na.D) coordinate(y) -- (na.D);
+  \draw (y) to[short,*-o] ++(3,0) node[right]{Y};
+  % NMOS 串联
+  \draw (na.S) -- (nb.D);
+  \draw (nb.S) node[ground]{};
+  \draw (pa.G) node[left]{A} (pb.G) node[left]{B} (na.G) node[left]{A} (nb.G) node[left]{B};
+  \node[right,align=left] at (2.6,2.2) {\small 两个 PMOS \textbf{并联}：\\ \small A、B 任一为 0，Y 就被拉到 1};
+  \node[right,align=left] at (2.6,-1.6) {\small 两个 NMOS \textbf{串联}：\\ \small A、B 都为 1，Y 才被拉到 0};
+\end{circuitikz}
+\end{center}
+
+一个两输入 NAND（记作 NAND2）只用 4 个晶体管。
+
+\subsection{为什么后端更喜欢 NAND / NOR}
+
+CMOS 结构天生会“取反”：输入为 1 时，NMOS 把输出往下拉到 0。所以：
+
+\begin{itemize}
+  \item NAND = 4 个晶体管
+  \item AND = NAND + NOT = 6 个晶体管，\textbf{更大，也更慢}
+\end{itemize}
+
+综合工具把代码变成电路时，经常优先用 NAND/NOR，而不是 AND/OR。以后看综合报告，你会发现里面 NAND、NOR、INV 特别多，原因就在这里。
+
+\section{组合逻辑：把门连起来}
+
+\textbf{组合逻辑}：输出只取决于\textbf{当前}的输入，没有“记忆”。
+
+例子：\textbf{半加器}，计算两个 1 位二进制数相加。
+
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+A & B & 和 S & 进位 C \\
+\midrule
+0 & 0 & 0 & 0 \\
+0 & 1 & 1 & 0 \\
+1 & 0 & 1 & 0 \\
+1 & 1 & 0 & 1 \\
+\bottomrule
+\end{tabular}
+\quad（最后一行：$1 + 1 = $ 二进制 10）
+\end{center}
+
+对照真值表可以看出：\textbf{S = A \^{} B（XOR），C = A \& B（AND）}。
+
+\begin{center}
+\begin{circuitikz}
+  \draw (3,1.2) node[xor port] (x) {};
+  \draw (3,-1.2) node[and port] (a) {};
+  \draw (x.in 1) -- ++(-2.2,0) node[left]{A};
+  \draw (x.in 2) -- ++(-2.2,0) node[left]{B};
+  \draw (x.in 1 -| 1.2,0) node[circ]{} |- (a.in 1);
+  \draw (x.in 2 -| 1.7,0) node[circ]{} |- (a.in 2);
+  \draw (x.out) -- ++(0.5,0) node[right]{S};
+  \draw (a.out) -- ++(0.5,0) node[right]{C};
+\end{circuitikz}
+\end{center}
+
+把很多这样的小电路连起来，就能做出加法器、乘法器……项目里的 \code{tensor\_slice} 本质上也是成千上万个门连起来的。
+
+\section{门不是瞬间完成的：延迟}
+
+这是\textbf{后端最关心的一点}。
+
+晶体管的开和关需要时间（要给导线和下一级门的电容充放电），所以输入变化后，输出要过一会儿才变。以反相器为例，A 从 1 降到 0，Y 要过一小段时间才从 0 升到 1：
+
+\begin{center}
+\begin{tikzpicture}[yscale=0.7]
+  \node[left] at (0,2.5) {A};
+  \draw[thick] (0,3) -- (3,3) -- (3.15,2) -- (7,2);
+  \node[left] at (0,0.5) {Y};
+  \draw[thick] (0,0) -- (3.9,0) -- (4.05,1) -- (7,1);
+  \draw[dashed,gray] (3.075,2.5) -- (3.075,-0.6);
+  \draw[dashed,gray] (3.975,0.5) -- (3.975,-0.6);
+  \draw[{Stealth}-{Stealth}] (3.075,-0.6) -- (3.975,-0.6) node[midway,below]{延迟};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item 28nm 工艺里，一个简单门的延迟大约是\textbf{十几到几十皮秒}（1 ps = $10^{-12}$ 秒）
+  \item 信号经过一串门，延迟会\textbf{累加}
+\end{itemize}
+
+\begin{center}
+\begin{tikzpicture}[gate/.style={draw,minimum width=1cm,minimum height=0.7cm}]
+  \node (in) at (0,0) {输入};
+  \node[gate,right=0.5 of in] (g1) {门1};
+  \node[gate,right=0.5 of g1] (g2) {门2};
+  \node[gate,right=0.5 of g2] (g3) {门3};
+  \node[right=0.5 of g3] (dots) {$\cdots$};
+  \node[gate,right=0.5 of dots] (g20) {门20};
+  \node[right=0.5 of g20] (out) {输出};
+  \draw[->] (in) -- (g1); \draw[->] (g1) -- (g2); \draw[->] (g2) -- (g3);
+  \draw[->] (g3) -- (dots); \draw[->] (dots) -- (g20); \draw[->] (g20) -- (out);
+  \foreach \g in {g1,g2,g3,g20} \node[below] at (\g.south) {\small 20ps};
+  \node at (5,-1.2) {总延迟 $\approx 20 \times 20\,\text{ps} = 400\,\text{ps}$};
+\end{tikzpicture}
+\end{center}
+
+\code{tensor\_slice} 的目标时钟周期是 \textbf{1.25ns = 1250ps}。粗略地说，一个周期内信号能穿过的门数量是有限的。如果某条路径太长、来不及走完，就叫\textbf{时序违例}。后端很大一部分工作，就是想办法让所有路径都赶得上。阶段 2 的 STA 会系统讲这件事。
+
+影响延迟的因素（先混个眼熟，下一章详细讲）：
+\begin{itemize}
+  \item \textbf{门本身的强弱}：晶体管越大，驱动越强，越快，但也越大、越费电
+  \item \textbf{负载}：后面接的门越多、导线越长，越慢
+  \item \textbf{电压和温度}：电压越高越快
+\end{itemize}
+
+\section{和后端的联系：标准单元}
+
+工厂和 IP 厂商会把常用的门\textbf{预先设计好版图}，做成一个库，叫\textbf{标准单元库}（standard cell library）。工作区里写的 \code{SMIC 28 nm HDC30P140 RVT standard cells} 就是这样一个库。
+
+同一种门，库里通常有几种不同驱动强度（具体命名每家库都不一样，意思相同）：
+
+\begin{center}
+\begin{tabular}{ll}
+\code{NAND2\_X1} & 小、慢、省电 \\
+\code{NAND2\_X2} & \\
+\code{NAND2\_X4} & 大、快、费电 \\
+\end{tabular}
+\end{center}
+
+后端工具做的事情，说穿了就是：
+\begin{enumerate}
+  \item \textbf{综合}：把 Verilog 翻译成这些单元的连接关系（网表）
+  \item \textbf{布局布线}：把这些单元摆到芯片上，再用金属线连起来
+  \item 整个过程中不断在\textbf{快、小、省电}之间取舍，也就是 \textbf{PPA}（Performance、Power、Area）
+\end{enumerate}
+
+\begin{summary}
+\begin{enumerate}
+  \item 0/1 就是低电压/高电压
+  \item 晶体管是电控开关；NMOS 拉低，PMOS 拉高，合起来就是 CMOS
+  \item 门由晶体管组成；NAND/NOR 比 AND/OR 更省
+  \item 组合逻辑 = 门连起来，没有记忆
+  \item \textbf{门有延迟，而且会累加}，这是后端时序问题的根源
+  \item 标准单元库 = 预先做好的门，后端工具用它们搭电路
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item \textbf{真值表}：写出 \code{Y = \textasciitilde(A | B)}（NOR）的真值表。
+  \item \textbf{画电路}：只用 NAND 门实现一个 NOT 门。提示：把 NAND 的两个输入接在一起会怎样？
+  \item \textbf{算延迟}：一条路径依次经过 INV(15ps) $\to$ NAND2(25ps) $\to$ XOR(40ps) $\to$ NAND2(25ps)，总延迟是多少？如果时钟周期是 100ps，还剩多少余量？
+  \item \textbf{思考题}：为什么不把所有门都换成最大的 X4 版本，让电路尽可能快？（提示：想想 PPA）
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：NOR 的真值表}
+
+两个输入都为 0 时输出 1，其余情况输出 0（就是 OR 的结果取反）：
+
+\begin{center}
+\begin{tabular}{cc|c}
+\toprule
+A & B & Y \\
+\midrule
+0 & 0 & 1 \\
+0 & 1 & 0 \\
+1 & 0 & 0 \\
+1 & 1 & 0 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\subsection*{第 2 题：只用 NAND 实现 NOT}
+
+把 NAND 的两个输入接在\textbf{同一根线}上：
+
+\begin{center}
+\begin{circuitikz}
+  \draw (0,0) node[nand port] (g) {};
+  \draw (g.in 1) -- ++(-0.4,0) coordinate(c1);
+  \draw (g.in 2) -- ++(-0.4,0) coordinate(c2);
+  \draw (c1) -- (c2);
+  \draw ($(c1)!0.5!(c2)$) to[short,*-] ++(-1,0) node[left]{A};
+  \draw (g.out) -- ++(0.5,0) node[right]{Y};
+\end{circuitikz}
+\end{center}
+
+两个输入都是 A，所以 $Y = \overline{A \cdot A} = \overline{A}$。核对真值表：
+
+\begin{center}
+\begin{tabular}{cccc}
+\toprule
+A & 两个输入 & A \& A & Y \\
+\midrule
+0 & 0, 0 & 0 & \textbf{1} \\
+1 & 1, 1 & 1 & \textbf{0} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+和 NOT 一模一样。
+
+延伸：NAND 被称为“万能门”，\textbf{只用 NAND 就能搭出任何电路}（NOT、AND、OR……全都可以）。这也是它在标准单元库里地位很高的原因之一。
+
+\subsection*{第 3 题：路径延迟与余量}
+
+\textbf{第一步：延迟相加。}信号必须依次穿过每个门，延迟是串起来的：
+
+\begin{center}
+\begin{tikzpicture}[x=0.11cm]
+  \foreach \a/\b/\n/\c in {0/15/INV/blue!20, 15/40/NAND2/green!20, 40/80/XOR/orange!25, 80/105/NAND2/green!20}
+    \draw[fill=\c] (\a,0) rectangle (\b,0.8) node[midway]{\small\n};
+  \foreach \t in {0,15,40,80,105} \node[below] at (\t,0) {\small\t};
+  \node[right] at (106,-0.3) {\small ps};
+  \draw[red,thick,dashed] (100,-0.6) -- (100,1.4) node[above]{\small 周期 100ps};
+\end{tikzpicture}
+\end{center}
+
+\[
+\text{总延迟} = 15 + 25 + 40 + 25 = 105\,\text{ps}
+\]
+
+\textbf{第二步：和时钟周期比。}时钟周期 100ps，意思是电路每 100ps 就要取一次计算结果。
+
+\[
+\text{余量} = \text{允许的时间} - \text{实际花的时间} = 100 - 105 = -5\,\text{ps}
+\]
+
+\textbf{余量是负数，说明信号来不及走完，结果就被取走了，电路会算错。这就是时序违例。}
+
+这个余量在后端里有个专门的名字叫 \textbf{slack}，以后每天都会看到它：
+
+\begin{center}
+\begin{tabular}{ll}
+\toprule
+slack & 含义 \\
+\midrule
+正数 & 时间有富余，满足时序 \ok \\
+0 & 刚好赶上 \\
+\textbf{负数} & \textbf{违例，电路在这个频率下会算错} \bad \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+后端报告里最受关注的一个数叫 \textbf{WNS}（Worst Negative Slack），即所有路径中最差的那个 slack。工作区 \code{summary.json} 里的 \code{wns\_ns} 就是它。
+
+\textbf{第三步：违例了怎么修？}有四种常见方法：换大单元、减少逻辑级数、降频、提高电压。这里只差 5ps，把最慢的 XOR 换大一号多半就够了。每种方法的原理和代价见下一章。
+
+\textbf{说明}：这道题做了简化。真实的时序计算还要考虑触发器自身的延迟、建立时间（setup time）、时钟偏差等，可用的时间比 100ps 还要少。这些在“触发器与时序逻辑”和阶段 2（STA）里会讲。
+
+\subsection*{第 4 题：为什么不全部用 X4}
+
+主要原因是\textbf{面积和功耗}，此外还有一个不直观的原因：大单元会拖慢前一级。三个原因都放在下一章第 \ref{sec:why-not-x4} 节详细展开，因为要先理解延迟从哪里来。

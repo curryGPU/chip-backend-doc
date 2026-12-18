@@ -1,0 +1,673 @@
+\chapter{功耗、IR/EM 与可靠性签核}
+
+\begin{goal}
+\begin{itemize}
+  \item 分清功耗的三个组成：翻转功耗、短路功耗、漏电功耗，会用公式算一个数量级
+  \item 理解翻转率是功耗分析的关键输入，知道 VCD 和 SAIF 是什么
+  \item 了解功耗分析流程，以及 IR drop 与电迁移（EM）签核要检查什么
+  \item 入门热问题和老化（NBTI、HCI）：芯片为什么会“越用越慢”
+  \item 把常见的低功耗手段串起来：时钟门控、多阈值、电源关断、DVFS
+\end{itemize}
+\end{goal}
+
+前面几章的签核都在问“这颗芯片对不对、快不快”。这一章问的是另外两件事：\textbf{它要吃多少电}，以及\textbf{它能不能长期稳定地活下去}。电吃得太多，电源网络供不上（IR drop），导线会被电流慢慢“冲断”（电迁移），芯片会过热；即使开始时一切正常，晶体管也会随着使用慢慢老化。这些问题在流片前都必须分析清楚，这就是功耗与可靠性签核。
+
+\section{打个比方：一栋楼的用水}
+
+把芯片想成一栋住满人的大楼，电就是水。
+
+\begin{itemize}
+  \item 每个房间（门电路）每次“开关水龙头”（信号翻转）都要用一桶水，这是\textbf{翻转功耗}。开关越频繁、桶越大、水压越高，用水越多。
+  \item 开关水龙头的一瞬间，冷热水管短暂地直接连通，白白流走一点水，这是\textbf{短路功耗}。
+  \item 有些水龙头关不严，一直在滴水，不管有没有人用，这是\textbf{漏电功耗}。
+  \item 整栋楼同时用水，水管里的水压就会下降，高楼层的水龙头没劲，这是 \textbf{IR drop}。
+  \item 水长年冲刷细水管，管壁慢慢被冲薄、冲破，这是\textbf{电迁移}。
+  \item 水龙头用久了，阀门越来越涩，这是\textbf{老化}。
+\end{itemize}
+
+\section{功耗从哪里来}
+
+\subsection{动态功耗之一：翻转功耗}
+
+《延迟从哪来，时序违例怎么修》一章已经见过这个公式。一个门的输出从 0 翻到 1，电源通过 PMOS 给负载电容 $C$ 充电；从 1 翻到 0，电容通过 NMOS 放电到地。一次完整的“充 + 放”，从电源取走的能量是 $C V_{DD}^2$。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}
+  \draw (0,3.2) node[vcc]{$V_{DD}$} to[R,l_=PMOS 导通] (0,1.6) coordinate(y);
+  \draw (y) to[R,l_=NMOS 关断,-] (0,0) node[ground]{};
+  \draw (y) -- (1.8,1.6) to[C,l=$C$] (1.8,0) node[ground]{};
+  \draw[->,red,thick] (0.5,3.0) .. controls (1.2,2.6) .. (1.6,1.9);
+  \node[red,font=\small,align=left,anchor=west] at (2.3,2.4) {0$\to$1：从电源取电\\给电容充电};
+  \begin{scope}[xshift=8.2cm]
+    \draw (0,3.2) node[vcc]{$V_{DD}$} to[R,l_=PMOS 关断] (0,1.6) coordinate(y2);
+    \draw (y2) to[R,l_=NMOS 导通,-] (0,0) node[ground]{};
+    \draw (y2) -- (1.8,1.6) to[C,l=$C$] (1.8,0) node[ground]{};
+    \draw[->,blue,thick] (1.6,1.3) .. controls (1.0,0.9) .. (0.4,0.4);
+    \node[blue,font=\small,align=left,anchor=west] at (2.6,0.9) {1$\to$0：电容的电\\放到地，变成热};
+  \end{scope}
+\end{circuitikz}
+\caption{翻转功耗：充电时从电源取能量，放电时把能量变成热}
+\label{s7-03:fig-switch}
+\end{figure}
+
+整个芯片的翻转功耗：
+\begin{keypoint}
+\[
+P_{\text{翻转}} = \alpha \cdot C \cdot V_{DD}^2 \cdot f
+\]
+$\alpha$：\textbf{翻转率}（activity factor），平均每个时钟周期有多大比例的节点完成一次充放电；$C$：所有节点的电容总和；$V_{DD}$：电源电压；$f$：时钟频率。
+\end{keypoint}
+
+（有的书把一次 0$\to$1 和一次 1$\to$0 各算半次，公式里多一个 $\frac{1}{2}$，这只是翻转率定义方式的不同，本书采用上面的写法。）
+
+\textbf{算例（示意数字）}：一个模块有 100 万个节点，平均每个节点电容 2fF，$V_{DD}=0.9$V，$f=800$MHz（\code{tensor\_slice} 的目标频率），翻转率 $\alpha=0.1$：
+\[
+P = 0.1 \times (10^6 \times 2\,\text{fF}) \times 0.9^2 \times 800\,\text{MHz}
+  = 0.1 \times 2\,\text{nF} \times 0.81 \times 8\times10^8 \approx 0.13\,\text{W}
+\]
+注意时钟网络：时钟每个周期翻转两次（一上一下），$\alpha=1$（按本书定义），而且时钟树驱动着所有触发器，电容很大。所以时钟网络往往占动态功耗的相当大一部分，这是后面“时钟门控”能省很多电的原因。
+
+\subsection{动态功耗之二：短路功耗}
+
+输入从 0 缓缓升到 1 的过程中，有一小段时间输入电压在中间：PMOS 还没完全关，NMOS 已经开始导通，电源到地之间短暂地有一条直通路径，电流直接从 VDD 流到 GND，这就是\textbf{短路功耗}（short-circuit power）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=10cm,height=5cm,
+  xlabel={时间（示意）},ylabel={相对值},
+  xmin=0,xmax=10,ymin=-0.05,ymax=1.9,
+  xtick=\empty,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[blue,thick,domain=0:10,samples=200] {x<3 ? 0 : (x<7 ? (x-3)/4 : 1)};
+  \addlegendentry{输入电压}
+  \addplot[red,thick,domain=0:10,samples=200] {(x>3.8 && x<6.2) ? 0.55*sin(deg((x-3.8)/2.4*pi)) : 0};
+  \addlegendentry{VDD 到 GND 的直通电流}
+  \addplot[gray,dashed] coordinates {(3.8,0) (3.8,0.9)};
+  \addplot[gray,dashed] coordinates {(6.2,0) (6.2,0.9)};
+  \node[font=\scriptsize,align=center] at (axis cs:5,1.05) {PMOS、NMOS 同时导通};
+\end{axis}
+\end{tikzpicture}
+\caption{短路电流只出现在输入的过渡期间：输入转换越慢，过渡越长，短路功耗越大}
+\label{s7-03:fig-short}
+\end{figure}
+
+短路功耗和输入的\textbf{转换时间}（transition / slew）有关：转换越慢，两管同时导通的时间越长。这就是 SDC 和库里要设最大转换时间（max transition）的原因之一。在合理设计的电路里，短路功耗通常只占动态功耗的一小部分。单元库（Liberty）里的“内部功耗”（internal power）表格，就把单元内部节点的充放电和短路电流一起按输入转换时间和负载查表给出。
+
+\subsection{静态功耗：漏电}
+
+晶体管关断时并不是完全不导电，总有微小的\textbf{漏电流}（leakage current）。主要有：
+
+\begin{itemize}
+  \item \textbf{亚阈值漏电}（subthreshold leakage）：栅压低于阈值时，源漏之间仍有微弱电流。它随阈值电压 $V_{th}$ 降低和温度升高\textbf{呈指数增长}，是最主要的部分。
+  \item \textbf{栅极漏电}（gate leakage）：电子穿过极薄的栅氧化层（隧穿）。
+  \item \textbf{结漏电}：源漏和衬底之间的 PN 结反向漏电。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=9cm,height=5cm,
+  xlabel={结温（°C）},ylabel={漏电功耗（相对 25°C，示意）},
+  xmin=25,xmax=125,ymin=0,ymax=12,
+  legend style={at={(0.03,0.97)},anchor=north west,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[red,thick,domain=25:125,samples=60] {exp((x-25)/42)};
+  \addlegendentry{低阈值（LVT）}
+  \addplot[blue,thick,domain=25:125,samples=60] {0.25*exp((x-25)/42)};
+  \addlegendentry{高阈值（HVT）}
+\end{axis}
+\end{tikzpicture}
+\caption{漏电随温度指数上升，低阈值单元漏电更大（趋势示意，不是任何工艺的数据）}
+\label{s7-03:fig-leak}
+\end{figure}
+
+漏电功耗：
+\[
+P_{\text{漏电}} = V_{DD} \times I_{\text{漏电总和}}
+\]
+它\textbf{只要通电就存在}，不管电路在不在工作。工艺越先进，阈值电压越难做高（否则晶体管不够快），漏电在总功耗中的比例越大。对手机这样大部分时间“待机”的产品，漏电往往决定了待机时间。
+
+\subsection{三者合起来}
+
+\[
+P_{\text{总}} = \underbrace{P_{\text{翻转}} + P_{\text{短路}}}_{\text{动态功耗}} + \underbrace{P_{\text{漏电}}}_{\text{静态功耗}}
+\]
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar stacked, width=11cm, height=4.2cm,
+  bar width=0.55cm,
+  xlabel={功耗占比（\%，示意）}, xmin=0, xmax=100,
+  ytick=data, yticklabels={待机为主的芯片,高性能芯片满载},
+  y tick label style={font=\small},
+  legend style={at={(0.5,1.05)},anchor=south,legend columns=3,font=\small},
+  tick label style={font=\small},label style={font=\small},
+  enlarge y limits=0.6]
+  \addplot[fill=orange!60] coordinates {(30,1) (75,2)};
+  \addlegendentry{翻转}
+  \addplot[fill=yellow!60] coordinates {(5,1) (8,2)};
+  \addlegendentry{短路}
+  \addplot[fill=blue!40] coordinates {(65,1) (17,2)};
+  \addlegendentry{漏电}
+\end{axis}
+\end{tikzpicture}
+\caption{不同场景下功耗组成差别很大（纯示意，比例因工艺、设计和工作负载而异）}
+\label{s7-03:fig-breakdown}
+\end{figure}
+
+\section{翻转率：功耗分析最难拿准的输入}
+
+\subsection{为什么关键}
+
+公式里的 $C$ 可以从网表和 SPEF 算出来，$V_{DD}$ 和 $f$ 是已知的。最难拿准的是翻转率 $\alpha$：它取决于芯片\textbf{在跑什么程序、处理什么数据}。同一颗 GPU，跑矩阵乘法时乘法器满负荷翻转，空闲时几乎不动。翻转率差 10 倍，功耗就差将近 10 倍。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikztimingtable}[timing/slope=0.15,xscale=1.1,yscale=1.2]
+  \small clk & 16{C} \\
+  \small A（翻得多） & 2L 2H 2L 4H 2L 2H 2L \\
+  \small B（翻得少） & 8L 8H \\
+  \small C（不翻） & 16L \\
+\end{tikztimingtable}
+\caption{8 个周期里：A 翻转 6 次，B 翻转 1 次，C 翻转 0 次。翻转率分别约为 6/8、1/8、0}
+\label{s7-03:fig-activity}
+\end{figure}
+
+功耗工具里常用两个量描述一个信号：
+\begin{itemize}
+  \item \textbf{翻转率}（toggle rate）：单位时间（或每个周期）内翻转的次数；
+  \item \textbf{静态概率}（static probability）：信号为 1 的时间占比。它影响漏电（有的单元在输出为 1 和为 0 时漏电不同）。
+\end{itemize}
+
+\subsection{翻转率从哪来}
+
+\begin{enumerate}
+  \item \textbf{无向量估计}（vectorless）：不跑仿真，给输入端口设一个默认翻转率（比如每周期 0.1 到 0.2，示意），工具沿着逻辑往后传播估算。快，但不准，适合早期估算。
+  \item \textbf{基于仿真}：用真实的测试程序跑门级（或 RTL）仿真，记录每个信号的翻转情况，交给功耗工具。准，但仿真慢，而且结果只代表这一段测试程序。
+\end{enumerate}
+
+仿真结果有两种常见文件格式：
+
+\begin{center}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+ & VCD（Value Change Dump） & SAIF（Switching Activity Interchange Format） \\
+\midrule
+记录什么 & 每个信号\textbf{每一次}变化的时间和新值 & 每个信号的\textbf{统计量}：翻转次数、为 0/1/X 的总时间 \\
+文件大小 & 很大（大设计长仿真可达 GB 级） & 小得多 \\
+能做什么 & 平均功耗，也能看\textbf{随时间变化}的功耗、找峰值 & 平均功耗 \\
+来源 & Verilog 标准（IEEE 1364）定义 & 最初由 Synopsys 提出的开放格式 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+打个比方：VCD 是一段监控录像，谁在几点几分开了门都记着；SAIF 是一张统计表，只记每扇门一天开了几次、开着的时间有多长。算平均功耗，统计表就够了；想知道“哪一刻用电最猛”（动态 IR drop 要用），就得看录像。
+
+\section{功耗分析流程}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum width=2.5cm,minimum height=0.8cm,align=center,font=\small},
+  >=Stealth]
+  \node[box] (lib) at (0,2.4) {单元库 .lib\\（每个单元的功耗表）};
+  \node[box] (net) at (0,1.2) {网表};
+  \node[box] (spef) at (0,0) {SPEF\\（导线电容）};
+  \node[box] (act) at (0,-1.2) {翻转率\\VCD / SAIF / 默认值};
+  \node[box] (sdc) at (0,-2.4) {SDC（时钟频率）\\+ 工作电压、温度};
+  \node[box,fill=orange!15,minimum height=2.0cm,minimum width=2.8cm] (eng) at (4.6,0) {功耗分析工具};
+  \node[box,fill=green!10] (r1) at (9.0,1.2) {总功耗、按模块分解\\翻转 / 内部 / 漏电};
+  \node[box,fill=green!10] (r2) at (9.0,-1.2) {每个单元的电流\\$\Rightarrow$ IR drop / EM 分析};
+  \foreach \n in {lib,net,spef,act,sdc} \draw[->] (\n.east) -- (eng.west);
+  \draw[->] (eng) -- (r1);
+  \draw[->] (eng) -- (r2);
+\end{tikzpicture}
+\caption{功耗分析的输入和输出}
+\label{s7-03:fig-power-flow}
+\end{figure}
+
+商用工具有 Synopsys PrimePower、Cadence Voltus 等。开源方面，OpenSTA 能读 VCD 和 SAIF 的翻转率并报告功耗（其 README 列出了 “VCD power activities”“SAIF power activities”），OpenROAD 的 \code{report\_power} 就是基于它。
+
+\begin{casestudy}[：用 Verilator + OpenROAD 做基于 SAIF 的功耗分析]
+Antmicro 在 2025 年的一篇技术博客里演示了完整的开源功耗分析流程：用 ASAP7 单元库的一个 8 位计数器为例，先让 Verilator 仿真时直接输出 SAIF（编译时加 \code{--trace-saif}，测试平台里用 \code{VerilatedSaifC} 类记录），再在 OpenROAD 里读入布线后的设计和 SAIF 报告功耗。博客给出的关键步骤是：
+
+\begin{lstlisting}[language=Tcl]
+read_liberty $f            ;# 逐个读入单元库
+read_db 5_route.odb        ;# 布线后的设计
+read_sdc constraint.sdc
+read_saif -scope counter_tb/counter sim.saif
+report_power
+\end{lstlisting}
+
+\code{-scope} 指明 SAIF 里哪一层层次对应被分析的设计（测试平台 \code{counter\_tb} 里例化的 \code{counter}）。博客特别强调，SAIF 比 VCD 小得多，设计一大差别就是 kB 和 GB 的量级。它报告的结果里，内部功耗（internal power）是这个小计数器的主要部分。
+
+来源：Antmicro 博客，“Power estimation in OpenROAD using the SAIF wave format in Verilator”，2025 年 7 月。
+\end{casestudy}
+
+\section{IR drop 与 EM 签核}
+
+\subsection{IR drop 签核}
+
+《电源网络与 IR drop》一章讲过：电源网络有电阻，电流流过就有压降，单元实际拿到的电压比标称值低，于是变慢。签核时要分析：
+
+\begin{itemize}
+  \item \textbf{静态 IR drop}：用平均功耗算出每个单元的平均电流，求解电源网络的电阻网络，得到每个点的平均压降。
+  \item \textbf{动态 IR drop}：用基于时间的翻转信息（VCD 或工具生成的最坏翻转场景），看某个瞬间大量单元同时翻转时的瞬时压降。它通常比静态的大得多，也更容易出问题，因为局部的去耦电容和封装电感都参与进来。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=8cm,height=7cm,
+  view={0}{90},
+  xlabel={x（相对位置）},ylabel={y（相对位置）},
+  colorbar, colormap/hot2,
+  colorbar style={ylabel={压降（mV，示意）},font=\small},
+  point meta min=0,point meta max=60,
+  tick label style={font=\small},label style={font=\small},
+  xmin=0,xmax=1,ymin=0,ymax=1]
+  \addplot3[surf,shader=interp,samples=35,domain=0:1,y domain=0:1]
+    {8 + 45*exp(-((x-0.62)^2+(y-0.45)^2)/0.03) + 15*exp(-((x-0.25)^2+(y-0.75)^2)/0.02) + 10*(x*(1-x)+y*(1-y))};
+\end{axis}
+\end{tikzpicture}
+\caption{IR drop 分布图（示意）：电源从四周的焊盘进来，远离焊盘的中部和大功耗模块附近压降最大}
+\label{s7-03:fig-irmap}
+\end{figure}
+
+签核标准一般是“最大压降不超过 $V_{DD}$ 的某个百分比”。比如项目规定 5\%（示意），$V_{DD}=0.9$V 时就是 45mV。在图 \ref{s7-03:fig-irmap} 里，中间偏右的热点接近 60mV，超标了，需要在那里加密电源条带、加去耦电容，或者把高功耗单元分散开。
+
+另一种更直接的签核方式是\textbf{带 IR drop 的时序分析}：把每个单元实际拿到的电压反标给 STA，看时序是否仍然满足。
+
+商用的电源完整性签核工具有 Cadence Voltus、Ansys RedHawk-SC 等。OpenROAD 有 PDNSim 模块，命令 \code{analyze\_power\_grid} 可以做静态 IR 分析，加 \code{-enable\_em} 选项还能报告每段电源网格的电流用于 EM 检查：
+
+\begin{lstlisting}[language=Tcl]
+set_pdnsim_net_voltage -net VDD -voltage 0.9
+analyze_power_grid -net VDD -vsrc vsrc.loc -enable_em -em_outfile em.rpt
+\end{lstlisting}
+
+\subsection{EM：电迁移}
+
+\textbf{电迁移}（electromigration，EM）：电流在金属里流动，大量电子不停地撞击金属原子，日积月累把原子“推”着往电子流动的方向挪。时间长了：
+
+\begin{itemize}
+  \item 原子被推走的地方形成\textbf{空洞}（void），导线变细，电阻变大，最后可能完全断开；
+  \item 原子堆积的地方形成\textbf{小丘}（hillock），可能顶破绝缘层，和旁边的线短路。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[orange!60] (0,0) rectangle (10,0.6);
+  \fill[white] (2.2,0) .. controls (2.5,0.35) and (3.1,0.35) .. (3.4,0) -- cycle;
+  \fill[white] (2.6,0.6) .. controls (2.8,0.42) and (3.0,0.42) .. (3.2,0.6) -- cycle;
+  \fill[orange!60] (7.0,0.6) .. controls (7.3,1.05) and (7.8,1.05) .. (8.1,0.6) -- cycle;
+  \node[font=\small] at (2.8,-0.45) {空洞（void）：变细、断开};
+  \node[font=\small] at (7.55,1.4) {小丘（hillock）：鼓起、可能短路};
+  \draw[->,thick,blue] (9.5,-0.9) -- (0.5,-0.9) node[midway,below,font=\small]{电流方向};
+  \draw[->,thick,red] (0.5,-1.7) -- (9.5,-1.7) node[midway,below,font=\small]{电子流动方向（原子被推着走）};
+\end{tikzpicture}
+\caption{电迁移：原子被电子流推走，上游留下空洞，下游堆出小丘（示意）}
+\label{s7-03:fig-em}
+\end{figure}
+
+导线寿命常用 \textbf{Black 方程}描述：
+\[
+\text{MTTF} = A \cdot J^{-n} \cdot \exp\!\left(\frac{E_a}{kT}\right)
+\]
+MTTF 是平均失效时间，$J$ 是电流密度（电流除以导线截面积），$n$ 通常取 1 到 2 左右，$E_a$ 是激活能，$k$ 是玻尔兹曼常数，$T$ 是绝对温度。它告诉我们两件事：
+
+\begin{enumerate}
+  \item \textbf{电流密度越大，寿命越短}。$n=2$ 时，电流密度加倍，寿命变成 $1/4$。
+  \item \textbf{温度越高，寿命越短}，而且是指数关系。
+\end{enumerate}
+
+\textbf{算例}：取 $E_a = 0.9$eV（示意值），$k = 8.617\times10^{-5}$eV/K，比较 105°C 和 125°C 下的寿命：
+\[
+\frac{\text{MTTF}_{105}}{\text{MTTF}_{125}}
+= \exp\!\left[\frac{E_a}{k}\left(\frac{1}{378.15} - \frac{1}{398.15}\right)\right]
+= \exp\!\left(10444 \times 1.328\times10^{-4}\right) = e^{1.387} \approx 4.0
+\]
+温度只高了 20°C，寿命缩短到约四分之一。
+
+\textbf{EM 签核要查什么}：PDK 给出每层金属、每种通孔在一定温度下允许的最大电流密度（或者直接给“每微米线宽允许多少 mA”）。签核工具算出每段导线、每个通孔的电流，和限值比较。分两类：
+
+\begin{itemize}
+  \item \textbf{电源网络 EM}：电流单向、持续，看平均电流（DC）。电源条带太窄、通孔太少的地方容易超标。
+  \item \textbf{信号线 EM}：电流来回双向，有一定“自愈”效果，主要看有效值（RMS）和峰值。驱动很强、负载很大、频率很高的线（比如时钟主干）最危险。
+\end{itemize}
+
+修复：加宽导线、多打通孔、换到更厚的上层金属、降低驱动强度或分散负载。
+
+\section{热问题入门}
+
+功耗最终都变成了热。芯片的温度可以粗略估算：
+\[
+T_{\text{结}} = T_{\text{环境}} + P \times \theta_{ja}
+\]
+$\theta_{ja}$ 是从芯片结（junction）到环境（ambient）的\textbf{热阻}（单位 °C/W），由封装、散热器、风扇等决定。
+
+\textbf{算例（示意数字）}：环境 35°C，芯片功耗 20W，封装加散热的热阻 2.5°C/W：
+\[
+T_{\text{结}} = 35 + 20 \times 2.5 = 85\,\text{°C}
+\]
+如果功耗升到 30W：$35 + 30\times2.5 = 110$°C，可能就超过工艺允许的最高结温了。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[green!20] (0,0) rectangle (8,0.5); \node[font=\small] at (4,0.25) {电路板};
+  \fill[gray!35] (1,0.5) rectangle (7,1.0); \node[font=\small] at (4,0.75) {封装基板};
+  \fill[blue!30] (2.0,1.0) rectangle (6.0,1.4); \node[font=\scriptsize] at (4,1.2) {芯片（发热源）};
+  \fill[orange!25] (1.5,1.4) rectangle (6.5,1.7); \node[font=\scriptsize] at (4,1.55) {导热界面材料 / 顶盖};
+  \fill[gray!20] (1,1.7) rectangle (7,2.1);
+  \foreach \x in {1.2,1.7,...,6.8} \fill[gray!45] (\x,2.1) rectangle ++(0.25,1.1);
+  \node[font=\small,anchor=west] at (7.2,2.6) {散热器};
+  \foreach \x in {2.5,4,5.5} \draw[->,red,thick] (\x,2.2) -- (\x,3.6);
+  \node[red,font=\small] at (4,3.9) {热量主要往上走，最终散到空气里};
+  \node[font=\small,align=left,anchor=west] at (8.4,1.2) {每一层都有热阻，\\串起来就是 $\theta_{ja}$};
+\end{tikzpicture}
+\caption{芯片散热路径（剖面示意）}
+\label{s7-03:fig-thermal}
+\end{figure}
+
+热的麻烦在于它会\textbf{和别的问题互相放大}：
+
+\begin{itemize}
+  \item 温度升高 $\to$ 漏电指数上升 $\to$ 功耗更大 $\to$ 温度更高。最坏时形成正反馈，叫\textbf{热失控}（thermal runaway）。
+  \item 温度升高 $\to$ 导线电阻变大、EM 寿命指数缩短、老化加快。
+  \item 芯片上各处温度不同，有\textbf{热点}（hot spot）。时序签核用的温度角，要覆盖热点的实际温度。
+\end{itemize}
+
+\begin{casestudy}[：NVIDIA H100 的功耗密度]
+据 NVIDIA 2022 年发布的资料和 Tom's Hardware 等媒体报道，H100（GH100 核心）有 800 亿个晶体管，用台积电定制的 4N 工艺制造，核心面积约 814mm$^2$；SXM5 版本的 TDP（热设计功耗）为 700W，而上一代 A100 SXM 是 400W。
+
+用本章的知识粗算一下：$700 / 814 \approx 0.86$ W/mm$^2$。也就是说，指甲盖大小（约 1cm$^2$ = 100mm$^2$）的硅片上平均要散掉约 86W 的热，而且这只是平均值，计算单元密集的区域会更高。这个模块同时要求供电系统在零点几伏的电压下提供上千安培量级的电流（$700\,\text{W} / \text{约 }0.7\text{--}1\,\text{V}$，电压为示意范围），电源网络的 IR drop 和 EM 签核压力可想而知。这也是 GPU 这类芯片必须在设计早期就规划电源网络和散热的原因。
+
+来源：Tom's Hardware，“Nvidia Reveals Hopper H100 GPU With 80 Billion Transistors”，2022；TechPowerUp GPU Database，NVIDIA GH100 / H100 SXM5 条目。
+\end{casestudy}
+
+\section{老化：芯片越用越慢}
+
+\subsection{两种主要机制}
+
+晶体管用久了，特性会慢慢变化，最典型的是阈值电压 $V_{th}$ 慢慢升高，晶体管变弱，电路变慢。
+
+\begin{itemize}
+  \item \textbf{NBTI}（negative bias temperature instability，负偏压温度不稳定性）：PMOS 的栅极相对源极处于负偏压（也就是 PMOS 导通的状态）时，在高温下栅氧界面会产生缺陷，$V_{th}$ 的绝对值变大。撤掉偏压后能\textbf{部分恢复}。所以一个 PMOS 导通时间占比越高、温度越高，老化越快。
+  \item \textbf{HCI}（hot carrier injection，热载流子注入）：晶体管翻转的瞬间，沟道里的载流子在强电场下获得很高的能量（“热”载流子），有一部分撞进栅氧并被困住，造成 $V_{th}$ 漂移。它和\textbf{翻转次数}有关，翻得越多越严重，主要影响 NMOS。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=10cm,height=5cm,
+  xlabel={使用时间（年）},ylabel={路径延迟增加（\%，示意）},
+  xmin=0,xmax=10,ymin=0,ymax=8,
+  legend style={at={(0.03,0.97)},anchor=north west,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[red,thick,domain=0:10,samples=80] {2.2*x^(0.25)};
+  \addlegendentry{高温、长期导通（老化快）}
+  \addplot[blue,thick,domain=0:10,samples=80] {1.0*x^(0.25)};
+  \addlegendentry{温度低、导通占比低}
+  \addplot[black,dashed,domain=0:10] {3};
+  \node[font=\small,anchor=west] at (axis cs:5.2,2.55) {设计时预留的老化余量};
+\end{axis}
+\end{tikzpicture}
+\caption{老化让路径延迟随时间增加；前期增长快、后期变缓（趋势示意，形状和数值都不是真实数据）}
+\label{s7-03:fig-aging}
+\end{figure}
+
+\subsection{签核怎么考虑老化}
+
+\begin{itemize}
+  \item \textbf{留余量}：最简单的办法，在时序签核里额外加一点降额或不确定性，覆盖产品寿命（比如 10 年）末期的变慢。
+  \item \textbf{老化库}：一些晶圆厂或库供应商提供“老化后”的单元库（按某种使用条件预测寿命末期的单元延迟），用它跑一遍 STA，确认寿命末期时序依然满足。
+  \item \textbf{设计上规避}：比如让长期不翻转的时钟门控后的时钟树停在 PMOS 不受 NBTI 压力的状态；关键的模拟电路避免长期偏置在最坏状态。
+\end{itemize}
+
+还有其他可靠性机制，比如栅氧\textbf{经时击穿}（TDDB，time-dependent dielectric breakdown），新人先知道名字即可。
+
+\begin{casestudy}[：Intel Atom C2000 的时钟输出老化问题]
+2017 年初，Intel 在 Atom C2000 系列（面向服务器、网络设备的 SoC）的规格更新中公布了一个勘误（编号 AVR54）：芯片的 LPC 总线时钟输出（LPC\_CLKOUT0 / LPC\_CLKOUT1）可能随着使用时间退化，最终停止工作。按 AnandTech、ServeTheHome 等媒体的报道，问题大约在运行 18 个月以后开始可能出现，概率随时间上升；由于很多系统通过 LPC 总线读取启动固件，时钟一停，系统就无法启动。板级的临时缓解办法是在这些引脚上加一个上拉电阻；Intel 随后推出了修复问题的新步进（C0）。
+
+和本章的联系：这是一个典型的\textbf{晶体管老化导致功能失效}的案例，报道中提到这类退化与温度和使用强度密切相关，温度越高、用得越狠，退化越快。它说明可靠性签核不是“锦上添花”：一颗芯片出厂测试完全正常，几年后才出问题，代价往往比流片前多做一次分析大得多。《签核时序与 ECO》一章里 Intel Cougar Point 芯片组的 SATA 问题，也是“随使用时间逐渐退化”的例子。
+
+来源：AnandTech，“Semi-Critical Intel Atom C2000 SoC Flaw Discovered, Hardware Fix Required”，2017；ServeTheHome 与 CNX Software 的相关报道，2017。
+\end{casestudy}
+
+\section{低功耗手段汇总}
+
+回到公式 $P = \alpha C V^2 f + P_{\text{漏电}}$，每个低功耗手段都在打其中某一项的主意。
+
+\subsection{时钟门控（clock gating）：让 $\alpha$ 变小}
+
+一组寄存器在某段时间不需要更新（比如某个计算单元空闲），就没必要每个周期给它们送时钟。在时钟路径上加一个\textbf{门控单元}，使能为 0 时把时钟关掉，这组寄存器和后面的时钟树都不翻转。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[>=Stealth]
+  \node[draw,minimum width=1.6cm,minimum height=1.1cm,align=center,font=\small] (icg) at (0,0) {ICG\\门控单元};
+  \draw[<-] (icg.west) ++(0,0.25) -- ++(-1.0,0) node[left,font=\small]{CLK};
+  \draw[<-] (icg.west) ++(0,-0.25) -- ++(-1.0,0) node[left,font=\small]{EN};
+  \draw[->] (icg.east) -- ++(1.0,0) node[right,font=\small]{GCLK $\to$ 一组寄存器};
+\end{tikzpicture}
+
+\vspace{3mm}
+\begin{tikztimingtable}[timing/slope=0.1,xscale=2.4,yscale=1.1]
+  \small CLK  & 12{C} \\
+  \small EN   & 4L 4H 4L \\
+  \small GCLK & 4L 4{C} 4L \\
+\end{tikztimingtable}
+\caption{时钟门控：EN 为 0 时 GCLK 不翻转，下游寄存器和时钟树都不耗翻转功耗}
+\label{s7-03:fig-cg}
+\end{figure}
+
+门控单元（ICG，integrated clock gating cell）内部有一个锁存器，保证使能信号只在时钟低电平时变化，不会在 GCLK 上产生毛刺。综合工具能根据 RTL 里“带使能的寄存器”自动插入时钟门控。签核时要检查门控使能的 setup/hold（《签核时序与 ECO》一章的“时钟门控检查”）。
+
+{\sloppy 项目里也用到了它：\code{rtl/impl/asic/} 目录下的 \code{check\_clock\_gate.md} 记录了项目在 \code{tensor\_dot\_core} 上做的一个回归检查，目的是确认时序模型能把时钟正确地传播过时钟门控单元，否则门控之后的寄存器会丢失时钟，相关的建立时间路径会被错误地报成 \code{INF}（不受约束）。这正好说明：时钟门控省电，但也给时序分析带来额外的复杂度。\par}
+
+\subsection{多阈值（multi-$V_{th}$）：降漏电}
+
+同一个功能的单元，库里提供几种阈值电压的版本：低阈值（LVT，快但漏电大）、标准阈值（RVT/SVT）、高阈值（HVT，慢但漏电小）。做法是：\textbf{默认用高阈值或标准阈值，只在时序紧张的关键路径上换成低阈值}。因为大部分路径都有时序余量，这样能在几乎不损失速度的情况下大幅降低漏电。综合和布局布线工具都支持按时序自动选择阈值，《签核时序与 ECO》一章讲的“换阈值 ECO”也是同一个思路。
+
+\subsection{电源关断（power gating）：漏电直接归零}
+
+一个模块长时间不用，干脆把它的电源断掉，漏电就没了。实现方法：在模块的电源和全局电源之间加一排\textbf{电源开关}（header 接 VDD 一侧，或 footer 接 VSS 一侧），由电源管理控制器控制。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm,>=Stealth]
+  \draw[thick] (0,4) -- (8,4) node[right,font=\small]{全局 VDD（常开）};
+  \foreach \x in {2,4,6} {
+    \draw (\x,4) -- (\x,3.6);
+    \draw[fill=gray!20] (\x-0.3,3.0) rectangle (\x+0.3,3.6);
+    \node[font=\scriptsize] at (\x,3.3) {SW};
+    \draw (\x,3.0) -- (\x,2.6);
+  }
+  \draw[thick] (1,2.6) -- (7,2.6) node[right,font=\small]{虚拟 VDD（可关断）};
+  \draw[fill=blue!8,rounded corners] (1,0.6) rectangle (7,2.3);
+  \node[font=\small] at (4,1.75) {可关断的模块};
+  \node[font=\scriptsize] at (4,1.1) {（部分寄存器为保持寄存器 retention）};
+  \draw (4,2.3) -- (4,2.6);
+  \draw[->] (-0.2,3.3) node[left,font=\small,align=right]{电源管理\\控制信号} -- (1.6,3.3);
+  \draw[fill=orange!25] (7.6,1.1) rectangle (8.8,1.8) node[midway,font=\scriptsize]{隔离单元};
+  \draw[->] (7,1.45) -- (7.6,1.45);
+  \draw[->] (8.8,1.45) -- (9.6,1.45) node[right,font=\small]{给常开模块};
+\end{tikzpicture}
+\caption{电源关断：电源开关、虚拟电源、隔离单元和保持寄存器}
+\label{s7-03:fig-pg}
+\end{figure}
+
+电源关断带来一串新问题，每个都有对应的单元：
+
+\begin{itemize}
+  \item 关断模块的输出变成不确定的值，会污染常开模块 $\Rightarrow$ 在输出上加\textbf{隔离单元}（isolation cell），关断时把输出钳位到固定值。
+  \item 关断后寄存器的内容全丢了 $\Rightarrow$ 需要保存状态的用\textbf{保持寄存器}（retention flop），里面有一个接常开电源的小锁存器。
+  \item 上电瞬间大量电流涌入，会让旁边模块的电压掉下来 $\Rightarrow$ 电源开关要分批依次打开。
+  \item 这些电源意图写在 \textbf{UPF}（Unified Power Format，IEEE 1801）文件里，综合、布局布线、验证工具都读它。
+\end{itemize}
+
+\subsection{DVFS：同时降电压和频率}
+
+\textbf{动态电压频率调节}（DVFS，dynamic voltage and frequency scaling）：任务轻的时候，不需要全速运行，就同时\textbf{降低频率和电压}。电压降低以后门变慢，所以频率必须跟着降；但因为功耗和电压是平方关系，省得非常多。
+
+\textbf{算例（示意数字）}：满速 0.9V、800MHz；轻负载时切换到 0.72V、500MHz。动态功耗之比：
+\[
+\frac{P_{\text{轻}}}{P_{\text{满}}} = \left(\frac{0.72}{0.9}\right)^2 \times \frac{500}{800} = 0.64 \times 0.625 = 0.40
+\]
+频率降到 62.5\%，动态功耗却降到 40\%。完成同一份工作需要的时间变长为 $800/500 = 1.6$ 倍，所以\textbf{能量}（功耗 $\times$ 时间）是 $0.40 \times 1.6 = 0.64$，仍然省了 36\%。如果只降频不降压，功耗降到 62.5\%，但时间变成 1.6 倍，能量是 $0.625 \times 1.6 = 1.0$，一点没省（漏电还因为时间更长而多耗了）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=9cm,height=5.2cm,
+  xlabel={电压（V，示意）},ylabel={最高频率（MHz，示意）},
+  xmin=0.6,xmax=1.0,ymin=200,ymax=1000,
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[blue,thick,domain=0.6:1.0,samples=40] {1666.7*x-700};
+  \addplot[only marks,mark=*,red,mark size=2.5pt] coordinates {(0.72,500) (0.81,650) (0.9,800)};
+  \node[font=\small,anchor=west] at (axis cs:0.73,470) {轻负载档};
+  \node[font=\small,anchor=east] at (axis cs:0.895,830) {满速档};
+\end{axis}
+\end{tikzpicture}
+\caption{DVFS 的工作点：每个电压对应一个能安全运行的最高频率（曲线和数值均为示意）}
+\label{s7-03:fig-dvfs}
+\end{figure}
+
+对后端来说，DVFS 意味着\textbf{每个电压—频率档位都是一组签核场景}：每档的时序、IR drop 都要单独签核。这也是《签核时序与 ECO》一章里“场景数”会很多的原因之一。
+
+\subsection{汇总}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lllX}
+\toprule
+手段 & 打的是哪一项 & 主要代价 & 后端要做的事 \\
+\midrule
+时钟门控 & $\alpha$（翻转率） & 门控单元面积、时钟树变复杂 & 插 ICG、做门控时序检查、CTS 考虑门控 \\
+多阈值 & 漏电 & 高阈值单元变慢 & 按时序选阈值、限制 LVT 比例 \\
+电源关断 & 漏电 & 开关面积、隔离/保持单元、唤醒延迟 & 读 UPF、放开关和隔离单元、多电源网络 \\
+DVFS & $V^2$ 和 $f$ & 电压调节器、切换开销 & 每个档位都签核 \\
+多电压域 & $V^2$ & 电平转换器、电源网络更复杂 & 放电平转换器、分电源域 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{backend}
+这一章是签核的最后一块拼图。到这里，第六到第七部分讲完了从布线到流片前的全部检查：布线与设计规则、寄生参数与串扰、签核时序与 ECO、物理验证与形式验证、功耗与可靠性。下一部分《搭建开源后端环境 OpenROAD》开始动手，把这些步骤在开源工具上实际跑一遍。
+\end{backend}
+
+\begin{tryit}
+\begin{enumerate}
+  \item 在 OpenROAD 里对一个布完线的小设计执行 \code{report\_power}，看看翻转、内部、漏电三项各占多少。
+  \item 用 OpenSTA 的 \code{set\_power\_activity -input -activity 0.1} 和 \code{0.3} 分别设置输入翻转率，再报功耗，看看动态功耗怎么变，漏电变不变。
+  \item 用 \code{analyze\_power\_grid -net VDD} 对 sky130hd 的一个小设计做静态 IR 分析，看最大压降是多少。
+\end{enumerate}
+\end{tryit}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{只用默认翻转率就报功耗}。默认值只适合早期估算，签核要用有代表性的真实负载。
+  \item \textbf{只看平均功耗}。动态 IR drop 和电源噪声看的是峰值时刻，平均功耗合格不代表峰值没问题。
+  \item \textbf{低温下查漏电}。漏电随温度指数上升，要在最高温度角下评估。
+  \item \textbf{忽视信号线 EM}。不只电源网络有 EM，强驱动、高频的时钟主干也会超标。
+  \item \textbf{只降频不降压就以为省电了}。完成同样的工作，能耗几乎不变。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 功耗 = 翻转功耗（$\alpha C V^2 f$）+ 短路功耗（与转换时间有关）+ 漏电（与 $V_{th}$、温度指数相关）。
+  \item 翻转率是最关键也最难拿准的输入；VCD 记录每次变化（大，能看峰值），SAIF 记录统计量（小，算平均）。
+  \item 功耗分析的输入：库、网表、SPEF、翻转率、频率和工作条件；输出总功耗和每个单元的电流。
+  \item IR drop 签核分静态和动态；EM 签核检查每段导线和通孔的电流密度。Black 方程：电流密度越大、温度越高，寿命越短。
+  \item $T_{\text{结}} = T_{\text{环境}} + P\theta_{ja}$；温度、漏电、EM、老化互相放大。
+  \item 老化主要有 NBTI（PMOS，导通时间相关，可部分恢复）和 HCI（翻转次数相关）；用余量或老化库签核。
+  \item 低功耗手段：时钟门控、多阈值、电源关断、DVFS、多电压域。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个模块总开关电容 5nF（所有节点电容之和），$V_{DD}=0.8$V，$f=1$GHz，平均翻转率 0.15。翻转功耗是多少？如果电压升到 0.9V，翻转功耗变为多少？
+  \item 你拿到一个 2GB 的 VCD 文件和一个 3MB 的 SAIF 文件，来自同一段仿真。分别能用它们做什么分析？只想得到平均功耗，用哪个？
+  \item 一条电源条带，在 105°C 下按 EM 规则电流密度刚好达标。现在发现最坏情况下这里的电流要增加 40\%。若 $n=2$，寿命变成原来的多少？为了让寿命回到原来水平，导线宽度至少要加宽多少（假设厚度不变、电流均匀）？
+  \item 环境温度 40°C，芯片功耗 15W，热阻 3°C/W。结温是多少？如果工艺允许的最高结温是 105°C，功耗最多能到多少？
+  \item 某个模块 70\% 的时间处于空闲。请分别说明时钟门控和电源关断各能省掉哪部分功耗，各有什么代价。如果它的空闲时间每次只有几十个时钟周期，你选哪种？
+  \item 满速档 1.0V、1GHz；节能档 0.8V、600MHz。完成同一个任务，节能档的动态功耗和动态能耗分别是满速档的多少？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+\[
+P = 0.15 \times 5\,\text{nF} \times 0.8^2 \times 1\,\text{GHz} = 0.15 \times 5\times10^{-9} \times 0.64 \times 10^9 = 0.48\,\text{W}
+\]
+电压升到 0.9V：$P' = P \times (0.9/0.8)^2 = 0.48 \times 1.2656 \approx 0.61$W，增加约 27\%。电压只升了 12.5\%，功耗却升了 27\%，这就是平方关系。实际上电压升高后漏电也会上升，总功耗增加得更多。
+
+\textbf{第 2 题。}
+\begin{itemize}
+  \item \textbf{VCD}：记录了每次信号变化的时间，可以算平均功耗，也可以做\textbf{随时间变化的功耗分析}：找出功耗峰值出现在哪些周期、哪些模块同时翻转，用于动态 IR drop 分析和电源噪声分析。代价是文件大、读入慢。
+  \item \textbf{SAIF}：只有每个信号的翻转次数和 0/1 时间等统计量，只能算\textbf{平均功耗}，看不出某一时刻的峰值。好处是小、快。
+\end{itemize}
+只想要平均功耗，用 SAIF 即可，结果和用 VCD 算的平均值基本一致，但快得多。
+
+\textbf{第 3 题。}
+电流增加 40\%，截面积不变，电流密度 $J$ 变为 1.4 倍。$n=2$ 时：
+\[
+\frac{\text{MTTF}'}{\text{MTTF}} = 1.4^{-2} = \frac{1}{1.96} \approx 0.51
+\]
+寿命大约减半。
+
+要让寿命回到原来水平，电流密度必须回到原值。厚度不变时 $J = I/(W \cdot T)$，电流变成 1.4 倍，宽度也要变成 1.4 倍，即至少\textbf{加宽 40\%}。实际中也可以再加一条并联的条带，或者在通孔处多打几个孔（通孔往往是 EM 的薄弱环节）。
+
+\textbf{第 4 题。}
+结温：$T = 40 + 15 \times 3 = 85$°C。
+
+最大功耗：$40 + P \times 3 \le 105$，得 $P \le 65/3 \approx 21.7$W。
+
+注意这是粗略估算。实际的热点温度比平均结温更高，而且温度升高会让漏电上升，功耗本身也会随温度增加。所以设计时要留出余量，不能把功耗做到 21.7W 的边缘。
+
+\textbf{第 5 题。}
+\begin{itemize}
+  \item \textbf{时钟门控}：空闲时关掉这组寄存器和其下游时钟树的翻转，省掉的是\textbf{动态功耗}（时钟树的翻转，加上寄存器内部的时钟翻转）。漏电照样存在。代价小：只需几个门控单元，开关瞬间完成，下一个周期就能恢复工作。
+  \item \textbf{电源关断}：空闲时整个模块断电，动态和\textbf{漏电}全部省掉。代价大：要加电源开关、隔离单元、保持寄存器；关断和唤醒需要时间（电源要稳定、状态要保存和恢复），还要消耗额外的能量。
+\end{itemize}
+如果每次空闲只有几十个周期，选\textbf{时钟门控}。电源关断的唤醒时间和唤醒能量可能比这几十个周期能省下的漏电还多，得不偿失。电源关断适合长时间的空闲（比如毫秒级以上，手机待机时关掉大部分模块）。
+
+\textbf{第 6 题。}
+动态功耗之比：
+\[
+\left(\frac{0.8}{1.0}\right)^2 \times \frac{600}{1000} = 0.64 \times 0.6 = 0.384
+\]
+完成同一任务需要的时间是 $1000/600 \approx 1.667$ 倍，动态能耗之比：
+\[
+0.384 \times 1.667 = 0.64
+\]
+也就是说，能耗之比就等于电压平方之比 $(0.8/1.0)^2$。这是一个很有用的结论：在完成固定工作量时，动态能耗只和电压的平方有关（每次翻转耗 $CV^2$，翻转次数由任务决定），频率只影响快慢。所以 DVFS 省能量靠的是\textbf{降压}，降频只是降压的必要条件。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+\begin{itemize}
+  \item Neil H. E. Weste, David Money Harris，\textit{CMOS VLSI Design: A Circuits and Systems Perspective}（第 4 版），Addison-Wesley，2010（功耗、可靠性相关章节）
+  \item OpenROAD PDNSim（psm）模块文档：\url{https://openroad.readthedocs.io}
+  \item OpenSTA 仓库：\url{https://github.com/parallaxsw/OpenSTA}
+  \item Antmicro，“Power estimation in OpenROAD using the SAIF wave format in Verilator”：\url{https://antmicro.com/blog/}
+  \item IEEE Std 1801（UPF，统一功耗格式）
+\end{itemize}

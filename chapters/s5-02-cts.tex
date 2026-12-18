@@ -1,0 +1,661 @@
+\chapter{时钟树综合 CTS}
+
+\begin{goal}
+\begin{itemize}
+  \item 明白为什么时钟信号要专门做成一棵“树”
+  \item 认识三种时钟结构：H 树、平衡树、时钟网格，知道各自的优缺点
+  \item 掌握 CTS 的目标：skew、latency（插入延迟）、transition、功耗
+  \item 了解时钟缓冲器与反相器、非默认布线规则 NDR、时钟门控单元在树上的位置
+  \item 理解为什么 CTS 之后会冒出 hold 违例、为什么在这之后才修 hold，以及 useful skew 怎么用
+\end{itemize}
+\end{goal}
+
+到上一章为止，我们一直把时钟当作“理想的”：时钟沿在同一瞬间到达所有触发器，没有延迟、没有偏差（这在 SDC 里叫\textbf{理想时钟}，ideal clock）。现实中这显然不可能：时钟信号要从一个源头出发，走过几毫米的金属线，送到几万甚至几百万个触发器的时钟引脚。怎样把它送得\textbf{又整齐、又干净、又省电}，就是\textbf{时钟树综合}（clock tree synthesis，CTS）要解决的问题。
+
+\section{打个比方：全校同时打上课铃}
+
+学校要让所有教室\textbf{同一时刻}响起上课铃。如果只有一个总控室，用一根电线串到所有教室的铃上：
+\begin{itemize}
+  \item 一个总开关带不动几千个铃（驱动能力不够）；
+  \item 离总控室近的教室先响，远的后响，“同时上课”就成了空话（时钟偏斜）；
+  \item 电线又长又细，信号传到远处已经“软绵绵”的，铃半天响不利索（转换时间太长）。
+\end{itemize}
+聪明的办法是：总控室先通知每栋楼的分控室，分控室再通知每层的楼层控制器，楼层控制器再接到每个教室。而且要\textbf{精心安排每一级线路的长度}，让通知到达每间教室所花的时间都一样。这就是“时钟树”。
+
+\section{为什么时钟要专门做成一棵树}
+
+\subsection{驱动不了：一个源头面对几万个负载}
+
+一个中等规模的模块可能有 5 万个触发器。假设每个触发器时钟引脚的输入电容是 1 fF（示意数字），光是引脚电容就有
+\[
+50\,000 \times 1\ \text{fF} = 50\ \text{pF}
+\]
+再加上把它们连起来的几十毫米导线的电容，总负载可能上百 pF。《延迟从哪来，时序违例怎么修》一章说过，延迟 $\approx R \times C$：任何一个单元直接驱动这么大的负载，转换时间都会长到不可接受。
+
+所以必须\textbf{分级驱动}：源头驱动几个缓冲器，每个缓冲器再驱动几个，一级一级展开，像一棵倒过来的树。
+
+\textbf{例 1}：5 万个触发器，每个时钟缓冲器最多驱动 20 个负载。
+\begin{itemize}
+  \item 最后一级：$50\,000 \div 20 = 2500$ 个缓冲器；
+  \item 往上：$2500 \div 20 = 125$；再往上：$125 \div 20 = 6.25$，取 7；再往上：1 个根缓冲器驱动这 7 个。
+\end{itemize}
+一共 4 级，约 $2500 + 125 + 7 + 1 = 2633$ 个缓冲器。级数约为 $\log_{20} 50\,000 \approx 3.6$，向上取整为 4。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85,buf/.style={draw,fill=orange!30,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.4cm,inner sep=0pt},ff/.style={draw,fill=green!25,minimum width=0.42cm,minimum height=0.32cm,inner sep=0pt}]
+  % left: direct
+  \node[draw,fill=blue!15,font=\scriptsize] (s) at (0,2) {CLK};
+  \foreach \i in {0,...,9} {
+    \node[ff] (f\i) at (3.0,{4.3-\i*0.5}) {};
+    \draw[red!60] (s.east) -- (f\i.west);
+  }
+  \node[font=\small,align=center] at (1.8,-1.4) {(a) 一个源头直接驱动所有触发器：\\负载巨大，近的先到、远的后到};
+  % right: tree
+  \begin{scope}[xshift=7cm]
+    \node[draw,fill=blue!15,font=\scriptsize] (r) at (0,2) {CLK};
+    \node[buf] (b1) at (1.3,3.1) {}; \node[buf] (b2) at (1.3,0.9) {};
+    \draw (r.east) -- (b1.west); \draw (r.east) -- (b2.west);
+    \foreach \k/\y in {1/3.9,2/2.9,3/1.6,4/0.4} {
+      \node[buf] (c\k) at (2.8,\y) {};
+    }
+    \draw (b1.east) -- (c1.west); \draw (b1.east) -- (c2.west);
+    \draw (b2.east) -- (c3.west); \draw (b2.east) -- (c4.west);
+    \foreach \k/\y in {1/3.9,2/2.9,3/1.6,4/0.4} {
+      \foreach \d in {-0.3,0,0.3} {
+        \node[ff] (gg) at (4.4,\y+\d) {};
+        \draw (c\k.east) -- (gg.west);
+      }
+    }
+    \node[font=\small,align=center] at (2.2,-1.4) {(b) 时钟树：逐级分叉，\\每个缓冲器只带少量负载};
+  \end{scope}
+\end{tikzpicture}
+\caption{时钟为什么要做成树（绿色小方块为触发器）}
+\label{s5-02:fig-why-tree}
+\end{figure}
+
+\subsection{对不齐：时钟偏斜吃掉时序余量}
+
+《时钟：latency、skew、jitter、uncertainty》一章介绍过：时钟从源头到某个触发器时钟引脚的延迟叫\textbf{时钟延迟}（clock latency），CTS 里也叫\textbf{插入延迟}（insertion delay）；两个触发器时钟到达时间之差叫\textbf{时钟偏斜}（clock skew）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1]
+  \draw[->] (2.2,0) -- (10,0) node[right,font=\small]{ps};
+  \draw (0,0) -- (1.6,0); \node[font=\small] at (1.9,0) {$\cdots$};
+  \foreach \t in {450,500,550,600} {
+    \pgfmathsetmacro{\x}{(\t-380)/25}
+    \draw (\x,0.08) -- (\x,-0.08) node[below,font=\scriptsize]{\t};
+  }
+  \draw (0.4,0.08) -- (0.4,-0.08) node[below,font=\scriptsize]{0};
+  % source edge at 0
+  \draw[thick] (-0.4,4.7) -- (0.4,4.7) -- (0.4,5.3) -- (1.2,5.3);
+  \node[left,font=\small] at (-0.5,5.0) {源头 CLK};
+  \foreach \n/\t/\y in {FF1/520/3.4,FF2/545/2.5,FF3/530/1.6,FF4/560/0.7} {
+    \pgfmathsetmacro{\xx}{(\t-380)/25}
+    \draw[thick] (\xx-0.8,\y-0.3) -- (\xx,\y-0.3) -- (\xx,\y+0.3) -- (\xx+0.6,\y+0.3);
+    \node[left,font=\small] at (3.5,\y) {\n};
+    \draw[dashed,gray] (\xx,\y-0.3) -- (\xx,0);
+    \node[right,font=\scriptsize] at (\xx+0.6,\y+0.3) {\t};
+  }
+  \draw[<->,red!70!black] (5.6,-0.65) -- (7.2,-0.65);
+  \node[red!70!black,font=\scriptsize,anchor=west] at (7.3,-0.65) {skew $=560-520=40$ ps};
+  \draw[<->,blue!70!black] (0.4,3.95) -- (5.6,3.95) node[midway,below=1pt,font=\scriptsize,fill=white,inner sep=1pt]{FF1 的时钟延迟（latency）= 520 ps（横轴中间有省略）};
+\end{tikzpicture}
+\caption{时钟延迟与时钟偏斜示意（示意数字）：四个触发器的时钟分别在 520、545、530、560 ps 到达，最大偏斜 40 ps}
+\label{s5-02:fig-skew}
+\end{figure}
+
+\textbf{例 2}：如图~\ref{s5-02:fig-skew}，4 个触发器的时钟延迟分别是 520、545、530、560 ps。整个时钟域的\textbf{全局偏斜}（global skew）$= 560 - 520 = 40$ ps。但对时序真正有影响的，是\textbf{有数据通路相连的两个触发器之间的偏斜}（local skew）。比如 FF1 发数据给 FF4：FF4 的时钟晚到 40 ps，相当于给 setup 多了 40 ps，却让 hold 少了 40 ps（第~\ref{s5-02:sec-hold} 节详细算）。
+
+\section{三种时钟结构}
+
+\subsection{H 树（H-tree）}
+
+\textbf{H 树}是一种几何上完全对称的结构：从芯片中心出发，画一个“H”，H 的四个端点再各画一个缩小一半的“H”，如此递归下去（图~\ref{s5-02:fig-htree}）。由于对称，从中心到任何一个末端的\textbf{路径长度完全相等}，所以天然零偏斜（在负载也均匀的前提下）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \draw[gray!50] (0,0) rectangle (8,8);
+  \def\H#1#2#3#4{% center x, y, half-size, color
+    \draw[#4] ({#1-#3},{#2-#3/2}) -- ({#1-#3},{#2+#3/2});
+    \draw[#4] ({#1+#3},{#2-#3/2}) -- ({#1+#3},{#2+#3/2});
+    \draw[#4] ({#1-#3},#2) -- ({#1+#3},#2);
+  }
+  \H{4}{4}{2}{line width=2.6pt,red!70!black}
+  \foreach \cx in {2,6} \foreach \cy in {3,5} {
+    \draw[line width=1.6pt,blue!70!black] ({\cx-1},{\cy-0.5}) -- ({\cx-1},{\cy+0.5});
+    \draw[line width=1.6pt,blue!70!black] ({\cx+1},{\cy-0.5}) -- ({\cx+1},{\cy+0.5});
+    \draw[line width=1.6pt,blue!70!black] ({\cx-1},\cy) -- ({\cx+1},\cy);
+    \foreach \ex in {-1,1} \foreach \ey in {-0.5,0.5} {
+      \pgfmathsetmacro{\px}{\cx+\ex} \pgfmathsetmacro{\py}{\cy+\ey}
+      \draw[green!50!black,line width=0.8pt] (\px-0.5,\py-0.25) -- (\px-0.5,\py+0.25);
+      \draw[green!50!black,line width=0.8pt] (\px+0.5,\py-0.25) -- (\px+0.5,\py+0.25);
+      \draw[green!50!black,line width=0.8pt] (\px-0.5,\py) -- (\px+0.5,\py);
+    }
+  }
+  \fill[black] (4,4) circle (3pt);
+  \node[font=\small,fill=white,inner sep=1pt] at (4,3.6) {时钟入口};
+  \node[font=\small,align=left,anchor=west] at (8.4,6.0) {\textcolor{red!70!black}{第 1 级 H}};
+  \node[font=\small,align=left,anchor=west] at (8.4,5.3) {\textcolor{blue!70!black}{第 2 级 H（缩小一半）}};
+  \node[font=\small,align=left,anchor=west] at (8.4,4.6) {\textcolor{green!50!black}{第 3 级 H}};
+  \node[font=\small,align=left,anchor=west] at (8.4,3.3) {从中心到任一末端，\\路径长度都相同};
+\end{tikzpicture}
+\caption{三级 H 树示意：每一级都是上一级缩小一半的“H”}
+\label{s5-02:fig-htree}
+\end{figure}
+
+H 树的缺点也很明显：它要求触发器\textbf{均匀分布}。真实芯片里，触发器有的地方密、有的地方稀，还有大块的 SRAM 挡着，严格的 H 树会在没有触发器的地方浪费大量导线，在触发器扎堆的地方又不够用。所以实际中 H 树常用于\textbf{时钟树的上层}（把时钟从中心均匀地送到芯片各个区域），下层再用别的方法。
+
+\subsection{平衡树（balanced tree）}
+
+自动 CTS 工具最常建的是\textbf{按实际触发器位置生成的平衡树}：
+\begin{enumerate}
+  \item \textbf{聚类}：把位置相近的触发器分成一簇一簇（每簇几个到几十个）；
+  \item \textbf{建树}：每簇由一个缓冲器驱动，这些缓冲器再聚类、再加上一级缓冲器……一直到根；
+  \item \textbf{平衡}：各分支的延迟不可能天然相等，工具通过调整\textbf{缓冲器尺寸}、\textbf{走线长度}（故意绕一段线）、插入\textbf{延迟缓冲器}、在负载轻的分支上加\textbf{假负载}（dummy load）等手段，把各个末端的时钟延迟拉齐。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85,buf/.style={draw,fill=orange!30,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.38cm,inner sep=0pt},ff/.style={draw,fill=green!25,minimum width=0.32cm,minimum height=0.26cm,inner sep=0pt}]
+  \draw[gray!50] (0,0) rectangle (12,6);
+  \draw[fill=purple!20] (4.6,3.3) rectangle (7.4,5.6); \node[font=\scriptsize] at (6,4.45) {SRAM};
+  % root
+  \node[buf] (r) at (6,1.4) {};
+  \node[font=\scriptsize,below] at (6,1.1) {根};
+  % cluster A dense left-top
+  \node[buf] (a) at (2.2,4.0) {};
+  \foreach \x/\y in {1.0/4.9,1.5/5.3,1.2/4.4,0.8/3.6,1.7/3.3,2.9/5.0,3.2/4.5,2.7/3.2} {
+    \node[ff] (fa) at (\x,\y) {}; \draw[gray] (a) -- (fa);
+  }
+  % cluster B sparse right
+  \node[buf] (b) at (10.0,3.8) {};
+  \foreach \x/\y in {10.8/4.6,9.4/4.8,11.0/3.0} {
+    \node[ff] (fb) at (\x,\y) {}; \draw[gray] (b) -- (fb);
+  }
+  % dummy load on B
+  \node[draw,fill=gray!40,minimum size=0.25cm,inner sep=0pt] (dl) at (10.5,2.6) {};
+  \draw[gray] (b) -- (dl);
+  \node[font=\scriptsize,anchor=west] at (10.8,2.3) {假负载};
+  % cluster C bottom left
+  \node[buf] (c) at (2.6,1.4) {};
+  \foreach \x/\y in {1.2/1.0,1.6/1.9,3.4/0.7,3.6/2.0,2.4/0.5} {
+    \node[ff] (fc) at (\x,\y) {}; \draw[gray] (c) -- (fc);
+  }
+  % connections from root
+  \draw[thick,red!70!black] (r) -- (4.2,1.4) -- (4.2,4.0) -- (a);
+  \draw[thick,red!70!black] (r) -- (c);
+  % delay buffer inserted on C branch
+  \node[buf,fill=yellow!50] (d) at (4.3,1.4) {};
+  \node[font=\scriptsize,below] at (4.3,1.1) {延迟缓冲器};
+  \draw[thick,red!70!black] (r) -- (8.2,1.4) -- (8.2,3.8) -- (b);
+\end{tikzpicture}
+\caption{平衡树示意：按触发器位置聚类，各簇由缓冲器驱动；离根近的分支插入延迟缓冲器，负载轻的分支加假负载，使各末端延迟相等}
+\label{s5-02:fig-balanced}
+\end{figure}
+
+\subsection{时钟网格（clock mesh）}
+
+\textbf{时钟网格}是另一种思路：在芯片上方铺一张横竖交织的金属网，网上所有交叉点\textbf{短接在一起}，由一棵（通常是 H 形的）树从很多点同时驱动这张网，触发器再用很短的线就近接到网上（图~\ref{s5-02:fig-mesh}）。
+
+因为整张网是连在一起的，某一点稍微早一点、晚一点，都会被周围“拉平”，所以网格对\textbf{工艺偏差、电压波动、负载不均}都不敏感，偏斜非常小。代价是：大量金属线一直在充放电，\textbf{功耗很大}；网格本身占大量布线资源；而且网格里多个驱动器同时驱动同一张网，分析起来需要电路级仿真，普通的 STA 不够用。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85,ff/.style={draw,fill=green!25,minimum width=0.3cm,minimum height=0.24cm,inner sep=0pt}]
+  % mesh
+  \foreach \x in {1,2.5,...,10} \draw[blue!60,line width=1.4pt] (\x,0.6) -- (\x,6.4);
+  \foreach \y in {0.6,2.05,...,6.4} \draw[blue!60,line width=1.4pt] (1,\y) -- (10,\y);
+  % driving tree (H) with drivers
+  \draw[red!70!black,line width=2pt] (3.25,2.05) -- (3.25,4.95);
+  \draw[red!70!black,line width=2pt] (7.75,2.05) -- (7.75,4.95);
+  \draw[red!70!black,line width=2pt] (3.25,3.5) -- (7.75,3.5);
+  \foreach \x/\y in {3.25/2.05,3.25/4.95,7.75/2.05,7.75/4.95} {
+    \node[draw,fill=orange!40,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.42cm,inner sep=0pt,rotate=-90] at (\x,\y) {};
+  }
+  \fill[black] (5.5,3.5) circle (3pt);
+  % ffs with stubs
+  \foreach \x/\y/\gx/\gy in {1.6/1.2/1/1.2,4.0/5.6/4.0/6.4,6.2/1.3/6.25/0.6,8.8/2.6/8.5/2.05,9.4/5.4/10/5.4,2.0/4.3/2.5/4.3,5.0/2.7/5.5/2.7} {
+    \node[ff] at (\x,\y) {};
+    \draw[green!50!black] (\x,\y) -- (\gx,\gy);
+  }
+  \node[font=\small,anchor=west] at (10.4,5.8) {\textcolor{blue!60}{网格：所有交叉点短接}};
+  \node[font=\small,anchor=west] at (10.4,4.6) {\textcolor{red!70!black}{驱动树 + 多个驱动器}};
+  \node[font=\small,anchor=west] at (10.4,3.4) {\textcolor{green!50!black}{触发器用短线就近接网}};
+\end{tikzpicture}
+\caption{时钟网格示意：一棵树从多点驱动一张短接的金属网}
+\label{s5-02:fig-mesh}
+\end{figure}
+
+\subsection{三者对比}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lXXX}
+\toprule
+ & H 树 & 平衡树（CTS 工具常用） & 时钟网格 \\
+\midrule
+偏斜 & 负载均匀时很小 & 小，靠工具平衡 & 最小，且对偏差不敏感 \\
+功耗 & 中 & 最低 & 最高 \\
+布线资源 & 中，空白处有浪费 & 最少 & 最多 \\
+对触发器分布的要求 & 要求均匀 & 无要求 & 无要求 \\
+分析难度 & 普通 STA & 普通 STA & 需要电路级仿真 \\
+典型用途 & 树的上层 & 绝大多数 ASIC 模块 & 高频 CPU 核 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+实际的高性能芯片常常把几种结构\textbf{混合}使用：上层用 H 树或平衡树把时钟均匀送到各区域，下层用网格或局部平衡树。
+
+\begin{casestudy}[：IBM 的“树驱动网格”时钟]
+IBM 的 P.~J.~Restle 等人在 2001 年《IEEE Journal of Solid-State Circuits》上发表了论文 “A Clock Distribution Network for Microprocessors”，描述了一种用在多款微处理器上的全局时钟策略：\textbf{由带缓冲器、可调的多级树（或类似树的网络）驱动，最后一级的所有树一起驱动一张覆盖芯片大部分面积的公共网格}。这正是本节“树 + 网格”的混合结构，兼得树的低延迟和网格的低偏斜。
+
+论文提到，这个互连网络包含约 6 米长的导线、建模时有约 5 万个元件，需要专门的方法来调节各段树的线宽线长；在大型微处理器芯片上实测到的全局时钟偏斜低至 \textbf{22 ps}。Restle 等人还在 ISSCC 2002 上发表了 “The Clock Distribution of the POWER4 Microprocessor”，介绍这一思路在 IBM POWER4 处理器上的应用。
+
+对我们的启示：时钟网格虽然耗电、费线，但在追求极致频率的 CPU 核里，用它换取对偏差的“免疫力”是值得的。
+来源：P.~J.~Restle 等，IEEE JSSC, 2001（IBM Research 论文页面）；P.~J.~Restle 等，ISSCC 2002。
+\end{casestudy}
+
+\begin{casestudy}[：Intel Montecito（双核安腾）为什么不用网格]
+Intel 在 ISSCC 2005 上发表了双核安腾处理器 Montecito 的时钟分布方案（Mahoney 等，“Clock Distribution on a Dual-Core, Multi-Threaded Itanium-Family Processor”）。这颗芯片 die 尺寸为 21.5 mm $\times$ 27.7 mm，时钟频率可在 100 MHz 到 2.5 GHz 之间变化。论文中的几个要点：
+\begin{itemize}
+  \item 时钟分布分为\textbf{四段}，每段的结构针对其用途：第一段是从 PLL 出发、20 mm 长的低摆幅差分走线；第二段送到各个二级时钟缓冲器（SLCB）；第三段从 SLCB 送到局部时钟缓冲器；第四段（时钟门控单元之后）由各电路设计者负责。
+  \item 对第三段，论文明确写道：很多同期设计在这一层用\textbf{网格}，网格的偏斜非常低，但有两个主要缺点——\textbf{金属资源和功耗}。所以他们改用\textbf{RLC 匹配的树}，用自研工具通过调节线宽和间距来平衡延迟。一个典型的 SLCB 驱动约 400 个局部时钟缓冲器，分布在约 200 个位置。
+  \item 为了消除工艺、电压、温度变化带来的偏斜，芯片里还有一套\textbf{区域主动去偏斜系统}（RAD）：相位比较器持续比较不同区域的时钟，自动调节 SLCB 里分辨率 1 ps 的延迟线。
+  \item 每个局部时钟缓冲器还可以通过扫描链额外加入最多 70 ps 的延迟（8 ps 一档），用于流片后调试和绕过慢路径。
+  \item 最终，整个时钟网络的总偏斜控制在 \textbf{10 ps 以内}，从 PLL 到锁存器 30 mm 长的时钟路径功耗不到 25 W。
+\end{itemize}
+这个案例和 IBM 的方案正好形成对照：\textbf{同样追求低偏斜，一家选择网格，一家选择精心匹配的树加主动校正}，取舍的关键就是功耗和布线资源。
+来源：P.~Mahoney, E.~Fetzer, B.~Doyle, S.~Naffziger，ISSCC 2005，论文 16.1。
+\end{casestudy}
+
+\section{CTS 的目标}
+
+CTS 不是只追求一个指标，而是要同时兼顾好几个：
+
+\begin{enumerate}
+  \item \textbf{偏斜（skew）小}：有时序关系的触发器之间，时钟到达时间尽量一致。
+  \item \textbf{插入延迟（latency）短}：时钟树越深、延迟越长，受工艺偏差、电压波动影响的“路程”就越长（《工艺角、片上偏差与时序修复》一章讲过，片上偏差 OCV 会按路径长度放大不确定性）。而且时钟树的发起支路和捕获支路越长，二者分开的部分越多，偏差越大。
+  \item \textbf{转换时间（transition）好}：时钟沿要陡。沿太缓，触发器的 clk$\to$Q 延迟会变大、对噪声更敏感，还会增加短路功耗。工具会按约束（如 \code{set\_max\_transition}）限制时钟线上的转换时间。
+  \item \textbf{功耗低}：时钟网络每个周期都要翻转两次（一上一下），是芯片里\textbf{最“勤快”的网络}，常占动态功耗的很大一部分。
+\end{enumerate}
+
+\textbf{例 3（时钟功耗）}：动态功耗 $P = \alpha C V^2 f$，其中 $\alpha$ 是活动因子。数据信号平均每个周期翻转的概率可能只有百分之十几，而时钟每个周期必定完整地充放电一次（$\alpha = 1$）。设某模块时钟网络总电容（导线 + 缓冲器 + 触发器时钟引脚）为 200 pF，电压 0.9 V，频率 800 MHz（示意数字）：
+\[
+P = 1 \times 200\ \text{pF} \times (0.9\ \text{V})^2 \times 800\ \text{MHz} \approx 130\ \text{mW}
+\]
+光是时钟树就要 130 mW。这就是为什么要做时钟门控（第~\ref{s5-02:sec-icg} 节），也是网格结构耗电大的原因（网格把总电容 $C$ 大大增加了）。
+
+这几个目标互相牵制：要偏斜小，可能要加延迟缓冲器，于是延迟和功耗上升；要转换时间好，就要用大缓冲器或多插缓冲器，功耗又上去了。
+
+\section{时钟缓冲器与反相器}
+
+\subsection{专用的时钟单元}
+
+单元库里通常有专门的\textbf{时钟缓冲器}（clock buffer，名字里常带 CLKBUF、CKB 等）和\textbf{时钟反相器}（clock inverter）。和普通缓冲器比，它们的\textbf{上升和下降延迟更对称}、驱动更强，以保证时钟的占空比不被扭曲。综合和布局阶段通常会用 \code{set\_dont\_use} 禁止普通逻辑使用这些单元，把它们留给 CTS。OpenROAD 里用 \code{clock\_tree\_synthesis -buf\_list} 指定 CTS 可以用哪些缓冲器。
+
+\subsection{用反相器还是缓冲器}
+
+一个缓冲器其实是两个反相器串起来。有的 CTS 流程更喜欢直接用\textbf{反相器}搭树：
+\begin{itemize}
+  \item 同样的级数，反相器树的单元更小、延迟更短、功耗更低；
+  \item 反相器每级把上升沿变成下降沿、下降沿变成上升沿，上升和下降延迟的微小不对称会\textbf{在相邻两级之间互相抵消}；而缓冲器树里，每级的不对称是同方向累积的，几级下来时钟的高电平时间可能被明显拉长或压短（\textbf{占空比失真}，duty cycle distortion）。
+\end{itemize}
+代价是：反相器树要保证到达每个触发器的路径上反相器个数都是偶数（或者都是奇数，并在逻辑上处理），否则有的触发器会收到反相的时钟。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.95]
+  \node[font=\small,anchor=east] at (-0.2,3.0) {源头};
+  \draw[thick] (0,2.6) -- (1,2.6) -- (1,3.4) -- (3,3.4) -- (3,2.6) -- (5,2.6) -- (5,3.4) -- (7,3.4) -- (7,2.6) -- (8,2.6);
+  \node[font=\small,anchor=east] at (-0.2,1.5) {4 级缓冲器后};
+  \draw[thick,red!70!black] (0,1.1) -- (1.4,1.1) -- (1.4,1.9) -- (3.15,1.9) -- (3.15,1.1) -- (5.4,1.1) -- (5.4,1.9) -- (7.15,1.9) -- (7.15,1.1) -- (8,1.1);
+  \draw[<->,red!70!black] (1.4,2.1) -- (3.15,2.1) node[midway,above,font=\scriptsize]{高电平变短};
+  \node[font=\small,anchor=east] at (-0.2,0.0) {4 级反相器后};
+  \draw[thick,blue!70!black] (0,-0.4) -- (1.4,-0.4) -- (1.4,0.4) -- (3.4,0.4) -- (3.4,-0.4) -- (5.4,-0.4) -- (5.4,0.4) -- (7.4,0.4) -- (7.4,-0.4) -- (8,-0.4);
+  \draw[<->,blue!70!black] (1.4,0.6) -- (3.4,0.6) node[midway,above,font=\scriptsize]{占空比保持 50\%};
+  \node[font=\scriptsize,align=left,anchor=west] at (8.3,1.5) {每级上升比下降慢一点，\\同方向累积};
+  \node[font=\scriptsize,align=left,anchor=west] at (8.3,0.0) {相邻两级的不对称\\互相抵消};
+\end{tikzpicture}
+\caption{占空比失真示意（夸大画法）：缓冲器树的上升/下降不对称会累积，反相器树会逐级抵消}
+\label{s5-02:fig-duty}
+\end{figure}
+
+\section{时钟线的非默认布线规则 NDR}
+
+普通信号线按工艺的\textbf{默认规则}（最小线宽、最小间距）布线。时钟线太重要了，通常给它单独定一套\textbf{非默认规则}（non-default rule，NDR）：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \foreach \i/\t in {0/(a) 默认规则,1/(b) 加宽,2/(c) 加间距,3/(d) 屏蔽} {
+    \node[font=\small] at (\i*3.6+1.3,-0.6) {\t};
+  }
+  % (a)
+  \fill[gray!50] (0.2,0) rectangle (0.5,2); \fill[red!70] (1.1,0) rectangle (1.4,2); \fill[gray!50] (2.0,0) rectangle (2.3,2);
+  % (b)
+  \begin{scope}[xshift=3.6cm]
+    \fill[gray!50] (0.0,0) rectangle (0.3,2); \fill[red!70] (0.9,0) rectangle (1.5,2); \fill[gray!50] (2.1,0) rectangle (2.4,2);
+  \end{scope}
+  % (c)
+  \begin{scope}[xshift=7.2cm]
+    \fill[gray!50] (-0.3,0) rectangle (0.0,2); \fill[red!70] (1.15,0) rectangle (1.45,2); \fill[gray!50] (2.6,0) rectangle (2.9,2);
+    \draw[<->] (0.0,2.2) -- (1.15,2.2) node[midway,above,font=\scriptsize]{2 倍间距};
+  \end{scope}
+  % (d)
+  \begin{scope}[xshift=10.8cm]
+    \fill[blue!50] (0.5,0) rectangle (0.8,2); \fill[red!70] (1.1,0) rectangle (1.4,2); \fill[blue!50] (1.7,0) rectangle (2.0,2);
+    \node[font=\scriptsize,blue!60!black,align=center] at (1.25,2.4) {两侧是 VDD/VSS\\屏蔽线};
+  \end{scope}
+  \node[font=\scriptsize,red!70!black,anchor=west] at (0,-1.2) {红色 = 时钟线；灰色 = 普通信号线};
+\end{tikzpicture}
+\caption{时钟线常用的三种非默认规则（剖面俯视示意）}
+\label{s5-02:fig-ndr}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{加宽}（double width）：线宽加倍，电阻减半，延迟和转换时间变小，也更不怕电迁移（时钟线翻转最频繁）。
+  \item \textbf{加间距}（double spacing）：和邻居离远一点，耦合电容变小。时钟线一旦被旁边的信号线“串扰”，时钟沿就会抖动、提前或推迟（见《寄生参数与信号完整性》一章）。
+  \item \textbf{屏蔽}（shielding）：在时钟线两侧各布一条接电源或地的线，把它和其他信号隔开。效果最好，但最占资源。
+\end{itemize}
+
+NDR 很占布线资源，所以通常只用在时钟树的\textbf{上层}（主干，线长、负载大、影响面广），最底层连接触发器的那一小段线一般用默认规则。OpenROAD 的 \code{clock\_tree\_synthesis -apply\_ndr} 有四种策略：\code{none}、\code{root\_only}（只对根部主干）、\code{half}（从根往下前一半的层级）、\code{full}（所有层级），对选中的时钟线施加 2 倍间距的规则，且都不包括最底层的叶子线；默认是 \code{half}。
+
+\section{时钟门控单元在树上的位置}
+\label{s5-02:sec-icg}
+
+\textbf{时钟门控}（clock gating）是省时钟功耗最有效的办法：一组寄存器如果这个周期不需要更新（比如使能信号为 0），就干脆把送给它们的时钟关掉，这一段时钟树和这些触发器都不翻转。综合工具会自动插入\textbf{集成时钟门控单元}（integrated clock gating cell，ICG），它内部是一个锁存器加一个与门，保证关断时钟时不会产生毛刺。
+
+ICG 本身就是时钟树的一部分：时钟进入 ICG，从 ICG 出来再驱动它后面的子树。它放在树的哪个位置，是一个权衡：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.82,buf/.style={draw,fill=orange!30,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.36cm,inner sep=0pt},icg/.style={draw,fill=red!25,minimum width=0.55cm,minimum height=0.4cm,font=\tiny,inner sep=0pt},ff/.style={draw,fill=green!25,minimum width=0.3cm,minimum height=0.24cm,inner sep=0pt}]
+  % (a) ICG near root
+  \node[draw,fill=blue!15,font=\scriptsize] (r) at (0,2) {CLK};
+  \node[icg] (g) at (1.4,2) {ICG};
+  \draw (r) -- (g);
+  \foreach \i/\y in {1/3.2,2/2.0,3/0.8} {
+    \node[buf,fill=gray!20] (b\i) at (3.0,\y) {};
+    \draw[gray] (g.east) -- (b\i.west);
+    \foreach \d in {-0.25,0,0.25} { \node[ff,fill=gray!20] (f) at (4.5,\y+\d) {}; \draw[gray] (b\i.east) -- (f.west); }
+  }
+  \node[font=\small,align=center] at (2.4,-0.6) {(a) ICG 靠近根部：\\关掉时整棵子树都不翻转，省电最多};
+  % (b) ICG near leaves
+  \begin{scope}[xshift=7.6cm]
+    \node[draw,fill=blue!15,font=\scriptsize] (r2) at (0,2) {CLK};
+    \foreach \i/\y in {1/3.2,2/2.0,3/0.8} {
+      \node[buf] (c\i) at (1.4,\y) {};
+      \draw (r2.east) -- (c\i.west);
+      \node[icg] (h\i) at (2.9,\y) {ICG};
+      \draw (c\i.east) -- (h\i.west);
+      \foreach \d in {-0.25,0,0.25} { \node[ff,fill=gray!20] (f) at (4.5,\y+\d) {}; \draw[gray] (h\i.east) -- (f.west); }
+    }
+    \node[font=\small,align=center] at (2.4,-0.6) {(b) ICG 靠近叶子：\\上游缓冲器照样翻转，省电较少};
+  \end{scope}
+  \node[font=\scriptsize,gray] at (6.1,3.9) {灰色 = 门控关闭时不翻转的部分};
+\end{tikzpicture}
+\caption{ICG 放在时钟树上不同位置的对比}
+\label{s5-02:fig-icg}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{靠近根部}（图~\ref{s5-02:fig-icg}(a)）：关掉时，ICG 后面的整棵子树（所有缓冲器和线）都不翻转，省电最多。但 ICG 的使能信号是普通逻辑产生的，它必须在 ICG 的时钟沿之前到达（ICG 也有自己的 setup 检查）。ICG 越靠近根，它的时钟到得越\textbf{早}，而产生使能信号的寄存器时钟在叶子处、到得晚，使能路径可用的时间就被压缩了，\textbf{时序更紧}。
+  \item \textbf{靠近叶子}（图~\ref{s5-02:fig-icg}(b)）：使能信号的时序宽松，但上游的缓冲器还在翻转，省电少一些。
+\end{itemize}
+
+CTS 工具要\textbf{穿过 ICG 平衡延迟}：ICG 后面的触发器和没有门控的触发器，时钟到达时间也要对齐。OpenROAD 的 \code{clock\_tree\_synthesis -balance\_levels} 选项就是让工具在经过门控单元、反相器这类非寄存器单元时，尽量保持各分支的层级数相近。
+
+\section{CTS 之后为什么会冒出 hold 违例}
+\label{s5-02:sec-hold}
+
+\subsection{从理想时钟到传播时钟}
+
+在 CTS 之前，时序分析用的是\textbf{理想时钟}：所有触发器的时钟同时到达（偏斜为 0），或者只用 \code{set\_clock\_latency}、\code{set\_clock\_uncertainty} 给一个估计值。CTS 之后，时钟树真实存在了，就要切换成\textbf{传播时钟}（propagated clock），让 STA 沿着真实的时钟树计算每个触发器的时钟延迟。在 SDC 里用 \code{set\_propagated\_clock [all\_clocks]}。
+
+这一切换，经常会让一批原本没问题的路径出现 \textbf{hold 违例}。
+
+\subsection{算一算}
+
+回忆《STA 基础：时序路径与 setup/hold》一章的 hold 检查：数据不能太快，新数据必须在捕获触发器的\textbf{同一个时钟沿之后、保持时间之后}才到达。考虑时钟偏斜后：
+\[
+\text{hold slack} = \underbrace{(\text{发起时钟延迟} + \text{数据路径最短延迟})}_{\text{数据到达时间}} - \underbrace{(\text{捕获时钟延迟} + \text{保持时间})}_{\text{要求时间}}
+\]
+
+\textbf{例 4}：FF1 发数据给 FF2，中间只有很短的一段逻辑。clk$\to$Q 30 ps，数据路径 10 ps，合计 40 ps；FF2 的保持时间 15 ps（示意数字）。
+
+\begin{itemize}
+  \item \textbf{CTS 前（理想时钟）}：两个触发器的时钟延迟都是 0。
+  到达时间 $= 0 + 40 = 40$ ps，要求时间 $= 0 + 15 = 15$ ps，hold slack $= +25$ ps，没问题。
+  \item \textbf{CTS 后（传播时钟）}：FF1 的时钟延迟 500 ps，FF2 在树的另一支、延迟 560 ps。
+  到达时间 $= 500 + 40 = 540$ ps，要求时间 $= 560 + 15 = 575$ ps，hold slack $= 540 - 575 = -35$ ps，\textbf{违例}！
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1]
+  \draw[->] (0,0) -- (11.5,0) node[right,font=\small]{ps};
+  \foreach \t in {500,520,540,560,580} {
+    \pgfmathsetmacro{\x}{(\t-480)/10}
+    \draw (\x,0.08) -- (\x,-0.08) node[below,font=\scriptsize]{\t};
+  }
+  % FF1 clock edge at 500
+  \draw[thick] (0.6,2.8) -- (2,2.8) -- (2,3.4) -- (3,3.4);
+  \node[left,font=\small] at (0.5,3.1) {FF1 时钟（500）};
+  % data change at 540
+  \draw[thick] (0.6,1.9) -- (5.8,1.9) -- (6.2,2.3) -- (11,2.3);
+  \draw[thick] (0.6,2.3) -- (5.8,2.3) -- (6.2,1.9) -- (11,1.9);
+  \node[left,font=\small] at (0.5,2.1) {FF2 的 D（540 变）};
+  % FF2 clock at 560
+  \draw[thick] (0.6,0.8) -- (8,0.8) -- (8,1.4) -- (9,1.4);
+  \node[left,font=\small] at (0.5,1.1) {FF2 时钟（560）};
+  % hold window 560..575
+  \fill[red!20,opacity=0.8] (8,0.3) rectangle (9.5,2.6);
+  \node[font=\scriptsize,red!70!black,align=center] at (8.75,2.95) {要求数据在此窗口内\\保持不变（到 575）};
+  \draw[->,red!70!black,thick] (6,0.45) -- (7.9,0.45);
+  \node[font=\scriptsize,red!70!black,align=center,anchor=north] at (5.4,-0.45) {新数据 540 就到了，比 575 早 35 ps};
+\end{tikzpicture}
+\caption{例 4 的 hold 违例示意：捕获时钟晚到 60 ps，新数据在保持窗口内就冲了进来}
+\label{s5-02:fig-hold}
+\end{figure}
+
+道理很直观：捕获触发器 FF2 的时钟\textbf{比发起触发器晚到了 60 ps}，而数据只要 40 ps 就跑到了，FF2 还没来得及“锁住”旧数据，新数据就冲进来了。前一章提到的扫描链重排后的短路径，正是这类问题的高发区：相邻扫描触发器之间几乎没有逻辑，数据延迟极短。
+
+\subsection{为什么在 CTS 之后才修 hold}
+
+\begin{enumerate}
+  \item \textbf{CTS 之前修不准}。hold 违例主要由时钟偏斜引起，理想时钟下偏斜是 0 或一个估计值，修多了白白浪费面积，修少了 CTS 后照样违例。只有时钟树建好了，偏斜才是真实的。
+  \item \textbf{先 setup 后 hold}。修 hold 的办法是在短路径上\textbf{插延迟单元}（让数据慢一点），这会占用这条路径的 setup 余量。所以先把 setup 修好，再在不破坏 setup 的前提下修 hold。OpenROAD 的 \code{repair\_timing} 文档也明确写着：先修 setup、再修 hold；并且修 hold 时默认不会插入导致 setup 违例的缓冲器（除非加 \code{-allow\_setup\_violations}）。
+  \item \textbf{布线后还要再看}。布线后线的寄生参数更准，可能还会冒出少量新的 hold 问题，签核前要再修一轮。
+\end{enumerate}
+
+\section{CTS 后的优化}
+
+CTS 插入了成千上万个时钟缓冲器，它们要占位置，于是会把一些普通单元挤开，所以 CTS 之后要\textbf{重新合法化}（再跑一次 \code{detailed\_placement}），并基于真实的时钟延迟\textbf{重新做时序优化}：
+\begin{itemize}
+  \item \textbf{修 setup}：时钟偏斜可能让某些路径的 setup 变紧，需要换大单元、插缓冲器、调整逻辑；
+  \item \textbf{修 hold}：在 hold 违例的短路径上插延迟单元或换成更慢的单元；
+  \item \textbf{修时钟树本身}：检查时钟线的转换时间、电容是否超标，长线是否需要额外的缓冲器。
+\end{itemize}
+
+ORFS 的 CTS 阶段脚本 \code{flow/scripts/cts.tcl} 正是这个顺序：
+\begin{lstlisting}[language=Tcl]
+repair_clock_inverters          ;# 把时钟路径上的反相器复制到各负载旁
+clock_tree_synthesis -sink_clustering_enable -repair_clock_nets
+detailed_placement              ;# 时钟缓冲器插入后重新合法化
+estimate_parasitics -placement
+repair_timing                   ;# 先修 setup，再修 hold（脚本中经由辅助函数调用）
+detailed_placement
+check_placement -placeable -verbose
+\end{lstlisting}
+（为了便于阅读，这里简化了脚本中的环境变量判断和辅助函数，命令本身都来自 OpenROAD。）
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[st/.style={draw,thick,rounded corners,minimum width=2.4cm,minimum height=0.9cm,font=\small,align=center}]
+  \node[st,fill=blue!6] (a) at (0,0) {布局完成\\（理想时钟）};
+  \node[st,fill=orange!15] (b) at (3.3,0) {CTS\\建时钟树};
+  \node[st,fill=green!10] (c) at (6.6,0) {重新合法化\\切换传播时钟};
+  \node[st,fill=red!10] (d) at (9.9,0) {修 setup\\再修 hold};
+  \node[st,fill=gray!10] (e) at (13.0,0) {布线};
+  \draw[->,thick] (a) -- (b); \draw[->,thick] (b) -- (c); \draw[->,thick] (c) -- (d); \draw[->,thick] (d) -- (e);
+\end{tikzpicture}
+\caption{CTS 前后的流程}
+\label{s5-02:fig-flow}
+\end{figure}
+
+\section{useful skew：把偏斜变成工具}
+
+前面一直在说偏斜是“坏东西”。但仔细看 setup 和 hold 的公式就会发现：\textbf{捕获时钟晚到，setup 变松、hold 变紧；发起时钟晚到，则相反}。如果某条路径 setup 不够、而它后面那条路径 setup 有富余，我们就可以\textbf{故意}让中间那个触发器的时钟晚到一点，把后一级的富余“借”给前一级。这就是 \textbf{useful skew}（有用偏斜，也叫 clock skew scheduling）。
+
+\textbf{例 5}：三个触发器 FF1 $\to$ FF2 $\to$ FF3 串成两级流水线，时钟周期 1.00 ns。为简单起见，忽略 setup 时间和 clk$\to$Q（都算进路径延迟里）。
+
+\begin{center}
+\begin{tabular}{lcc}
+\toprule
+ & 路径延迟 & 零偏斜时的 setup slack \\
+\midrule
+FF1 $\to$ FF2 & 1.10 ns & $1.00 - 1.10 = -0.10$ ns \bad \\
+FF2 $\to$ FF3 & 0.80 ns & $1.00 - 0.80 = +0.20$ ns \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+现在让 FF2 的时钟\textbf{晚到 0.15 ns}（FF1、FF3 不变）：
+\begin{itemize}
+  \item FF1 $\to$ FF2：捕获沿晚了 0.15，可用时间 $1.00 + 0.15 = 1.15$ ns，slack $= 1.15 - 1.10 = +0.05$ ns \ok；
+  \item FF2 $\to$ FF3：发起沿晚了 0.15，可用时间 $1.00 - 0.15 = 0.85$ ns，slack $= 0.85 - 0.80 = +0.05$ ns \ok。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=1]
+  \draw[->] (0,0) -- (12,0) node[right,font=\small]{ns};
+  \foreach \t in {0,0.5,1,1.5,2} \draw ({\t*5+0.5},0.08) -- ({\t*5+0.5},-0.08) node[below,font=\scriptsize]{\t};
+  % edges
+  \foreach \t/\y/\n/\c in {0/2.6/FF1/black,1.15/1.7/FF2/red!70!black,2/0.8/FF3/black} {
+    \pgfmathsetmacro{\x}{\t*5+0.5}
+    \draw[thick,\c] (\x,\y-0.25) -- (\x,\y+0.25);
+    \node[left,font=\small] at (0.3,\y) {\n};
+  }
+  \draw[thick,red!70!black] (5.5,1.45) -- (5.5,1.95);
+  \draw[red!70!black,dashed] (5.5,1.7) -- (6.25,1.7);
+  \node[font=\scriptsize,red!70!black,anchor=north] at (5.9,1.45) {+0.15};
+  % FF1 also edge at 1, FF2 edge at 0.15 (not drawn for clarity)
+  \draw[thick] (5.5,2.35) -- (5.5,2.85);
+  \draw[thick,red!70!black] (1.25,1.45) -- (1.25,1.95);
+  % data path arrows
+  \draw[->,thick,blue!70!black] (0.5,2.2) -- node[above,font=\scriptsize,pos=0.45]{FF1$\to$FF2：1.10 ns} (6.0,2.2);
+  \draw[->,thick,blue!70!black] (6.25,1.25) -- node[above,font=\scriptsize]{FF2$\to$FF3：0.80 ns} (10.25,1.25);
+  \node[font=\scriptsize,align=left,anchor=west] at (10.6,1.7) {FF2 的时钟\\整体推迟 0.15};
+\end{tikzpicture}
+\caption{例 5 的 useful skew 示意：FF2 的时钟沿（红色）从 0、1.00 推迟到 0.15、1.15，两段路径都满足 setup}
+\label{s5-02:fig-useful}
+\end{figure}
+
+两段都满足了，而且\textbf{一个逻辑门都没改}。实际工程中 useful skew 的应用：
+\begin{itemize}
+  \item 修那些用常规方法（换单元、插缓冲器）修不动的 setup 违例，尤其是\textbf{寄存器到 SRAM、SRAM 到寄存器}的路径：SRAM 的 clk$\to$Q 往往很大，给它的时钟提早一点就能救回不少；
+  \item 平衡流水线前后级的逻辑深度不均；
+  \item 有意错开大量触发器的翻转时刻，降低动态 IR drop 的峰值（见《电源网络与 IR drop》一章）。
+\end{itemize}
+
+注意代价：在例 5 里，FF2 时钟晚到 0.15 ns，FF1 $\to$ FF2 的 \textbf{hold 就紧了 0.15 ns}；FF2 $\to$ FF3 的 hold 则松了 0.15 ns。如果 FF1 到 FF2 之间还有别的很短的路径，就可能要插延迟单元修 hold。所以 useful skew 要\textbf{同时检查 setup 和 hold}，这也是它通常交给工具自动计算的原因。OpenROAD 的 \code{clock\_tree\_synthesis} 提供 \code{-useful\_skew} 选项：在平衡延迟之后增加一轮，用延迟缓冲器去实现 Resizer 算出的每个寄存器的 useful skew 目标，而不只是把延迟拉平（默认关闭）。前面 Intel Montecito 的案例里，每个局部时钟缓冲器可以通过扫描加最多 70 ps 的延迟，用于绕过流片后发现的慢路径，本质上也是一种“事后的” useful skew。
+
+\begin{casestudy}[：OpenROAD 的 TritonCTS 与 ORFS 的设置]
+OpenROAD 的时钟树综合模块基于 TritonCTS 2.0，主要命令是 \code{clock\_tree\_synthesis}。根据官方文档，它的基本做法是：
+\begin{itemize}
+  \item 开启 \code{-sink\_clustering\_enable} 时，先把触发器（sink）按位置\textbf{预先聚类}，每簇由一个缓冲器驱动，这些缓冲器成为上层 \textbf{H 树}结构的末端。这正是本章“上层 H 树 + 下层聚类平衡”的混合思路。
+  \item \code{-sink\_clustering\_size} 和 \code{-sink\_clustering\_max\_diameter} 控制每簇最多多少个触发器、簇的最大直径；不指定时由电容限制自动决定。
+  \item 插入的单元有固定的名字前缀：\code{clkbuf\_regs}（把寄存器和宏单元的时钟分开）、\code{clkload}（为平衡加的假负载）、\code{delaybuf}（为平衡加的延迟缓冲器）。读报告时看到这些名字，就知道是 CTS 加的。
+  \item \code{-apply\_ndr} 默认 \code{half}；\code{-obstruction\_aware} 让缓冲器避开宏单元和阻挡区；\code{-useful\_skew} 实现 useful skew。
+  \item 建完后用 \code{report\_cts} 查看根的数量、插入的缓冲器数、子网数和 sink 数。
+\end{itemize}
+在 ORFS 里，sky130hd 平台的 ibex 处理器核设置了 \code{CTS\_CLUSTER\_SIZE = 20}，即每簇最多 20 个触发器；平台配置把时钟线的最低布线层设为 met3（\code{MIN\_CLK\_ROUTING\_LAYER = met3}），比普通信号线（最低 met1）高，让时钟走电阻更小、更不拥挤的层。
+来源：OpenROAD 文档 Clock Tree Synthesis（\code{cts}）；ORFS 仓库 \code{flow/scripts/cts.tcl}、\code{flow/designs/sky130hd/ibex/config.mk}、\code{flow/platforms/sky130hd/config.mk}。
+\end{casestudy}
+
+\begin{casestudy}[：curryGPU 项目里的时钟门控检查]
+我们的 curryGPU 项目在 \code{rtl/impl/asic/check\_clock\_gate.md} 里记录了一类和时钟树直接相关的分析陷阱：当按模块做时序模型时，如果\textbf{时钟门控单元被当成了时序边界单元}，下游的时钟就“丢”了，于是这些触发器的数据输入 setup 路径在报告里\textbf{悄悄变成了 INF}（无约束），看起来没有违例，其实根本没被检查。项目为此写了回归检查：用真实的 \code{tensor\_dot\_core} 网表和 OpenSTA，先故意去掉处理规则，确认相关路径都变成 INF；再用正常流程跑，确认它们都变回有限值。
+
+这和本章的内容一脉相承：ICG 是时钟树的一部分，无论是 CTS 还是 STA，都必须“穿过”它去追踪时钟。一个时钟在分析中断掉，比一个时钟有偏斜危险得多，因为前者\textbf{不报错}。（以上内容来自项目文档的描述；本书没有重新运行该检查。）
+\end{casestudy}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“skew 越小越好，最好是 0。”} 追求全局零偏斜要加大量延迟缓冲器，增加延迟和功耗。真正要控制的是有数据通路相连的触发器之间的偏斜，而且适当的 useful skew 还能帮时序。
+  \item \textbf{“CTS 前就把 hold 修干净。”} 理想时钟下的 hold 结果不可信，过早修 hold 会浪费面积，还可能吃掉 setup 余量。
+  \item \textbf{“CTS 后忘了切换传播时钟。”} 如果 CTS 后还用理想时钟做 STA，看到的时序是假的。
+  \item \textbf{“时钟线和普通线一样布。”} 时钟线需要 NDR、合适的金属层，否则串扰、电迁移、转换时间都可能出问题。
+  \item \textbf{“时钟门控只是综合的事。”} ICG 在树上的位置影响功耗、使能路径时序和平衡难度，CTS 必须把它当成树的一部分处理。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 时钟要驱动几万到几百万个触发器，必须分级驱动；时钟树的目标是偏斜小、插入延迟短、转换时间好、功耗低。
+  \item H 树几何对称、适合上层；平衡树按触发器位置聚类并平衡，是 ASIC 最常用的；时钟网格偏斜最小、对偏差最不敏感，但功耗和布线资源代价大。实际中常混合使用。
+  \item 时钟每周期都充放电，功耗 $P = C V^2 f$ 很可观；时钟门控单元越靠近根省电越多，但使能路径时序越紧。
+  \item 时钟反相器树可以抵消上升/下降不对称，减少占空比失真；时钟线常用加宽、加间距、屏蔽等 NDR，通常只用在树的上层。
+  \item CTS 后切换为传播时钟，捕获时钟晚到会造成 hold 违例；hold 在 CTS 之后、setup 修好之后再修。
+  \item useful skew 故意调整个别触发器的时钟到达时间，把相邻路径的余量借过来，但必须同时检查 hold。
+  \item OpenROAD：\code{clock\_tree\_synthesis}（\code{-sink\_clustering\_enable}、\code{-apply\_ndr}、\code{-useful\_skew} 等）、\code{report\_cts}，之后 \code{detailed\_placement} 与 \code{repair\_timing}。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一个模块有 12 万个触发器，每个时钟缓冲器最多驱动 16 个负载。时钟树至少需要几级？每级大约多少个缓冲器？
+  \item 某时钟网络总电容 150 pF，电压 0.8 V，频率 1 GHz。时钟树的动态功耗是多少？如果通过时钟门控，平均有 40\% 的时间关掉了其中 60\% 的电容，功耗变成多少？
+  \item FF1 发数据给 FF2，clk$\to$Q 40 ps，组合逻辑 25 ps，FF2 保持时间 20 ps。CTS 后 FF1 的时钟延迟 430 ps，FF2 的时钟延迟 470 ps。hold slack 是多少？如果违例，至少要在数据路径上插入多少延迟？
+  \item 时钟周期 2.0 ns。FF1$\to$FF2 路径延迟 2.3 ns，FF2$\to$FF3 路径延迟 1.6 ns（已包含 clk$\to$Q 和 setup）。FF2 的时钟应该推迟多少，才能让两段都满足 setup？可推迟的范围是多少？推迟后，要额外注意什么？
+  \item 为什么时钟网格的偏斜比树小，却在大多数 ASIC 模块里不用？至少说出三个原因。
+  \item 一个 ICG 放在时钟树的第 1 级（根部附近），它的时钟延迟是 150 ps；产生使能信号的寄存器在叶子处，时钟延迟 600 ps，clk$\to$Q 50 ps，ICG 使能端的 setup 时间 30 ps，时钟周期 1.0 ns。使能逻辑最多允许多少延迟？如果把 ICG 挪到第 3 级（时钟延迟 450 ps）呢？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+最后一级 $120\,000 / 16 = 7500$ 个；上一级 $7500 / 16 = 468.75$，取 469；再上一级 $469 / 16 = 29.3$，取 30；再上一级 $30 / 16 = 1.9$，取 2；最后 1 个根缓冲器驱动这 2 个。共 5 级缓冲器（$7500 + 469 + 30 + 2 + 1$），约 8002 个。也可以直接估算 $\log_{16} 120\,000 \approx 4.2$，向上取整为 5 级。
+讲解：级数每增加一级，插入延迟就增加一个缓冲器延迟加一段线延迟。所以扇出上限设得太小，树会变深、延迟变长；设得太大，每个缓冲器负载重、转换时间差。实际工具会在两者之间找平衡，而且簇的划分受位置影响，数量不会这么“整齐”。
+
+\textbf{第 2 题。}
+$P = C V^2 f = 150\ \text{pF} \times 0.64\ \text{V}^2 \times 1\ \text{GHz} = 96$ mW。
+门控后：40\% 的时间里只有 40\% 的电容在翻转，60\% 的时间全部翻转。平均有效电容 $= 0.6 \times 150 + 0.4 \times (0.4 \times 150) = 90 + 24 = 114$ pF，功耗 $= 114 \times 0.64 \times 1 \approx 73$ mW，省了约 24\%。
+讲解：门控省电的多少取决于两个因素：关掉的那部分电容有多大（ICG 越靠根越大）、关的时间有多长（取决于电路的实际行为）。这里没算 ICG 自身和使能逻辑的功耗，实际节省会略少。
+
+\textbf{第 3 题。}
+到达时间 $= 430 + 40 + 25 = 495$ ps，要求时间 $= 470 + 20 = 490$ ps，hold slack $= 495 - 490 = +5$ ps，\textbf{没有违例}，但余量很小。
+讲解：捕获时钟晚到了 40 ps，吃掉了大部分余量。如果布线后寄生参数让时钟偏斜再大 5 ps 以上，或者签核时考虑片上偏差（OCV）给时钟路径加了降额，就会变成违例。这种“擦边”的路径，工具常常会按 hold 余量（OpenROAD 的 \code{-hold\_margin}）预先多修一点。
+
+\textbf{第 4 题。}
+设 FF2 推迟 $s$。FF1$\to$FF2 需要 $2.0 + s \ge 2.3$，即 $s \ge 0.3$ ns；FF2$\to$FF3 需要 $2.0 - s \ge 1.6$，即 $s \le 0.4$ ns。所以 $s$ 在 0.3 到 0.4 ns 之间，取中间值 0.35 ns 时两边各有 0.05 ns 余量。
+推迟后要注意：(1) FF1$\to$FF2 方向的 hold 变紧了 $s$，要检查 FF1 到 FF2 之间（以及其他所有进入 FF2 的路径）最短路径的 hold；(2) FF2 的输出如果还去别的触发器，那些路径的 setup 也都少了 $s$；(3) 实现这个偏斜需要在 FF2 的时钟分支上加延迟，增加了这一支的长度，受片上偏差的影响也更大。
+讲解：两段路径总延迟 $2.3 + 1.6 = 3.9$ ns，两个周期共 4.0 ns，所以“总账”是够的，useful skew 只是在两段之间重新分配。如果总账不够（比如两段之和超过两个周期），useful skew 就救不了，只能改逻辑。
+
+\textbf{第 5 题。}
+(1) 功耗大：网格总电容大，而且每个周期都充放电；(2) 占大量金属资源，挤占信号布线；(3) 多个驱动器驱动同一张网，需要电路级仿真来分析，普通 STA 流程难以处理，设计迭代慢；(4) 网格难以门控，局部关断时钟不方便；(5) 大多数 ASIC 模块的频率不需要那么极致的偏斜，平衡树已经够用。
+讲解：结构的选择永远是“需要多好”和“付出多少”的权衡。IBM、Intel 的案例里，高频 CPU 核为了几个皮秒愿意付出这些代价，Intel 的 Montecito 则恰恰因为功耗和金属资源，在一层里放弃了网格。
+
+\textbf{第 6 题。}
+使能信号从叶子寄存器发出，到达时间 $= 600 + 50 + t_{\text{logic}}$；ICG 的捕获沿是下一个周期的时钟沿，要求时间 $= 1000 + 150 - 30 = 1120$ ps。所以 $t_{\text{logic}} \le 1120 - 650 = 470$ ps。
+挪到第 3 级：要求时间 $= 1000 + 450 - 30 = 1420$ ps，$t_{\text{logic}} \le 1420 - 650 = 770$ ps。
+讲解：ICG 越靠近根，它的时钟越早到，使能路径可用的时间就越少（这里少了 300 ps，相当于周期的 30\%）。这就是“ICG 靠近根省电多、但时序紧”的定量体现。实际设计中，工具可能会把一个 ICG 复制成几个，放到更下层，换取使能路径的时序。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{sloppypar}
+\begin{itemize}
+  \item OpenROAD 文档：Clock Tree Synthesis（\code{cts}）、Gate Resizer（\code{rsz}，\code{repair\_timing}），\url{https://openroad.readthedocs.io}
+  \item OpenROAD-flow-scripts 的 \code{flow/scripts/cts.tcl}：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}
+  \item P.~J.~Restle 等，“A Clock Distribution Network for Microprocessors”，IEEE JSSC, 2001
+  \item P.~J.~Restle 等，“The Clock Distribution of the POWER4 Microprocessor”，ISSCC 2002
+  \item P.~Mahoney 等，“Clock Distribution on a Dual-Core, Multi-Threaded Itanium-Family Processor”，ISSCC 2005
+\end{itemize}
+\end{sloppypar}

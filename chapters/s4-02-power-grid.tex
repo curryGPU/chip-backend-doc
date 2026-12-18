@@ -1,0 +1,738 @@
+\chapter{电源网络与 IR drop}
+
+\begin{goal}
+\begin{itemize}
+  \item 明白芯片为什么需要一张专门的“电源网”，它由哪几层组成
+  \item 会用欧姆定律算 IR drop，分清静态和动态 IR drop，知道它怎样拖慢时序
+  \item 知道电迁移（EM）是什么、为什么电源线不能太细
+  \item 认识去耦电容（decap）、tap cell、endcap 这些“后勤单元”
+  \item 了解多电源域和 UPF 的基本概念：电源关断、电平转换器、隔离单元
+\end{itemize}
+\end{goal}
+
+上一章我们给芯片画好了“户型图”：芯片多大、宏单元放哪、IO 在哪。在往里摆几百万个标准单元之前，还有一件必须先做的事：\textbf{把电通到每一个角落}。这就是电源网络（power delivery network，PDN，也常叫 power grid 或 power mesh）。
+
+\section{打个比方：城市自来水管网}
+
+想象一座城市的自来水系统（图~\ref{s4-02:fig-water}）：
+
+\begin{itemize}
+  \item 自来水厂把水送进城里 —— 芯片外面的电源通过\textbf{电源 pad 或凸点}进入芯片；
+  \item 绕城一圈粗大的主干管 —— \textbf{电源环}（power ring）；
+  \item 主干管上分出一条条街道水管，横竖交织 —— \textbf{电源条带}（power stripe）；
+  \item 每栋楼门口的入户小水管 —— 标准单元行上的\textbf{电源轨}（power rail）；
+  \item 管子之间的接头 —— 不同金属层之间的\textbf{通孔}（via）。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  \draw[line width=4pt,blue!50] (0,0) rectangle (9,5);
+  \node[font=\small,fill=white,inner sep=1pt] at (4.5,5) {主干管 = 电源环};
+  \foreach \x in {2.25,4.5,6.75} \draw[line width=2pt,blue!40] (\x,0) -- (\x,5);
+  \node[font=\scriptsize,fill=white,inner sep=1pt,align=center] at (6.75,3.9) {街道水管\\= 条带};
+  \foreach \y in {0.6,1.2,...,4.4} \draw[blue!25] (0,\y) -- (9,\y);
+  \node[font=\scriptsize,fill=white,inner sep=1pt,align=center] at (1.1,2.7) {入户小管\\= 电源轨};
+  \draw[fill=cyan!30] (-1.8,2) rectangle (-0.6,3) node[midway,font=\scriptsize,align=center]{水厂\\(pad)};
+  \draw[line width=3pt,blue!50] (-0.6,2.5) -- (0,2.5);
+  % low pressure region
+  \draw[red!70!black,thick,dashed] (3.5,1.8) rectangle (5.5,3.2);
+  \node[red!70!black,font=\scriptsize,align=center,fill=white,inner sep=1pt] at (4.5,2.5) {离水厂最远：\\水压最低};
+  \node[font=\scriptsize,align=left,anchor=west] at (9.3,4.2) {水压降低 = IR drop};
+  \node[font=\scriptsize,align=left,anchor=west] at (9.3,3.4) {大家同时开水龙头\\= 动态 IR drop};
+  \node[font=\scriptsize,align=left,anchor=west] at (9.3,2.3) {楼顶的小水箱\\= 去耦电容 decap};
+  \node[font=\scriptsize,align=left,anchor=west] at (9.3,1.2) {水管被冲坏\\= 电迁移 EM};
+\end{tikzpicture}
+\caption{用城市自来水管网理解芯片电源网络}
+\label{s4-02:fig-water}
+\end{figure}
+
+自来水系统会遇到的问题，芯片的电源网络一个不少：
+\begin{itemize}
+  \item 水管有阻力，离水厂越远水压越低 —— 金属线有电阻，离电源越远电压越低，这就是 \textbf{IR drop}（电压降）；
+  \item 早上大家同时洗漱，水压突然掉一截 —— 大量单元在同一个时钟沿同时翻转，电压瞬间跌落，这是\textbf{动态 IR drop}；
+  \item 管子太细、水流太猛，时间长了会把管壁冲坏 —— 电流密度太大，金属原子被电子“冲走”，这是\textbf{电迁移}（electromigration，EM）；
+  \item 楼顶放个小水箱，用水高峰时先用水箱里的 —— 在单元旁边放\textbf{去耦电容}（decap），电流突增时先由它顶上。
+\end{itemize}
+
+\section{为什么要专门的电源网络}
+
+每一个标准单元都要接 VDD 和 VSS 才能工作。一颗芯片有几百万到几十亿个单元，它们全部的电流都要从外面送进来。
+
+算一笔账：一颗功耗 10 W、核心电压 0.8 V 的芯片，总电流是
+\[
+I = \frac{P}{V} = \frac{10\ \text{W}}{0.8\ \text{V}} = 12.5\ \text{A}
+\]
+12.5 安培！这比家里一台电热水壶的电流还大（1500 W 的水壶在 220 V 下约 6.8 A）。而芯片里的导线宽度只有微米甚至几十纳米量级。要把这么大的电流\textbf{均匀、稳定、长期可靠}地送到每一个单元，就需要一张精心设计的网：
+\begin{enumerate}
+  \item \textbf{压降要小}：电压掉太多，单元变慢甚至逻辑出错；
+  \item \textbf{电流密度不能太大}：否则导线会因为电迁移在几年内断掉；
+  \item \textbf{不能占太多布线资源}：电源线占得越多，留给信号线的地方越少。
+\end{enumerate}
+这三条互相矛盾：前两条希望电源线又粗又密，第三条希望它越少越好。电源网络设计就是在这三者之间找平衡。
+
+\section{电源网络的层次结构}
+
+芯片的金属层从下往上编号（M1、M2、……）。\textbf{越往上的金属层越厚、越宽，电阻越小}，适合长距离送大电流；越往下越细，适合连接单元。电源网络正是利用这一点，从上往下一层层“分流”（图~\ref{s4-02:fig-layers}）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x={(1cm,0cm)},y={(0.6cm,0.3cm)},z={(0cm,1cm)},scale=0.95]
+  \def\L{7}\def\D{5}
+  % plane outlines
+  \foreach \z/\c in {0/gray!12,2.2/gray!8,4.4/gray!8}
+    \filldraw[fill=\c,draw=gray!60] (0,0,\z) -- (\L,0,\z) -- (\L,\D,\z) -- (0,\D,\z) -- cycle;
+  % M1 rails along x
+  \foreach \y/\c in {0.4/blue!60,1.2/red!60,2.0/blue!60,2.8/red!60,3.6/blue!60,4.4/red!60}
+    \draw[line width=1.8pt,\c] (0,\y,0) -- (\L,\y,0);
+  % M4 vertical stripes along y
+  \foreach \x/\c in {1.2/red!70,1.6/blue!70,3.7/red!70,4.1/blue!70,6.0/red!70,6.4/blue!70}
+    \draw[line width=2.2pt,\c] (\x,0,2.2) -- (\x,\D,2.2);
+  % M5 horizontal stripes along x
+  \foreach \y/\c in {1.0/red!80,1.5/blue!80,3.4/red!80,3.9/blue!80}
+    \draw[line width=3.2pt,\c] (0,\y,4.4) -- (\L,\y,4.4);
+  % VDD vias
+  \foreach \x in {1.2,3.7,6.0} {
+    \foreach \y in {1.0,3.4} {
+      \draw[red!70!black,densely dotted,thick] (\x,\y,2.2) -- (\x,\y,4.4);
+      \fill[red!70!black] (\x,\y,4.4) circle (1.6pt);
+    }
+    \foreach \y in {1.2,2.8,4.4} {
+      \draw[red!70!black,densely dotted] (\x,\y,0) -- (\x,\y,2.2);
+      \fill[red!70!black] (\x,\y,0) circle (1.3pt);
+    }
+  }
+  \node[anchor=west,font=\small] at (\L+0.2,\D,4.4) {M5：水平条带（最宽、最厚）};
+  \node[anchor=west,font=\small] at (\L+0.2,\D,2.2) {M4：竖直条带};
+  \node[anchor=west,font=\small] at (\L+0.2,\D,0) {M1：电源轨，沿单元行};
+  \node[anchor=west,font=\small,align=left] at (\L+0.2,\D,-1.1) {虚线 = 通孔（via）};
+\end{tikzpicture}
+\caption{电源网络的层次（示意，只画了三层；红色为 VDD，蓝色为 VSS，只画了 VDD 的通孔）}
+\label{s4-02:fig-layers}
+\end{figure}
+
+从上往下看：
+
+\begin{enumerate}
+  \item \textbf{电源 pad / 凸点（bump）}：电流的入口。传统打线封装的芯片，电源 pad 在四周 IO 环里；倒装（flip-chip）封装的芯片，凸点像棋盘一样铺满整个芯片表面，电流可以从正上方直接进来。
+  \item \textbf{电源环}（ring）：围着 core 一圈的宽金属，通常用最上面的两层（一层横、一层竖），把 pad 进来的电流先汇集起来，再分给条带。宏单元四周有时也会加一圈自己的环。
+  \item \textbf{电源条带}（stripe / strap）：横竖交织的金属线，铺满整个 core。通常好几层：上面的层宽而稀，下面的层窄而密。相邻层方向互相垂直（因为每层金属有自己偏好的走线方向）。
+  \item \textbf{标准单元电源轨}（rail）：上一章讲过，每一行单元的上下边沿各有一条电源轨，一般在 M1（有的工艺在 M1 和 M2 上都铺）。这是电流到达单元的“最后一米”。
+  \item \textbf{通孔}（via）：把上下两层金属连起来。电源网络里每个交叉点都要打通孔，而且往往打一大堆（via array），因为单个通孔电阻大、能承受的电流也小。从最上层到 M1 要经过每一层的通孔，叫\textbf{通孔堆叠}（via stack）。
+\end{enumerate}
+
+图~\ref{s4-02:fig-topview} 是从正上方俯视时看到的样子，图~\ref{s4-02:fig-viastack} 是一个交叉点的剖面。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.8]
+  % ring
+  \draw[line width=5pt,red!60] (0.3,0.3) rectangle (11.7,7.7);
+  \draw[line width=5pt,blue!60] (0.8,0.8) rectangle (11.2,7.2);
+  % core
+  \draw[gray] (1.3,1.3) rectangle (10.7,6.7);
+  % rails
+  \foreach \y [count=\i] in {1.3,1.7,...,6.7} {
+    \pgfmathparse{mod(\i,2)==0 ? "blue!35" : "red!35"}
+    \draw[\pgfmathresult,line width=0.6pt] (1.3,\y) -- (10.7,\y);
+  }
+  % vertical stripes
+  \foreach \x in {2.6,5.6,8.6} {
+    \draw[line width=2.5pt,red!70] (\x,0.3) -- (\x,7.7);
+    \draw[line width=2.5pt,blue!70] (\x+0.35,0.8) -- (\x+0.35,7.2);
+  }
+  % horizontal stripes
+  \foreach \y in {2.8,5.2} {
+    \draw[line width=3pt,red!80,opacity=0.85] (0.3,\y) -- (11.7,\y);
+    \draw[line width=3pt,blue!80,opacity=0.85] (0.8,\y+0.35) -- (11.2,\y+0.35);
+  }
+  % macro with its own ring
+  \draw[fill=purple!20] (6.6,3.7) rectangle (8.3,4.9);
+  \node[font=\scriptsize] at (7.45,4.3) {SRAM};
+  % labels
+  \draw[->] (12.5,7.5) node[right,font=\small]{电源环 VDD / VSS} -- (11.8,7.5);
+  \draw[->] (12.5,6.0) node[right,font=\small]{竖直条带（如 M4）} -- (8.7,6.0);
+  \draw[->] (12.5,4.5) node[right,font=\small,align=left]{水平条带（如 M5）} -- (11.0,3.15);
+  \draw[->] (12.5,2.0) node[right,font=\small]{单元行电源轨（M1）} -- (10.0,1.7);
+\end{tikzpicture}
+\caption{电源网络俯视示意：外面两圈是电源环，横竖条带铺满 core，最细的横线是单元行的电源轨}
+\label{s4-02:fig-topview}
+\end{figure}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.85]
+  % metal layers as horizontal bars of increasing thickness
+  \draw[fill=red!20] (0,0) rectangle (9,0.25);   \node[right,font=\scriptsize] at (9.1,0.12) {M1 电源轨（最薄）};
+  \draw[fill=red!25] (3.5,1.0) rectangle (5.5,1.3); \node[right,font=\scriptsize] at (9.1,1.15) {M2};
+  \draw[fill=red!25] (3.5,2.0) rectangle (5.5,2.3); \node[right,font=\scriptsize] at (9.1,2.15) {M3};
+  \draw[fill=red!35] (3.0,3.0) rectangle (6.0,3.45); \node[right,font=\scriptsize] at (9.1,3.22) {M4 条带};
+  \draw[fill=red!50] (0,4.2) rectangle (9,5.0);   \node[right,font=\scriptsize] at (9.1,4.6) {M5 条带（最厚）};
+  % vias
+  \foreach \x in {3.8,4.3,4.8} {
+    \draw[fill=gray!60] (\x,0.25) rectangle ++(0.3,0.75);
+    \draw[fill=gray!60] (\x,1.3) rectangle ++(0.3,0.7);
+    \draw[fill=gray!60] (\x,2.3) rectangle ++(0.3,0.7);
+  }
+  \foreach \x in {3.3,3.9,4.5,5.1} \draw[fill=gray!60] (\x,3.45) rectangle ++(0.4,0.75);
+  \draw[->] (1.5,2.2) node[left,font=\scriptsize,align=right]{每一层之间\\都要打一排通孔} -- (3.75,2.6);
+  \draw[->,thick,orange!80!black] (7.5,5.4) -- (7.5,4.95);
+  \node[font=\scriptsize,orange!80!black] at (7.5,5.65) {电流从上面进来};
+  \draw[->,thick,orange!80!black] (4.45,4.1) -- (4.45,0.3);
+\end{tikzpicture}
+\caption{通孔堆叠剖面示意：电流从最上层的条带，一层层经过通孔，到达 M1 电源轨}
+\label{s4-02:fig-viastack}
+\end{figure}
+
+\begin{casestudy}[：OpenROAD 在 sky130 上的电源网络脚本]
+OpenROAD 官方流程脚本（ORFS）里，sky130hd 平台的电源网络配置文件 \code{platforms/sky130hd/pdn.tcl} 是真实可查的，核心几行如下（为了排版略去了宏单元部分）：
+\begin{lstlisting}[language=Tcl]
+set_voltage_domain -name {CORE} -power {VDD} -ground {VSS}
+define_pdn_grid -name {grid} -voltage_domains {CORE} -pins {met5}
+add_pdn_stripe -grid {grid} -layer {met1} -width {0.48} -pitch {5.44} -offset {0} -followpins
+add_pdn_stripe -grid {grid} -layer {met4} -width {1.600} -pitch {27.140} -offset {13.570}
+add_pdn_stripe -grid {grid} -layer {met5} -width {1.600} -pitch {27.200} -offset {13.600}
+add_pdn_connect -grid {grid} -layers {met1 met4}
+add_pdn_connect -grid {grid} -layers {met4 met5}
+\end{lstlisting}
+逐行读一下：
+\begin{itemize}
+  \item 第 1 行：定义一个电压域 CORE，电源网叫 VDD，地网叫 VSS。
+  \item 第 3 行：在 met1 上沿着单元行铺电源轨（\code{-followpins}），宽 0.48 µm。间距 5.44 µm 正好是两行的高度（sky130hd 行高 2.72 µm），因为 VDD 和 VSS 轨交替出现，同一种轨每两行出现一次。
+  \item 第 4、5 行：met4 上铺竖直条带、met5 上铺水平条带，都是 1.6 µm 宽，间距约 27 µm。
+  \item 第 6、7 行：在 met1 和 met4、met4 和 met5 的交叉点打通孔。注意 met1 直接连到 met4，中间的 met2、met3 由工具自动补上通孔堆叠。
+\end{itemize}
+这个配置没有用电源环，而是在第 2 行用 \code{-pins \{met5\}} 把 met5 条带当作模块的电源引脚，由上一级把电接进来。这是模块级（block）电源网络的常见做法。
+来源：OpenROAD-flow-scripts 仓库，\code{flow/platforms/sky130hd/pdn.tcl}。
+\end{casestudy}
+
+\section{IR drop：电压是怎么“掉”的}
+
+\subsection{欧姆定律就够了}
+
+金属线有电阻 $R$，电流 $I$ 流过它，两端就会有电压差：
+\[
+\Delta V = I \times R
+\]
+这就是 \textbf{IR drop} 名字的来历：I 乘 R。电源 pad 处的电压是 0.9 V，经过一路金属线和通孔，到达某个单元时可能只剩 0.86 V，那么这个单元看到的 IR drop 就是 40 mV。
+
+注意 \textbf{VSS 一侧也一样}：地线也有电阻，电流流回去时，单元的“地”会比真正的 0 V 高一点（叫 ground bounce）。单元真正感受到的电压是 VDD 和 VSS 之差，两边的压降要加起来算。
+
+\subsection{导线电阻怎么算：方块电阻}
+
+一段金属线的电阻和它的长度成正比、和宽度成反比：
+\[
+R = R_\square \times \frac{L}{W}
+\]
+$R_\square$ 叫\textbf{方块电阻}（sheet resistance，单位 $\Omega/\square$），由金属层的材料和厚度决定，在工艺文件里查得到。$L/W$ 是“这条线相当于几个正方形首尾相接”。
+
+\textbf{例 1}：一条条带长 500 µm、宽 2 µm，方块电阻按 0.02 $\Omega/\square$ 计（示意数字）。
+\[
+R = 0.02 \times \frac{500}{2} = 0.02 \times 250 = 5\ \Omega
+\]
+如果这条条带要送 10 mA 的电流到远端，压降 $= 10\ \text{mA} \times 5\ \Omega = 50\ \text{mV}$。对 0.9 V 的电源，这是 5.6\%。
+
+要减小这 50 mV，办法有：条带加宽一倍（$R$ 减半，25 mV）；或者在中间再接一次上层电源（长度减半）；或者多铺一条并联（每条电流减半）。
+
+\subsection{一端供电与两端供电}
+
+更接近真实情况的例子：一条电源轨上挂了 4 个单元，每个单元耗电 1 mA，相邻两点之间的轨道电阻是 10 Ω（示意）。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.8,transform shape]
+  % (a) one-end
+  \draw (0,0) node[left]{0.9 V} to[R,l=$10\Omega$,*-*] (2.5,0) to[R,l=$10\Omega$,-*] (5,0) to[R,l=$10\Omega$,-*] (7.5,0) to[R,l=$10\Omega$,-*] (10,0);
+  \foreach \x/\v in {2.5/40,5/70,7.5/90,10/100} {
+    \draw (\x,0) to[isource,l_=1mA] (\x,-2) node[ground]{};
+    \node[red!70!black,font=\small,above] at (\x,0.6) {$-\v$ mV};
+  }
+  \node[font=\small] at (5,-3) {(a) 只从左端供电：最远的单元压降 100 mV};
+  % (b) both ends
+  \begin{scope}[yshift=-6cm]
+  \draw (0,0) node[left]{0.9 V} to[R,l=$10\Omega$,*-*] (2.5,0) to[R,l=$10\Omega$,-*] (5,0) to[R,l=$10\Omega$,-*] (7.5,0) to[R,l=$10\Omega$,-*] (10,0) to[R,l=$10\Omega$,-*] (12.5,0) node[right]{0.9 V};
+  \foreach \x/\v in {2.5/20,5/30,7.5/30,10/20} {
+    \draw (\x,0) to[isource,l_=1mA] (\x,-2) node[ground]{};
+    \node[red!70!black,font=\small,above] at (\x,0.6) {$-\v$ mV};
+  }
+  \node[font=\small] at (6.25,-3) {(b) 两端供电：最大压降只有 30 mV};
+  \end{scope}
+\end{circuitikz}
+\caption{同样 4 个单元，一端供电和两端供电的 IR drop 对比（示意数字）}
+\label{s4-02:fig-ladder}
+\end{figure}
+
+\textbf{(a) 只从左端供电}。关键是想清楚每一段电阻上流过多少电流：第 1 段要供后面全部 4 个单元，电流 4 mA；第 2 段供 3 个，3 mA；第 3 段 2 mA；第 4 段 1 mA。逐段累加压降：
+\begin{align*}
+\text{单元 1：} & 4\ \text{mA} \times 10\ \Omega = 40\ \text{mV}\\
+\text{单元 2：} & 40 + 3 \times 10 = 70\ \text{mV}\\
+\text{单元 3：} & 70 + 2 \times 10 = 90\ \text{mV}\\
+\text{单元 4：} & 90 + 1 \times 10 = 100\ \text{mV}
+\end{align*}
+
+\textbf{(b) 两端都接电源}。由于对称，左边供单元 1、2，右边供单元 3、4，每边 2 mA：
+\begin{align*}
+\text{单元 1：} & 2\ \text{mA} \times 10\ \Omega = 20\ \text{mV}\\
+\text{单元 2：} & 20 + 1 \times 10 = 30\ \text{mV}
+\end{align*}
+单元 3、4 与 2、1 对称。最大压降从 100 mV 降到 30 mV。
+
+\begin{keypoint}
+压降大小取决于“电流走多远”。这就是电源网络要做成\textbf{网格}、要\textbf{多点供电}的原因：每个单元附近都有一个“近”的电源接入点，电流不用长途跋涉。条带越密、供电点越多，IR drop 越小，代价是占用更多布线资源。
+\end{keypoint}
+
+\subsection{IR drop 在芯片上的分布}
+
+把整颗芯片的压降算出来画成彩色图，就是 \textbf{IR drop 分布图}（IR map）。图~\ref{s4-02:fig-irmap} 用一个简化模型（均匀耗电的方形网格）对比了两种供电方式。
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=\textwidth]{s4-02-irmap.pdf}
+\caption{IR drop 分布示意（简化模型计算，数值仅为示意）：(a) 只从四周供电时，中心离电源最远，压降最大；(b) 凸点均匀分布时，各处压降都小得多，最坏点约为 (a) 的三分之一}
+\label{s4-02:fig-irmap}
+\end{figure}
+
+这也说明了一个事实：大芯片（比如 GPU）几乎都用倒装凸点供电，因为只靠四周的 pad，中心区域的压降根本压不下来。
+
+\subsection{静态 IR drop 与动态 IR drop}
+
+\begin{itemize}
+  \item \textbf{静态 IR drop}（static）：用每个单元的\textbf{平均电流}来算。它反映电源网络整体够不够“粗”。算起来快，适合在 floorplan 阶段早早检查。
+  \item \textbf{动态 IR drop}（dynamic）：考虑电流随时间的变化。数字电路的电流不是平稳的，而是集中在\textbf{时钟沿之后}的一小段时间里：成千上万个触发器同时翻转，后面的组合逻辑跟着翻转，电流瞬间冲高，然后又回落。这个瞬间的峰值电流远大于平均电流，造成的电压跌落也远大于静态值。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=12cm,height=6.2cm,xlabel={时间 (ns)},ylabel={单元处电压 (V)},
+  xmin=0,xmax=5,ymin=0.8,ymax=0.92,ytick={0.8,0.84,0.88,0.9},
+  yticklabel style={/pgf/number format/fixed,/pgf/number format/precision=2},
+  legend style={at={(0.98,0.04)},anchor=south east,font=\small}]
+  \addplot[blue!70!black,thick,samples=400,domain=0:5]
+    {0.9 - 0.012 - 0.06*exp(-((x-floor(x/1.25)*1.25)-0.12)^2/0.004)*((x-floor(x/1.25)*1.25)>0.02) - 0.02*exp(-((x-floor(x/1.25)*1.25)-0.3)^2/0.02)};
+  \addlegendentry{实际电压（动态）}
+  \addplot[red!70!black,dashed,thick,domain=0:5] {0.888};
+  \addlegendentry{只看平均电流（静态）}
+  \addplot[gray,densely dotted,domain=0:5] {0.9};
+  \foreach \t in {0,1.25,2.5,3.75} {
+    \edef\tmp{\noexpand\draw[gray,->] (axis cs:\t,0.918) -- (axis cs:\t,0.91);}\tmp
+  }
+  \node[font=\scriptsize,gray,anchor=west] at (axis cs:1.6,0.915) {时钟上升沿};
+\end{axis}
+\end{tikzpicture}
+\caption{动态 IR drop 示意（周期 1.25 ns，示意数字）：每个时钟沿后电压猛地跌一下，最低点远低于静态分析给出的值}
+\label{s4-02:fig-dynir}
+\end{figure}
+
+工程上常给 IR drop 定一个\textbf{预算}，比如“静态压降不超过 VDD 的某个百分比，动态压降不超过另一个百分比”。具体数值因工艺、项目而异，常见的经验范围是 VDD 的百分之几到 10\% 左右（这是经验说法，不是标准）。
+
+\subsection{IR drop 怎样影响时序}
+
+《延迟从哪来，时序违例怎么修》一章讲过：\textbf{电压越低，晶体管越弱，门越慢}。单元库是在标称电压（比如 0.9 V）下标定延迟的，如果某个单元实际只拿到 0.85 V，它就比库里写的慢。
+
+用一个常见的近似模型（alpha-power 模型）感受一下这个影响：延迟大致正比于 $V/(V-V_t)^{\alpha}$。取 $V_t = 0.35$ V、$\alpha = 1.3$（都是示意参数），以 0.9 V 时的延迟为 1：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[width=10cm,height=5.8cm,xlabel={单元实际电压 (V)},ylabel={相对延迟},
+  xmin=0.75,xmax=0.92,ymin=0.95,ymax=1.3,grid=major,grid style={gray!20},
+  xticklabel style={/pgf/number format/fixed,/pgf/number format/precision=2}]
+  \addplot[blue!70!black,thick,domain=0.75:0.92,samples=60] {(x/(x-0.35)^1.3)/(0.9/(0.55)^1.3)};
+  \addplot[only marks,mark=*,red!70!black] coordinates {(0.9,1) (0.85,1.069) (0.81,1.135)};
+  \node[font=\scriptsize,anchor=north east] at (axis cs:0.9,0.995) {0.9 V：1.00};
+  \node[font=\scriptsize,anchor=south west] at (axis cs:0.85,1.069) {0.85 V：约 1.07};
+  \node[font=\scriptsize,anchor=south west] at (axis cs:0.81,1.135) {0.81 V：约 1.14};
+\end{axis}
+\end{tikzpicture}
+\caption{电压降低、延迟变大（alpha-power 近似模型，示意参数）}
+\label{s4-02:fig-vdelay}
+\end{figure}
+
+\textbf{例 2}：curryGPU 的 \code{tensor\_slice} 模块时钟周期是 1.25 ns（800 MHz，见项目配置文件 \code{eda.toml}）。假设某条路径在标称电压下延迟 1.20 ns，余量（slack）50 ps，看起来没问题。如果这条路径所在区域动态压降达到 50 mV（0.9 V 变 0.85 V），按上面的示意模型延迟增加约 7\%：
+\[
+1.20\ \text{ns} \times 1.07 \approx 1.284\ \text{ns} > 1.25\ \text{ns}
+\]
+slack 从 $+50$ ps 变成 $-34$ ps，\textbf{违例了}。这就是为什么签核时要做“考虑电压降的时序分析”（见《功耗、IR/EM 与可靠性签核》一章）。
+
+IR drop 还会以更隐蔽的方式伤害时序：如果时钟树上某些缓冲器所在区域压降大，那么这一支时钟就会晚到，\textbf{凭空制造出时钟偏斜}（skew），可能同时引发 setup 和 hold 问题（见《时钟树综合 CTS》一章）。
+
+\subsection{IR drop 超标了怎么修}
+
+\begin{center}
+\small
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+办法 & 原理与代价 \\
+\midrule
+加密 / 加宽条带 & $R$ 变小；占更多布线资源，可能引起拥塞 \\
+多打通孔 & 通孔电阻常常是瓶颈；需要交叉处有足够面积 \\
+增加电源 pad / 凸点 & 供电点更近；受封装限制 \\
+把耗电大户分散开 & 局部电流密度下降；可能拉长连线 \\
+在热点附近加 decap & 专治动态 IR drop；占面积、有漏电 \\
+错开翻转时间 & 比如时钟树上用少量 useful skew 把同时翻转的寄存器错开一点；要小心时序 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{casestudy}[：Basilisk 的电源条带“又细又多”]
+上一章提到的 Basilisk（ETH Zürich，IHP 130 nm 开源工艺，开源工具实现）在论文里专门讨论了电源网络和布线的冲突：电源条带位于顶层金属，但它要\textbf{一层层通过通孔堆叠连到 M1 的电源轨}，这些通孔堆叠会穿过下面每一层金属，挡住信号线的路。
+
+团队的做法是：\textbf{把顶层每根电源条带变窄、同时增加条带的数量}，用更多根窄条带补偿总的载流能力。这样每个通孔堆叠下面的“障碍”变小、分布更均匀，条带下方的布线拥塞得到缓解。他们还在电源网格的连接处附近有针对性地加了一些小的布线阻挡，引导局部布线。这些改动与其他布局布线调整一起，使 die 面积从 39 mm$^2$ 降到 34 mm$^2$。
+
+这个案例说明了本章开头说的“三方矛盾”：电源网络的形状不只关乎 IR drop，也直接影响布线能不能布通、芯片能做多小。
+
+来源：P.~Sauter 等，arXiv:2405.04257 与 arXiv:2505.10060。
+\end{casestudy}
+
+\section{电迁移 EM 入门}
+
+\subsection{电子也会“推”原子}
+
+金属导线里，电流就是大量电子在流动。当电流密度很大时，高速运动的电子会不断撞击金属原子，像河水冲刷河床一样，把原子一点点\textbf{顺着电子流动的方向推走}。时间长了：
+\begin{itemize}
+  \item 原子被推走的地方出现\textbf{空洞}（void），导线变细、电阻变大，最后可能\textbf{断路}；
+  \item 原子堆积的地方出现\textbf{小丘}（hillock），可能顶破绝缘层，和旁边的线\textbf{短路}。
+\end{itemize}
+这就是\textbf{电迁移}（electromigration，EM）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  \draw[fill=orange!25] (0,0) rectangle (11,1);
+  \fill[white] (2.2,0) .. controls (2.5,0.55) and (3.2,0.6) .. (3.5,0) -- cycle;
+  \draw (2.2,0) .. controls (2.5,0.55) and (3.2,0.6) .. (3.5,0);
+  \node[font=\scriptsize] at (2.85,-0.35) {空洞 void：变细 → 断路};
+  \fill[orange!25] (7.5,1) .. controls (7.8,1.6) and (8.6,1.6) .. (8.9,1) -- cycle;
+  \draw (7.5,1) .. controls (7.8,1.6) and (8.6,1.6) .. (8.9,1);
+  \node[font=\scriptsize] at (8.2,1.85) {小丘 hillock：鼓包 → 可能短路};
+  \foreach \x in {0.5,1.3,...,10.5} \draw[->,blue!70!black,thick] (\x,0.5) -- ++(0.45,0);
+  \node[font=\small,blue!70!black] at (6.5,-0.95) {电子流动方向 $\longrightarrow$（与电流方向相反）};
+  \foreach \x/\y in {4.2/0.3,4.9/0.7,5.6/0.4,6.3/0.65} \draw[fill=gray!60] (\x,\y) circle (0.09);
+  \node[font=\scriptsize,gray!50!black,anchor=south] at (4.9,1.05) {金属原子（灰点）被一点点推走};
+\end{tikzpicture}
+\caption{电迁移示意：电子把金属原子顺流推走，上游出现空洞，下游出现小丘}
+\label{s4-02:fig-em}
+\end{figure}
+
+电迁移不会让芯片\textbf{一出厂就坏}，而是让它在\textbf{用了几年之后}坏。所以它是一个\textbf{可靠性}问题。经典的 Black 公式描述了平均失效时间（MTTF）和电流密度 $J$、温度 $T$ 的关系：
+\[
+\text{MTTF} = A \cdot J^{-n} \cdot e^{E_a/(kT)}
+\]
+不用记常数，只要记住两点：\textbf{电流密度越大，寿命越短}（$n$ 常取 2 左右，即电流密度翻倍、寿命约降到四分之一）；\textbf{温度越高，寿命越短}（指数关系，非常敏感）。
+
+\subsection{对设计的约束：线要够宽、孔要够多}
+
+工艺厂会在设计规则里给出每层金属、每种通孔\textbf{允许的最大电流}（通常按单位线宽给出，并和温度、目标寿命挂钩）。设计时要保证每段电源线上的电流不超过这个限制。
+
+\textbf{例 3}：某层金属允许的最大直流电流按 1 mA/µm 线宽计（示意数字），一段电源条带要承载 12 mA，那么它至少要 12 µm 宽；如果它只有 2 µm 宽，那就要 6 根并联，或者改到允许电流更大的上层金属上。通孔也一样：假设单个通孔允许 0.1 mA（示意），12 mA 的电流就要至少 120 个通孔并联。
+
+所以电源网络的宽度常常不是由 IR drop 决定，而是由 EM 决定的：哪怕压降已经够小了，线太细也不行。信号线也有 EM 问题（电流方向来回变，机理有所不同），时钟线翻转最频繁，是重点检查对象。
+
+\section{去耦电容 decap}
+
+\subsection{身边的小水箱}
+
+动态 IR drop 的根源是\textbf{瞬间的大电流}。远处的电源要通过长长的金属线（有电阻，还有电感）才能送过来，赶不及。解决办法是在耗电单元\textbf{旁边}放一些电容，平时充满电，电流突增时由它先顶上，这就是\textbf{去耦电容}（decoupling capacitor，decap）。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.9,transform shape]
+  \draw (0,3) node[left]{VDD 来自远处} to[R,l=电网电阻] (3.5,3) coordinate(a) -- (8,3);
+  \draw (0,0) node[left]{VSS} -- (8,0);
+  \draw (a) to[C,l_=decap,*-*] (3.5,0);
+  \draw (6.5,3) to[isource,l=突发电流,*-*] (6.5,0);
+  \draw[->,thick,red!70!black] (4.1,2.2) -- (5.8,2.2);
+  \node[red!70!black,font=\small,align=center] at (5,1.5) {高峰时\\decap 先放电};
+  \draw (8,3) node[right]{开关的逻辑单元} ;
+\end{circuitikz}
+\caption{去耦电容：放在逻辑单元附近的“小水箱”}
+\label{s4-02:fig-decap}
+\end{figure}
+
+\subsection{算一算要多少 decap}
+
+电容存的电荷 $Q = C \times \Delta V$。
+
+\textbf{例 4}：某个小区域在时钟沿后的 50 ps 内平均需要额外 20 mA 的电流（示意数字），这段时间里远处的电网来不及补充，希望全部由附近的 decap 提供，而且 decap 上的电压最多只允许下降 50 mV。
+
+需要的电荷：
+\[
+Q = I \times t = 20\ \text{mA} \times 50\ \text{ps} = 1\ \text{pC}
+\]
+需要的电容：
+\[
+C = \frac{Q}{\Delta V} = \frac{1\ \text{pC}}{50\ \text{mV}} = 20\ \text{pF}
+\]
+单个 decap 单元的电容在库里能查到（不同工艺差别很大），用 20 pF 除以单个的电容，就知道这一片区域大概要放多少个。
+
+\subsection{decap 的代价}
+
+\begin{itemize}
+  \item \textbf{占面积}：decap 单元本身没有逻辑功能，占的是标准单元行的位置。
+  \item \textbf{漏电}：在先进工艺里，用晶体管栅极做成的电容会有栅极漏电，放太多会增加静态功耗。
+\end{itemize}
+所以 decap 不是越多越好。常见做法是：布局完成后，用 decap 单元填在空位里（和普通的填充单元 filler 一起），在动态 IR drop 热点处重点多放。
+
+\section{tap cell 与 endcap}
+
+\subsection{tap cell：防止闩锁}
+
+CMOS 工艺里，PMOS 做在 N 阱（N-well）里，NMOS 做在 P 型衬底上。N 阱必须接到 VDD、P 衬底必须接到 VSS，否则阱和衬底的电位会“飘”，可能触发一种叫\textbf{闩锁}（latch-up）的现象：寄生的 PNPN 结构导通，在 VDD 和 VSS 之间形成一条低阻通路，电流越来越大，轻则功能失常，重则烧坏芯片。
+
+很多现代标准单元库为了省面积，单元内部\textbf{不带}阱和衬底的接触点。于是需要专门的 \textbf{tap cell}（阱接触单元，也叫 well tap），每隔一段距离放一个，把阱和衬底牢牢接到电源和地上。工艺规则会规定“任何晶体管离最近的 tap 不能超过多少微米”。
+
+ORFS 里 sky130hd 平台的 tapcell 脚本是：
+\begin{lstlisting}[language=Tcl]
+tapcell -distance 14 -tapcell_master "$::env(TAP_CELL_NAME)"
+\end{lstlisting}
+其中 tap 单元是 \code{sky130\_fd\_sc\_hd\_\_tapvpwrvgnd\_1}，\code{-distance 14} 表示 tap 之间的距离为 14 µm，并按棋盘状（checkerboard）错开排列，见图~\ref{s4-02:fig-tap}。
+
+\subsection{endcap：行的“堵头”}
+
+\textbf{endcap}（端帽单元，也叫 boundary cell）放在每一行的\textbf{两端}，以及宏单元四周被截断的行的端点。它的作用是：让行末端的单元也处在“左右都有邻居”的一致环境中，满足工艺在边界处的特殊规则（比如阱的边界、多晶硅的终止规则），保护最靠边的那个真正干活的单元。
+
+tap cell 和 endcap 都在\textbf{放标准单元之前}就放好、固定住，所以属于 floorplan 阶段的工作。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.82]
+  \foreach \r in {0,...,5} {
+    \pgfmathsetmacro{\y}{\r*0.8}
+    \draw[gray!60] (0,\y) rectangle (12,\y+0.8);
+    \draw[fill=gray!55] (0,\y+0.05) rectangle (0.3,\y+0.75);
+    \draw[fill=gray!55] (11.7,\y+0.05) rectangle (12,\y+0.75);
+  }
+  % macro cut rows 2..3 from x=5.5 to 8
+  \draw[fill=purple!20] (5.6,1.6) rectangle (8.4,3.2);
+  \node[font=\scriptsize] at (7,2.4) {SRAM};
+  \foreach \y in {1.6,2.4} {
+    \draw[fill=gray!55] (5.3,\y+0.05) rectangle (5.6,\y+0.75);
+    \draw[fill=gray!55] (8.4,\y+0.05) rectangle (8.7,\y+0.75);
+  }
+  % taps checkerboard
+  \foreach \r in {0,...,5} {
+    \pgfmathsetmacro{\y}{\r*0.8}
+    \pgfmathsetmacro{\off}{mod(\r,2)==0 ? 1.2 : 2.9}
+    \foreach \k in {0,1,2} {
+      \pgfmathsetmacro{\x}{\off+\k*3.4}
+      \pgfmathsetmacro{\inmacro}{(\r==2 || \r==3) && \x>5.2 && \x<8.8 ? 1 : 0}
+      \ifdim\inmacro pt<0.5pt
+        \draw[fill=teal!60] (\x,\y+0.15) rectangle (\x+0.25,\y+0.65);
+      \fi
+    }
+  }
+  \draw[<->] (1.2,-0.3) -- (4.6,-0.3) node[midway,below,font=\scriptsize]{tap 间距（如 14 µm）};
+  \draw[->] (13,4.4) node[right,font=\small]{endcap（深灰）} -- (12.05,4.4);
+  \draw[->] (13,3.2) node[right,font=\small]{tap cell（青色）} -- (11.6,3.15);
+  \draw[->] (13,2.0) node[right,font=\small,align=left]{宏单元旁被截断的行\\两端也要放 endcap} -- (8.75,2.0);
+\end{tikzpicture}
+\caption{tap cell 按棋盘状交错排列，endcap 放在每一行的两端（示意）}
+\label{s4-02:fig-tap}
+\end{figure}
+
+\section{多电源域与 UPF 入门}
+
+\subsection{为什么要多个电源域}
+
+到目前为止我们假设整颗芯片只有一个 VDD。实际的芯片（尤其是手机、物联网芯片）常常分成好几个\textbf{电源域}（power domain），每个域可以有不同的电压，甚至可以单独断电：
+\begin{itemize}
+  \item \textbf{电源关断}（power gating / power shut-off）：不用的模块整块断电，连漏电都省掉。比如手机待机时 GPU 完全断电。
+  \item \textbf{多电压}（multi-voltage）：对速度要求高的模块用高电压，要求低的用低电压，省动态功耗（功耗和电压的平方成正比）。
+  \item \textbf{常开域}（always-on）：负责唤醒、计时的那一小块电路永远不断电。
+\end{itemize}
+
+\subsection{跨电源域要加的“转接头”}
+
+两个电源域之间的信号不能直接连，需要几种特殊单元（图~\ref{s4-02:fig-domains}）：
+
+\begin{itemize}
+  \item \textbf{电源开关}（power switch）：一大串很宽的晶体管，串在常开的电源和被关断域的“虚拟电源”之间，控制这个域的通断。它们通常也像 tap cell 一样均匀撒在被关断的域里。
+  \item \textbf{隔离单元}（isolation cell）：被关断的域断电后，它的输出线电压不确定（既不是 0 也不是 1，叫“悬空”）。如果直接送到还开着的域，会造成逻辑错误和漏电。隔离单元在断电期间把这些输出\textbf{钳位}到确定的 0 或 1。
+  \item \textbf{电平转换器}（level shifter）：低电压域（比如 0.7 V）的“1”送到高电压域（比如 0.9 V），可能不足以让对面的晶体管完全关断，导致漏电甚至逻辑错误。电平转换器负责把信号电压“翻译”过去。
+  \item \textbf{保持寄存器}（retention register）：断电前把关键状态存到一个由常开电源供电的小锁存器里，上电后恢复。
+\end{itemize}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[scale=0.9]
+  % AON domain
+  \draw[thick,fill=green!8] (0,0) rectangle (4.2,4.2);
+  \node[font=\small,align=center] at (2.1,3.7) {常开域 AON\\ 0.9 V};
+  % switchable domain
+  \draw[thick,fill=orange!8] (7,0) rectangle (12,4.2);
+  \node[font=\small,align=center] at (9.5,3.7) {可关断域 PD\_GPU\\ 0.9 V（可断电）};
+  % low voltage domain
+  \draw[thick,fill=blue!8] (0,-3.4) rectangle (4.2,-1.0);
+  \node[font=\small,align=center] at (2.1,-1.5) {低电压域\\ 0.7 V};
+  % power switch
+  \draw[fill=gray!30] (7.6,1.3) rectangle (9.2,2.0);
+  \node[font=\scriptsize] at (8.4,1.65) {电源开关};
+  \draw[->,thick] (5.9,1.65) node[left,font=\scriptsize]{VDD} -- (7.6,1.65);
+  \draw[->,thick] (9.2,1.65) -- (9.8,1.65) node[right,font=\scriptsize,align=left]{VDD\_GPU\\（虚拟电源）};
+  % isolation
+  \draw[fill=red!20] (5.1,2.9) rectangle (6.1,3.5);
+  \node[font=\scriptsize] at (5.6,3.2) {ISO};
+  \draw[->] (7,3.2) -- (6.1,3.2);
+  \draw[->] (5.1,3.2) -- (4.2,3.2);
+  \node[font=\scriptsize] at (5.6,3.85) {隔离单元};
+  \draw[->] (5.6,2.45) node[below,font=\scriptsize]{iso\_en} -- (5.6,2.9);
+  % level shifter
+  \draw[fill=blue!25] (1.6,-0.75) rectangle (2.6,-0.25);
+  \node[font=\scriptsize] at (2.1,-0.5) {LS};
+  \draw[->] (2.1,-1.0) -- (2.1,-0.75);
+  \draw[->] (2.1,-0.25) -- (2.1,0);
+  \node[font=\scriptsize,anchor=west] at (2.7,-0.5) {电平转换器};
+  % pwr controller
+  \draw[fill=white] (0.5,0.5) rectangle (3.0,1.5);
+  \node[font=\scriptsize,align=center] at (1.75,1.0) {电源管理\\控制器};
+  \draw[->] (3.0,0.8) -- (8.4,0.8) -- (8.4,1.3);
+  \node[font=\scriptsize,anchor=north] at (5.8,0.75) {开/关};
+\end{tikzpicture}
+\caption{多电源域示意：可关断域的输出经过隔离单元进入常开域；低电压域的信号经过电平转换器进入高电压域}
+\label{s4-02:fig-domains}
+\end{figure}
+
+\subsection{UPF：把电源意图写下来}
+
+RTL 里只描述逻辑功能，并不写“哪个模块属于哪个电源域、什么时候断电”。这些信息单独写在一个文件里，格式叫 \textbf{UPF}（Unified Power Format，统一功耗格式，标准号 IEEE 1801）。综合、布局布线、仿真、验证工具都读同一份 UPF，各自按它插入或检查隔离单元、电平转换器、电源开关。
+
+一个极简的 UPF 片段长这样（示意，各工具支持的命令和选项有差别，实际要查所用工具的手册）：
+\begin{lstlisting}[language=Tcl]
+create_power_domain PD_TOP
+create_power_domain PD_GPU -elements {u_gpu}
+create_supply_net VDD
+create_supply_net VDD_GPU
+create_power_switch sw_gpu -domain PD_GPU \
+    -input_supply_port {in VDD} -output_supply_port {out VDD_GPU} \
+    -control_port {en gpu_pwr_en} -on_state {on_s in {en}}
+set_isolation iso_gpu -domain PD_GPU -applies_to outputs \
+    -clamp_value 0 -isolation_signal gpu_iso_en
+\end{lstlisting}
+意思是：\code{u\_gpu} 这个实例属于可关断的 \code{PD\_GPU} 域，它的电源 \code{VDD\_GPU} 通过一个由 \code{gpu\_pwr\_en} 控制的开关接到 \code{VDD}；这个域所有的输出在 \code{gpu\_iso\_en} 有效时被钳位到 0。OpenROAD 也支持一部分 UPF 命令，如 \code{read\_upf}、\code{create\_power\_domain}、\code{create\_power\_switch}、\code{set\_isolation}。
+
+在物理实现上，多电源域意味着：每个域要有\textbf{自己的电源网格}，要在 floorplan 里给每个域划好区域（OpenROAD 用 \code{set\_domain\_area}），域与域之间留出间隔，电平转换器和隔离单元要放在域的边界附近。
+
+\begin{casestudy}[：OpenTitan Earl Grey 的两个电源域]
+OpenTitan 是 lowRISC 主导的开源安全芯片项目，Earl Grey 是它的参考芯片设计。根据官方文档，Earl Grey 分成\textbf{两个电源域}：
+\begin{itemize}
+  \item \textbf{Main 域}（默认域）：包含处理器和大部分外设，在\textbf{深度睡眠}（deep sleep）时被关断；
+  \item \textbf{AON 域}（always-on，常开域）：深度睡眠时仍然上电，包括电源管理器（pwrmgr）的一部分、低速定时器，以及一块 4 KiB 的常开保持 SRAM。
+\end{itemize}
+电源管理器内部有一个状态机跑在常开的低速时钟上（通常是 kHz 量级），负责打开/关闭电源域、配合复位管理器控制复位、配合时钟管理器开关快时钟。进入低功耗模式总是由软件发起，而唤醒总是由事先设置好的硬件事件（比如引脚、定时器）触发。
+
+从后端的角度看，这样的芯片在实现时就必须处理本章讲的所有问题：两个域各自的电源网格、Main 域的电源开关、Main 到 AON 的信号隔离等。
+来源：OpenTitan 文档 “OpenTitan Earl Grey Chip Specification” 与 “Power Manager HWIP Technical Specification”（opentitan.org/book）。
+\end{casestudy}
+
+\begin{casestudy}[：Caravel 给用户区提供的四路电源]
+Caravel 是 Efabless 在 SkyWater 130 nm 开放工艺上做的开放流片“底座”（harness）芯片：它自带管理 SoC、IO 和电源，中间留出约 2.92 mm $\times$ 3.52 mm 的用户区供参与者放自己的设计。用户区可以使用\textbf{四路电源}：两路 1.8 V 数字电源 \code{vccd1}、\code{vccd2}，两路模拟电源 \code{vdda1}、\code{vdda2}（标称 3.3 V）。
+
+这意味着参与者如果把设计分成两个数字部分，就可以分别接到 \code{vccd1} 和 \code{vccd2} 上，这就是最简单的多电源域：电压相同、但是两张独立的电源网。用 OpenLane 实现用户区时，工具会为用户区生成电源环和条带，并连接到 Caravel 顶层预留的电源上。
+来源：Caravel 文档与数据手册（caravel-harness.readthedocs.io）；OpenLane 2 文档 “Tutorial: Implementing a Macro for Caravel”。
+\end{casestudy}
+
+\section{在 OpenROAD 里建电源网络}
+
+OpenROAD 的电源网络生成器叫 \code{pdn}，使用步骤和前面讲的层次一一对应。官方文档给出了一个带 pad 的 SoC 例子（该例使用 9 层金属的 PDK，层名为 \code{metal1}--\code{metal9}，不同于 sky130 的 \code{met1}--\code{met5}），这里摘录并加上注释：
+
+\begin{lstlisting}[language=Tcl]
+# 1. 把所有单元的电源引脚“逻辑上”连到 VDD/VSS 网络
+add_global_connection -net VDD -pin_pattern {^VDD$} -power
+add_global_connection -net VSS -pin_pattern {^VSS$} -ground
+# 2. 声明电压域
+set_voltage_domain -power VDD -ground VSS
+# 3. 定义一个电源网格，并在 metal8/metal9 上做电源环，连到 pad
+define_pdn_grid -name "Core"
+add_pdn_ring -grid "Core" -layers {metal8 metal9} -widths 5.0 \
+    -spacings 2.0 -core_offsets 4.5 -connect_to_pads
+# 4. 单元行上的电源轨，以及各层条带
+add_pdn_stripe -followpins -layer metal1 -extend_to_core_ring
+add_pdn_stripe -layer metal4 -width 0.48 -pitch 56.0 -offset 2.0 -extend_to_core_ring
+add_pdn_stripe -layer metal7 -width 1.40 -pitch 40.0 -offset 2.0 -extend_to_core_ring
+# 5. 规定哪些层之间打通孔
+add_pdn_connect -layers {metal1 metal4}
+add_pdn_connect -layers {metal4 metal7}
+# 6. 真正生成
+pdngen
+\end{lstlisting}
+
+生成以后，可以用 \code{check\_power\_grid -net VDD} 检查电源网有没有断开的部分（比如某块区域的条带没连上），用 \code{analyze\_power\_grid -net VDD} 做 IR drop 分析，加上 \code{-enable\_em} 还能同时检查电迁移。
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{“IR drop 是签核阶段的事，floorplan 时不用管。”} 电源网络的骨架是在 floorplan 阶段定的。到签核才发现压降超标，往往要改条带、动宏单元，牵一发动全身。floorplan 阶段就应该做一次静态 IR drop 估算。
+  \item \textbf{“电源线越粗越密越好。”} 电源线占的是信号线的地方。Basilisk 的案例就是反过来：把条带变细变多，才把拥塞降下来。
+  \item \textbf{“只看 VDD 的压降。”} VSS 一侧的地弹同样会压缩单元的有效电压，要一起看。
+  \item \textbf{“静态 IR drop 合格就没问题了。”} 动态压降可能是静态的好几倍，高频、高翻转率的设计（比如 GPU 的计算阵列）尤其要做动态分析。
+  \item \textbf{“EM 只是电源线的问题。”} 时钟线、大驱动的信号线同样可能违反 EM 规则。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 电源网络从上到下：电源 pad/凸点 → 电源环 → 多层条带 → M1 电源轨，各层之间用通孔连接；上层厚而宽，下层细而密。
+  \item IR drop $= I \times R$。电流走得越远压降越大，所以要做成网格、多点供电。线电阻 $R = R_\square \times L/W$。
+  \item 静态 IR drop 看平均电流，动态 IR drop 看时钟沿后的瞬间峰值电流；压降会让单元变慢，也会让时钟树产生额外偏斜。
+  \item 电迁移让导线在使用几年后断开或短路，限制了每根线、每个通孔的最大电流，电源线宽度常由 EM 决定。
+  \item decap 是放在单元旁边的“小水箱”，专治动态压降，代价是面积和漏电；$C = Q/\Delta V$。
+  \item tap cell 把阱和衬底接到电源上防闩锁，endcap 保护行的两端，二者都在 floorplan 阶段放好。
+  \item 多电源域用 UPF 描述，需要电源开关、隔离单元、电平转换器、保持寄存器等特殊单元。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 一颗芯片功耗 6 W，核心电压 0.75 V，总电流是多少？如果有 300 对电源/地凸点均匀分担，平均每个电源凸点要流过多少电流？
+  \item 一条电源条带长 400 µm、宽 1.6 µm，方块电阻 0.03 $\Omega/\square$（示意）。它的电阻是多少？如果末端负载电流 5 mA、只从一端供电，末端压降是多少？宽度加到 3.2 µm 呢？
+  \item 一条电源轨上依次挂了 3 个单元，分别耗电 2 mA、1 mA、1 mA，相邻节点间电阻都是 8 Ω。(a) 只从左端供电，各单元处压降是多少？(b) 如果两端都接电源（共 4 段电阻），最大压降是多少？
+  \item 某区域在时钟沿后 40 ps 内额外需要 30 mA 电流，希望由附近 decap 提供，且电压下降不超过 60 mV。需要多少 decap 电容？
+  \item 一个模块在标称 0.9 V 下关键路径延迟 1.18 ns，周期 1.25 ns。如果局部动态压降让电压掉到 0.81 V，用图~\ref{s4-02:fig-vdelay} 的示意模型估算，路径还能满足时序吗？
+  \item 一个可关断的 GPU 模块输出信号送到常开的电源管理模块。GPU 断电时如果不加隔离单元会发生什么？如果 GPU 模块的电压是 0.7 V，常开模块是 0.9 V，还需要加什么？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+$I = P / V = 6 / 0.75 = 8$ A。300 个电源凸点平均每个 $8\ \text{A} / 300 \approx 26.7$ mA。
+讲解：注意题目说的是 300 \textbf{对}电源/地凸点，电流从 300 个 VDD 凸点流进来，再从 300 个 VSS 凸点流出去，所以每个 VDD 凸点分到的是总电流的 1/300。实际上电流分布不均匀，靠近耗电大户的凸点电流会大得多，所以凸点本身也要做 EM 检查。
+
+\textbf{第 2 题。}
+$L/W = 400 / 1.6 = 250$ 个方块，$R = 0.03 \times 250 = 7.5$ Ω。末端压降 $= 5\ \text{mA} \times 7.5\ \Omega = 37.5$ mV。宽度加倍到 3.2 µm，方块数减半为 125，$R = 3.75$ Ω，压降 18.75 mV。
+讲解：电阻和宽度成反比，所以“加宽一倍、压降减半”。但加宽也意味着这条条带多占了一倍的布线面积。
+
+\textbf{第 3 题。}
+(a) 一端供电：第 1 段电流 $2+1+1 = 4$ mA，压降 32 mV，单元 1 处 $-32$ mV；第 2 段电流 $1+1 = 2$ mA，压降 16 mV，单元 2 处 $-48$ mV；第 3 段 1 mA，8 mV，单元 3 处 $-56$ mV。
+(b) 两端供电：设左端流入电流 $I_L$，右端流入 $I_R$，$I_L + I_R = 4$ mA。从左到右沿着电阻走一遍，总压降回到 0（两端都是 0.9 V）：第 1 段电流 $I_L$，第 2 段 $I_L - 2$，第 3 段 $I_L - 3$，第 4 段 $I_L - 4$。总压降 $8 \times [I_L + (I_L-2) + (I_L-3) + (I_L-4)] = 0$，得 $4I_L = 9$，$I_L = 2.25$ mA。
+单元 1：$8 \times 2.25 = 18$ mV；单元 2：$18 + 8 \times 0.25 = 20$ mV；单元 3：$20 + 8 \times (-0.75) = 14$ mV。最大压降 20 mV（在单元 2），比一端供电的 56 mV 小得多。
+讲解：负载不对称时，电流的“分水岭”不在正中间，而是偏向耗电大的一侧。这里第 3 段电流为负，意思是单元 3 的电其实主要从右边来。这种“沿回路压降总和为零”的列方程方法，就是电源网络分析工具内部做的事情，只不过它要解几百万个节点。
+
+\textbf{第 4 题。}
+$Q = I \times t = 30\ \text{mA} \times 40\ \text{ps} = 1.2$ pC；$C = Q / \Delta V = 1.2\ \text{pC} / 60\ \text{mV} = 20$ pF。
+讲解：单位换算小技巧：mA $\times$ ps $=$ $10^{-3} \times 10^{-12}$ C $= 10^{-15}$ C $=$ fC，所以 $30 \times 40 = 1200$ fC $= 1.2$ pC；pC / mV $= 10^{-12}/10^{-3}$ F $= 10^{-9}$ F $=$ nF，所以 $1.2/60 = 0.02$ nF $= 20$ pF。
+
+\textbf{第 5 题。}
+图中 0.81 V 对应相对延迟约 1.14，$1.18 \times 1.14 \approx 1.345$ ns $> 1.25$ ns，\textbf{不能满足}，slack 约 $-95$ ps。
+讲解：原本 70 ps 的余量看起来很宽裕，但 90 mV 的压降（10\% VDD）就把它吃光还倒欠。当然实际的延迟敏感度要用真实的单元库和签核工具算，这里的模型只用来建立直觉：\textbf{电压掉 10\%，延迟可能涨十几个百分点}。所以修 IR drop 和修时序常常是同一件事。
+
+\textbf{第 6 题。}
+GPU 断电后，它的输出线没有驱动，电压处于不确定的中间值。常开模块的输入门看到的既不是 0 也不是 1：一方面可能被误判，造成错误动作（比如误以为 GPU 发来了请求）；另一方面中间电平会让输入门的 PMOS 和 NMOS 同时部分导通，产生持续的\textbf{短路电流}，白白耗电。所以要加\textbf{隔离单元}，在断电期间把输出钳位到确定值。
+如果 GPU 是 0.7 V、常开模块是 0.9 V，GPU 输出的“1”只有 0.7 V，可能不足以让 0.9 V 域输入门的 PMOS 完全关断，同样会漏电和出错，所以还需要\textbf{电平转换器}（低到高方向）。实际中常用把隔离和电平转换做在一起的单元。
+讲解：从关断域到常开域的方向要隔离；从低电压到高电压的方向要电平转换。这两个问题都在 UPF 里统一描述，工具据此自动插入。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{sloppypar}
+\begin{itemize}
+  \item OpenROAD 文档：Power Distribution Network Generator（\code{pdn}）、Tapcell（\code{tap}）、IR Drop Analysis（\code{psm}）、UPF Utilities（\code{upf}），\url{https://openroad.readthedocs.io}
+  \item OpenROAD-flow-scripts 的 \code{flow/platforms/sky130hd/pdn.tcl} 与 \code{tapcell.tcl}：\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}
+  \item OpenTitan Earl Grey 芯片规格与 Power Manager 文档：\url{https://opentitan.org/book/}
+  \item Caravel 文档：\url{https://caravel-harness.readthedocs.io}
+  \item IEEE Std 1801（UPF）标准
+  \item P.~Sauter 等，“Insights from Basilisk”，arXiv:2405.04257
+\end{itemize}
+\end{sloppypar}

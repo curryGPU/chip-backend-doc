@@ -1,0 +1,870 @@
+\chapter{触发器、时钟与时序逻辑}
+
+% 本章用到的触发器方框（pic），名字带前缀避免和其他章节冲突
+\tikzset{
+  s03ff/.pic={
+    \draw[thick,fill=white] (0,0) rectangle (1.2,1.6);
+    \node[font=\small] at (0.25,1.2) {D};
+    \node[font=\small] at (0.95,1.2) {Q};
+    \draw (0,0.25) -- (0.22,0.4) -- (0,0.55);
+    \coordinate (-d) at (0,1.2);
+    \coordinate (-q) at (1.2,1.2);
+    \coordinate (-clk) at (0,0.4);
+    \coordinate (-top) at (0.6,1.6);
+    \coordinate (-bot) at (0.6,0);
+  },
+  s03latch/.pic={
+    \draw[thick,fill=white] (0,0) rectangle (1.2,1.6);
+    \node[font=\small] at (0.25,1.2) {D};
+    \node[font=\small] at (0.95,1.2) {Q};
+    \node[font=\small] at (0.3,0.4) {EN};
+    \coordinate (-d) at (0,1.2);
+    \coordinate (-q) at (1.2,1.2);
+    \coordinate (-clk) at (0,0.4);
+    \coordinate (-top) at (0.6,1.6);
+    \coordinate (-bot) at (0.6,0);
+  },
+}
+
+\begin{goal}
+\begin{itemize}
+  \item 明白电路为什么需要“记忆”，锁存器（latch）和触发器（flip-flop）有什么不同；
+  \item 认识时钟的周期、频率、上升沿、占空比，知道寄存器是什么；
+  \item 对 clk-to-q、建立时间（setup time）、保持时间（hold time）有直观印象；
+  \item 能把第 1 章第 3 题的时序重新算一遍，看清被简化掉的那部分时间；
+  \item 能用具体数字说明流水线怎样提高频率，以及吞吐量和延迟（latency）的区别。
+\end{itemize}
+\end{goal}
+
+前两章讲的都是\textbf{组合逻辑}：输入一变，输出过一会儿跟着变，电路自己什么也不记得。可真正的芯片要数数、要一条一条执行指令、要把上一步的结果交给下一步，这些都离不开“记忆”。这一章就来讲电路怎么记东西，以及“记东西”给时序带来的新规矩。这些规矩是后面整个 STA（静态时序分析）部分的地基。
+
+\section{为什么电路需要“记忆”}
+
+\subsection{一个按计算器的比方}
+
+用计算器算 $3+5+2$：先按 3，再按 $+5$，屏幕显示 8；再按 $+2$，屏幕显示 10。计算器之所以能接着往下加，是因为它\textbf{记住了}上一步的结果 8。如果它只会“看着当前按键给答案”，那按 $+2$ 时它根本不知道要加到谁身上。
+
+组合逻辑就是那个“只看当前按键”的计算器。想让电路做累加，就得给它加一个\textbf{存东西的地方}，并且规定\textbf{什么时候}把新结果存进去。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[blk/.style={draw,thick,minimum width=2.2cm,minimum height=1.1cm,align=center}]
+  % 左：纯组合逻辑
+  \node[blk,fill=gray!10] (c1) at (0,0) {组合逻辑\\\small（加法器）};
+  \draw[-{Stealth}] (-2.4,0.25) node[left]{A} -- (c1.west |- 0,0.25);
+  \draw[-{Stealth}] (-2.4,-0.25) node[left]{B} -- (c1.west |- 0,-0.25);
+  \draw[-{Stealth}] (c1.east) -- ++(1,0) node[right]{A+B};
+  \node[align=center] at (0,-1.6) {\small 只能算“这一次”的 A+B\\ \small 算完就忘};
+  % 右：带记忆的累加器
+  \begin{scope}[xshift=7.5cm]
+    \node[blk,fill=gray!10] (c2) at (0,0) {组合逻辑\\\small（加法器）};
+    \node[blk,fill=orange!15,minimum width=1.6cm] (r) at (2.9,0) {存储\\\small（寄存器）};
+    \draw[-{Stealth}] (-2.4,0.25) node[left]{输入 x} -- (c2.west |- 0,0.25);
+    \draw[-{Stealth}] (c2.east) -- (r.west);
+    \draw[-{Stealth}] (r.east) -- ++(0.6,0) node[right]{和};
+    \draw[-{Stealth}] (r.east) ++(0.3,0) |- (0,-1.1) -| (-1.6,-0.25) -- (c2.west |- 0,-0.25);
+    \draw[-{Stealth}] (2.9,1.3) node[above]{\small 时钟：什么时候存} -- (r.north);
+    \node[align=center] at (0.8,-1.8) {\small 上一次的结果绕回来再加一次：\\ \small 这就是“累加器”};
+  \end{scope}
+\end{tikzpicture}
+\caption{没有记忆的组合逻辑（左）与带记忆的累加器（右）}
+\label{s0-03:fig-why-memory}
+\end{figure}
+
+图 \ref{s0-03:fig-why-memory} 右边的电路多了两样东西：一个\textbf{存储元件}，一根\textbf{反馈线}（输出又绕回输入）。这种“输出不仅取决于当前输入，还取决于以前存下的状态”的电路，叫\textbf{时序逻辑}（sequential logic）。
+
+\subsection{最简单的记忆：两个反相器首尾相接}
+
+怎么用门“记住”一个比特？最朴素的办法是把两个反相器接成一个圈：
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}
+  \draw (1.6,0) node[not port] (i1) {};
+  \draw (1.6,-1.6) node[not port, rotate=180] (i2) {};
+  \node[font=\small] at (1.6,0.9) {反相器 1};
+  \node[font=\small] at (1.6,-2.55) {反相器 2};
+  \draw (i1.out) -- (3.6,0) node[circ]{} |- (i2.in);
+  \draw (i2.out) -- (-0.4,-1.6) node[circ]{} |- (i1.in);
+  \draw (3.6,0) -- (4.2,0) node[right]{Q = 1};
+  \draw (-0.4,-1.6) -- (-1.0,-1.6) node[left]{$\overline{\text{Q}}$ = 0};
+  \node[right,align=left] at (5.6,-0.8) {\small 反相器 1 输出 1，\\ \small 反相器 2 把它变成 0 送回去，\\ \small 反相器 1 收到 0 又输出 1 …… \\ \small 互相“撑着”，状态一直保持};
+\end{circuitikz}
+\caption{两个反相器首尾相接：最简单的存储单元}
+\label{s0-03:fig-cross-inv}
+\end{figure}
+
+这个圈有两个稳定状态：Q=1 或 Q=0，一旦进入其中一个，就会一直保持下去，直到有人从外面\textbf{强行}改变它。这就是电路的“记忆”。后面要讲的 SRAM 存储单元，核心正是这样两个反相器（见下一章）。
+
+光能“保持”还不够，还得能“写进去”，而且要控制\textbf{什么时候}写。围绕“什么时候写”，就分出了两种存储元件：\textbf{锁存器}和\textbf{触发器}。
+
+\section{锁存器：电平触发}
+
+\subsection{D 锁存器的行为}
+
+\textbf{D 锁存器}（D latch）有一个数据输入 D、一个输出 Q、一个使能端 EN（enable，有的书叫 G 或 GATE）：
+
+\begin{itemize}
+  \item EN = 1 时，锁存器是\textbf{透明}的（transparent）：Q 直接跟着 D 走，D 变 Q 就变；
+  \item EN = 0 时，锁存器\textbf{锁住}（latched）：Q 保持 EN 变成 0 那一刻的值，D 再怎么变都不理。
+\end{itemize}
+
+打个比方：锁存器像一扇\textbf{门}。门开着（EN=1）时，屋里的人看到的就是门外的景象，外面怎么变屋里看到的就怎么变；门一关（EN=0），屋里的人只记得关门前最后看到的样子。
+
+因为它看的是 EN 的\textbf{电平}（是 1 还是 0），所以叫\textbf{电平触发}（level-sensitive）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \pic (L) at (0,0) {s03latch};
+  \draw (L-d) -- ++(-0.8,0) node[left]{D};
+  \draw (L-q) -- ++(0.8,0) node[right]{Q};
+  \draw (L-clk) -- ++(-0.8,0) node[left]{EN};
+  \node at (0.6,-0.5) {\small D 锁存器};
+  \begin{scope}[xshift=5.2cm,yshift=0.8cm]
+    \node at (0,0) {
+    \begin{tabular}{ccl}
+      \toprule
+      EN & D & Q \\
+      \midrule
+      1 & 0 & 0（跟着 D）\\
+      1 & 1 & 1（跟着 D）\\
+      0 & $\times$ & 保持原值 \\
+      \bottomrule
+    \end{tabular}};
+  \end{scope}
+\end{tikzpicture}
+\caption{D 锁存器的符号与功能表（$\times$ 表示“不管是 0 还是 1”）}
+\label{s0-03:fig-latch-symbol}
+\end{figure}
+
+\section{触发器：边沿触发}
+
+\subsection{D 触发器的行为}
+
+\textbf{D 触发器}（D flip-flop，简写 DFF）只在时钟 CLK \textbf{从 0 跳到 1 的那一瞬间}（上升沿，rising edge）看一眼 D，把这一眼看到的值存起来送到 Q；其他任何时间，D 怎么变 Q 都不动。这叫\textbf{边沿触发}（edge-triggered）。
+
+打个比方：触发器像一台\textbf{照相机}。只有按下快门那一瞬间的画面会被记下来，按快门之前和之后外面发生什么，照片都不会变。下一次按快门，照片才换成新的。
+
+在电路图里，触发器的时钟端画一个\textbf{小三角}，表示“边沿触发”。锁存器没有这个小三角。
+
+\subsection{触发器是怎么做出来的：两个锁存器背靠背}
+
+一个常见的做法是把两个锁存器串起来，让它们的使能\textbf{正好相反}，叫\textbf{主从结构}（master-slave）：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \pic (M) at (0,0) {s03latch};
+  \pic (S) at (3.6,0) {s03latch};
+  \draw (M-d) -- ++(-1,0) node[left]{D};
+  \draw (M-q) -- (S-d) node[midway,above]{\small 中间点};
+  \draw (S-q) -- ++(1,0) node[right]{Q};
+  \node[above] at (M-top) {主锁存器};
+  \node[above] at (S-top) {从锁存器};
+  % 时钟
+  \draw (-1.8,-1.2) node[left]{CLK} -- (3,-1.2) coordinate(c2);
+  \draw (c2) |- (S-clk);
+  \node[not port, rotate=90, scale=0.5] (inv) at (-0.9,-0.55) {};
+  \draw (-0.9,-1.2) node[circ]{} -- (inv.in);
+  \draw (inv.out) |- (M-clk);
+  \node[right,align=left,font=\small] at (6.6,0.9) {CLK = 0：主锁存器透明，\\ 从锁存器锁住，Q 不变};
+  \node[right,align=left,font=\small] at (6.6,-0.4) {CLK = 1：主锁存器锁住，\\ 从锁存器透明，把主锁存器\\ 锁住的值送到 Q};
+\end{tikzpicture}
+\caption{主从结构：两个使能相反的锁存器组成一个上升沿触发器}
+\label{s0-03:fig-master-slave}
+\end{figure}
+
+\begin{itemize}
+  \item CLK = 0 时，主锁存器开着门，一直跟着 D；从锁存器关着门，Q 保持旧值；
+  \item CLK 从 0 跳到 1 的瞬间，主锁存器关门，把那一刻的 D 定格下来；同时从锁存器开门，把定格的值送到 Q；
+  \item CLK = 1 期间，主锁存器关着，D 再变也进不来，所以 Q 不变。
+\end{itemize}
+
+两扇门永远不会同时开着，D 只有在“上升沿那一刻”才能穿过去。这就把“电平触发”变成了“边沿触发”。也正因为里面有两个锁存器，\textbf{一个触发器比一个锁存器大}，后面的案例会给出真实单元库里的面积。
+
+\subsection{用波形对比锁存器和触发器}
+
+同样的 CLK 和 D，分别送给一个锁存器（EN 接 CLK）和一个触发器，看看输出有什么不同：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikztimingtable}[timing/slope=0.1, xscale=1.9, yscale=1.1, timing/rowdist=3]
+  CLK            & 2L 4H 4L 4H 4L 4H 2L \\
+  D              & 3L 2H 2L 5H 12L \\
+  Q（锁存器）    & 3L 2H 5L 2H 12L \\
+  Q（触发器）    & 10L 8H 6L \\
+\extracode
+  \begin{pgfonlayer}{background}
+    \foreach \a in {2,10,18} \fill[yellow!25] (\a,-9.6) rectangle ($(\a,1.3)+(4,0)$);
+  \end{pgfonlayer}
+  \foreach \a in {2,10,18} \draw[red,dashed] (\a,1.3) -- (\a,-9.6);
+  \node[red,font=\scriptsize,above] at (2,1.3) {上升沿 1};
+  \node[red,font=\scriptsize,above] at (10,1.3) {上升沿 2};
+  \node[red,font=\scriptsize,above] at (18,1.3) {上升沿 3};
+\end{tikztimingtable}
+\caption{同一组 CLK、D 下锁存器和触发器的输出（黄色：CLK=1，锁存器透明的时段；红虚线：上升沿。为看清楚，图中忽略了元件自身的延迟）}
+\label{s0-03:fig-latch-vs-ff}
+\end{figure}
+
+逐段读一下图 \ref{s0-03:fig-latch-vs-ff}：
+
+\begin{enumerate}
+  \item \textbf{第一个黄色段}里，D 出现了一个短短的 1（像一个“毛刺”）。锁存器的门开着，Q 原样照搬了这个 1；触发器在上升沿 1 那一刻看到 D=0，所以 Q 一直是 0，这个毛刺完全被忽略。
+  \item \textbf{第二个黄色段}开始时 D=1，锁存器跟着变 1；但段中间 D 变回 0，锁存器又跟着变 0。触发器只在上升沿 2 看到 D=1，于是 Q=1 并一直保持到下一个上升沿。
+  \item \textbf{上升沿 3}时 D=0，触发器的 Q 变回 0。
+\end{enumerate}
+
+\begin{keypoint}
+锁存器：EN 为 1 的\textbf{整段时间}都在“看”D，门开着就跟着变。\\
+触发器：只在时钟\textbf{上升沿那一瞬间}“看”D，其余时间一概不理。\\
+所以触发器的输出\textbf{每个周期最多变一次}，而且只在时钟沿变化。这让整个电路的行为变得非常好预测，也让时序分析变得简单。现代数字芯片绝大多数存储元件都是触发器。
+\end{keypoint}
+
+锁存器并没有被淘汰。它更小，在一些高性能设计里被专门使用；下一章的“时钟门控”也要用到一个锁存器。但对初学者和综合工具来说，\textbf{默认用触发器}。
+
+\section{时钟：芯片的节拍器}
+
+\subsection{时钟的几个参数}
+
+触发器要靠时钟的上升沿来“按快门”。\textbf{时钟}（clock）就是一个不停地 0、1、0、1 翻转的方波信号，像乐队的节拍器，所有触发器都跟着它的节拍动作。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[thick] (0,0) -- (1,0) -- (1,1) -- (3,1) -- (3,0) -- (5,0) -- (5,1) -- (7,1) -- (7,0) -- (9,0) -- (9,1) -- (10,1);
+  \node[left] at (0,0.5) {CLK};
+  % 上升沿、下降沿
+  \draw[-{Stealth},red] (1,1.7) node[above,font=\small]{上升沿} -- (1,1.1);
+  \draw[-{Stealth},blue] (3,1.7) node[above,font=\small]{下降沿} -- (3,1.1);
+  \draw[-{Stealth},red] (5,1.7) node[above,font=\small]{上升沿} -- (5,1.1);
+  % 周期
+  \draw[dashed,gray] (1,0) -- (1,-1.2);
+  \draw[dashed,gray] (5,0) -- (5,-1.2);
+  \draw[{Stealth}-{Stealth}] (1,-1) -- (5,-1) node[midway,below]{周期 $T$};
+  % 高电平时间
+  \draw[dashed,gray] (3,0) -- (3,-0.4);
+  \draw[{Stealth}-{Stealth}] (1,-0.3) -- (3,-0.3) node[midway,below,font=\small]{高电平时间};
+  \draw[{Stealth}-{Stealth}] (3,-0.3) -- (5,-0.3) node[midway,below,font=\small]{低电平时间};
+  \node[right,align=left,font=\small] at (10.2,0.5) {占空比 = 高电平时间 / 周期\\ 这里 = 2/4 = 50\%};
+\end{tikzpicture}
+\caption{时钟波形：周期、上升沿、下降沿和占空比}
+\label{s0-03:fig-clock}
+\end{figure}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{lX}
+\toprule
+名词 & 含义 \\
+\midrule
+周期（period）$T$ & 两个相邻上升沿之间的时间，也就是一拍有多长 \\
+频率（frequency）$f$ & 一秒钟有多少拍，$f = 1/T$，单位赫兹（Hz） \\
+上升沿（rising edge） & 时钟从 0 跳到 1 的时刻，普通触发器就在这一刻采样 \\
+下降沿（falling edge） & 时钟从 1 跳到 0 的时刻 \\
+占空比（duty cycle） & 一个周期里高电平所占的比例，通常设计成 50\% \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{周期和频率换算}
+
+几组常见数字，最好记住换算方法：
+
+\[
+f = \frac{1}{T}:\qquad
+\begin{aligned}
+T &= 1\,\text{ns} &\Rightarrow\; f &= 1\,\text{GHz}\\
+T &= 1.25\,\text{ns} &\Rightarrow\; f &= 800\,\text{MHz}\quad\text{（\code{tensor\_slice} 的目标）}\\
+T &= 0.5\,\text{ns} &\Rightarrow\; f &= 2\,\text{GHz}\\
+T &= 100\,\text{ps} &\Rightarrow\; f &= 10\,\text{GHz}\quad\text{（第 1 章第 3 题，只是练习用的数字）}
+\end{aligned}
+\]
+
+窍门：\textbf{1 ns 对应 1 GHz}，周期变成几分之一，频率就变成几倍。
+
+占空比的例子：周期 1.25ns、占空比 50\% 的时钟，高电平和低电平各 625ps。如果占空比是 40\%，高电平只有 500ps，低电平 750ps。对只用上升沿的触发器来说占空比影响不大；但对用到下降沿或者用锁存器的电路，高、低电平各有多长就很重要了。
+
+\begin{backend}
+后端约束文件里第一句通常就是定义时钟，比如项目 \code{eda.toml} 里写的时钟端口 \code{clk\_i}、周期 1.25ns，到了 SDC 里会变成一条 \code{create\_clock} 命令。时钟从哪里来（PLL 锁相环等）、怎样送到几十万个触发器、各处到达时间差多少，分别在《时钟：latency、skew、jitter、uncertainty》《SDC 时序约束》《时钟树综合 CTS》几章讲。
+\end{backend}
+
+\section{寄存器：一排触发器}
+
+一个触发器存 1 个比特。要存一个 32 位的数，就把 32 个触发器并排放在一起，\textbf{共用同一个时钟}，这一排触发器叫\textbf{寄存器}（register）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \foreach \i in {0,1,2,3} {
+    \pic (F\i) at ({\i*3.0},0) {s03ff};
+    \draw[-{Stealth}] ($(F\i-d)+(-0.3,1.2)$) node[above]{\small D[\i]} |- (F\i-d);
+    \draw[-{Stealth}] (F\i-q) -- ++(0.35,0) |- ++(0,1.2) node[above]{\small Q[\i]};
+    \draw ($(F\i-clk)+(-0.5,0)$) -- (F\i-clk);
+    \draw ($(F\i-clk)+(-0.5,0)$) -- ($(F\i-clk)+(-0.5,-0.9)$) node[circ]{};
+  }
+  \draw (-1.2,-0.5) node[left]{CLK} -- ($(F3-clk)+(-0.5,-0.9)$);
+  \node[font=\small] at (5.1,-1.3) {4 个触发器共用 CLK：每个上升沿，4 位同时更新};
+\end{tikzpicture}
+\caption{一个 4 位寄存器：4 个 D 触发器共用一个时钟}
+\label{s0-03:fig-register}
+\end{figure}
+
+以后在 Verilog 里会看到这样的写法（先混个眼熟，后面《Verilog 入门：读懂 RTL》一章会细讲）：
+
+\begin{lstlisting}[language=Verilog]
+always @(posedge clk)   // posedge = 上升沿
+    q <= d;             // 每个上升沿，把 d 存进 q
+\end{lstlisting}
+
+如果 \code{q} 和 \code{d} 是 32 位的，综合工具就会生成 32 个触发器。\textbf{RTL 里每一个在 \code{posedge clk} 下赋值的比特，最后基本都会变成一个真实的触发器单元}，这是估算设计规模时的一个重要线索。
+
+\section{寄存器到寄存器：时序逻辑的基本结构}
+
+\subsection{夹心饼干}
+
+把寄存器和组合逻辑组合起来，就得到了同步数字电路最基本的结构：\textbf{两个寄存器中间夹一团组合逻辑}，像一块夹心饼干。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+  \pic (A) at (0,0) {s03ff};
+  \pic (B) at (8,0) {s03ff};
+  \node[above] at (A-top) {发起寄存器 FF1};
+  \node[above] at (B-top) {捕获寄存器 FF2};
+  \draw (A-d) -- ++(-0.8,0);
+  \node[cloud, draw, thick, fill=green!8, cloud puffs=12, minimum width=3.6cm, minimum height=1.6cm, align=center] (cl) at (4.6,1.2) {组合逻辑\\\small（一串门）};
+  \draw[-{Stealth}] (A-q) -- (cl.west);
+  \draw[-{Stealth}] (cl.east) -- (B-d);
+  \draw (B-q) -- ++(0.8,0);
+  \draw (-1.2,-0.8) node[left]{CLK} -- (7.5,-0.8) coordinate(e);
+  \draw (-0.5,-0.8) node[circ]{} |- (A-clk);
+  \draw (e) |- (B-clk);
+  \draw[red,thick,-{Stealth}] (1.3,2.6) -- (7.9,2.6) node[midway,above]{\small 一条时序路径：FF1 的时钟沿 $\to$ FF1.Q $\to$ 组合逻辑 $\to$ FF2.D};
+\end{tikzpicture}
+\caption{寄存器到寄存器路径（reg-to-reg path）}
+\label{s0-03:fig-reg2reg}
+\end{figure}
+
+\begin{itemize}
+  \item 时钟上升沿到来，\textbf{FF1 发出}（launch）一个新值；
+  \item 这个新值穿过组合逻辑，一路累加延迟；
+  \item \textbf{下一个}上升沿到来时，\textbf{FF2 捕获}（capture）组合逻辑的输出。
+\end{itemize}
+
+打个比方：这就像\textbf{接力赛}。发令枪（时钟沿）一响，第一棒（FF1）出发，跑完一段路（组合逻辑），必须在下一声枪响之前把棒交到第二棒（FF2）手里。整块芯片就是成千上万这样的接力段，同时跟着同一个节拍跑。
+
+\subsection{一拍之内必须跑完}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.8cm]
+  % CLK
+  \node[left] at (0,4.5) {CLK};
+  \draw[thick] (0,4) -- (1,4) -- (1,5) -- (3,5) -- (3,4) -- (5,4) -- (5,5) -- (7,5) -- (7,4) -- (9,4) -- (9,5) -- (10,5);
+  % FF1.Q
+  \node[left] at (0,2.5) {FF1.Q};
+  \draw[thick] (0,2) -- (1.4,2) -- (1.5,3) -- (5.4,3) -- (5.5,2) -- (10,2);
+  % FF2.D
+  \node[left] at (0,0.5) {FF2.D};
+  \draw[thick] (0,0) -- (3.9,0) -- (4,1) -- (8.4,1) -- (8.5,0) -- (10,0);
+  % 标注
+  \draw[red,dashed] (1,5.4) -- (1,-0.6);
+  \draw[red,dashed] (5,5.4) -- (5,-0.6);
+  \node[red,above,font=\small] at (1,5.4) {发出沿};
+  \node[red,above,font=\small] at (5,5.4) {捕获沿};
+  \draw[{Stealth}-{Stealth}] (1.45,-0.9) -- (3.95,-0.9) node[midway,below,font=\small]{组合逻辑延迟};
+  \draw[{Stealth}-{Stealth}] (1,1.7) -- (1.45,1.7);
+  \node[font=\scriptsize,left] at (1,1.7) {$t_{cq}$};
+  \draw[blue,{Stealth}-{Stealth}] (3.95,-0.3) -- (5,-0.3) node[midway,below,font=\small]{富余};
+  \node[right,align=left,font=\small] at (10.2,0.5) {新值在捕获沿\textbf{之前}到达，\\ FF2 就能存对};
+\end{tikzpicture}
+\caption{发出沿和捕获沿：FF1 在第一个上升沿发出新值，FF2 在第二个上升沿把它存下来}
+\label{s0-03:fig-launch-capture}
+\end{figure}
+
+图 \ref{s0-03:fig-launch-capture} 里，新值必须在下一个上升沿之前赶到 FF2 的 D 端。如果组合逻辑太慢，新值没赶到，FF2 存进去的就还是旧值（或者一个乱七八糟的中间值），电路就算错了。这就是第 1 章说的“来不及”，即\textbf{时序违例}。
+
+不过，真实情况比“组合逻辑延迟小于周期就行”还要严一点。触发器自己也要花时间，下面就来看是哪些时间。
+
+\section{clk-to-q、建立时间和保持时间}
+
+这一节只讲直觉。精确的定义、公式和工具报告怎么读，留给《STA 基础：时序路径与 setup/hold》一章。
+
+\subsection{clk-to-q：照相机也要反应时间}
+
+时钟沿到了，触发器的 Q 并不是“瞬间”变成新值，而是要过一小段时间。这段时间叫 \textbf{clk-to-q 延迟}（clock-to-Q delay，常写作 $t_{cq}$）。原因很简单：触发器内部也是门，门就有延迟。
+
+对 FF1 来说，这意味着新值不是在时钟沿出发，而是在\textbf{时钟沿之后 $t_{cq}$} 才出发。接力赛里，枪响之后第一棒也要反应一下才起跑。
+
+\subsection{建立时间：拍照前要站好}
+
+照相时，被拍的人要在快门按下\textbf{之前}就站定，不然拍出来是糊的。触发器也一样：D 端的数据必须在时钟沿到来\textbf{之前}稳定一小段时间，这段时间叫\textbf{建立时间}（setup time，$t_{su}$）。
+
+为什么？回想主从结构：主锁存器要在时钟沿那一刻把 D “关在门里”。如果 D 正好在关门时变化，主锁存器内部那两个互相“撑着”的反相器还没稳定下来，存进去的值就可能不确定。
+
+\subsection{保持时间：快门按下后别马上动}
+
+反过来，快门按下\textbf{之后}，被拍的人也不能立刻跑开，要再保持一小会儿。触发器的 D 在时钟沿\textbf{之后}还要保持稳定一小段时间，这叫\textbf{保持时间}（hold time，$t_{h}$）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \fill[orange!25] (3.6,-0.3) rectangle (5,2.6);
+  \fill[cyan!20] (5,-0.3) rectangle (5.8,2.6);
+  % CLK
+  \node[left] at (0,2) {CLK};
+  \draw[thick] (0,1.6) -- (5,1.6) -- (5,2.4) -- (10,2.4);
+  % D
+  \node[left] at (0,0.4) {D};
+  \draw[thick] (0,0) -- (2.6,0) -- (2.8,0.8) -- (7.2,0.8) -- (7.4,0) -- (10,0);
+  \draw[thick] (0,0.8) -- (2.6,0.8) -- (2.8,0) -- (7.2,0) -- (7.4,0.8) -- (10,0.8);
+  \node[font=\small] at (1.3,0.4) {旧值};
+  \node[font=\small] at (8.7,0.4) {再下一个值};
+  \node[font=\small,fill=white,inner sep=1pt] at (6.5,0.4) {新值};
+  \draw[red,dashed] (5,2.9) -- (5,-0.5);
+  \node[red,above,font=\small] at (5,2.9) {时钟上升沿};
+  \draw[{Stealth}-{Stealth}] (3.6,-0.7) -- (5,-0.7) node[midway,below]{\small $t_{su}$ 建立时间};
+  \draw[{Stealth}-{Stealth}] (5,-1.4) -- (5.8,-1.4) node[midway,below]{\small $t_{h}$ 保持时间};
+  \draw[dashed,gray] (3.6,-0.3) -- (3.6,-0.7);
+  \draw[dashed,gray] (5.8,-0.3) -- (5.8,-1.4);
+  \node[align=left,font=\small,right] at (10.2,1.2) {橙色 + 蓝色这段窗口里，\\ D 必须稳定不变};
+\end{tikzpicture}
+\caption{建立时间和保持时间：时钟沿前后的一个“禁止变化”窗口}
+\label{s0-03:fig-setup-hold}
+\end{figure}
+
+把两者放在一起看（图 \ref{s0-03:fig-setup-hold}）：时钟沿前后有一个小小的\textbf{禁止变化窗口}，D 只能在窗口外面变化。
+
+\begin{keypoint}
+\begin{itemize}
+  \item \textbf{setup 管“来得太晚”}：数据要在时钟沿之前早点到。组合逻辑太慢，就会违反 setup。
+  \item \textbf{hold 管“走得太早”}：旧数据要在时钟沿之后多留一会儿。新数据跑得太快、把旧数据过早冲掉，就会违反 hold。
+\end{itemize}
+\end{keypoint}
+
+如果 D 恰好在窗口里变化，触发器可能进入一种“既不是 0 也不是 1”的悬空状态，过一段不确定的时间才落到 0 或 1，这叫\textbf{亚稳态}（metastability）。同步设计的目标就是保证这种事不会发生，这里知道名字就够了。
+
+\subsection{把三段时间放进一拍里：setup 检查的直觉}
+
+回到图 \ref{s0-03:fig-reg2reg} 的夹心饼干。从发出沿开始计时，数据要经历：
+
+\begin{enumerate}
+  \item FF1 的 clk-to-q：$t_{cq}$；
+  \item 组合逻辑：$t_{comb}$；
+  \item 还要比捕获沿\textbf{提前} $t_{su}$ 到达。
+\end{enumerate}
+
+这三段加起来不能超过一个周期：
+
+\begin{keypoint}
+\[
+t_{cq} + t_{comb} + t_{su} \;\le\; T
+\qquad\Longleftrightarrow\qquad
+\text{slack} = T - (t_{cq} + t_{comb} + t_{su}) \;\ge\; 0
+\]
+\end{keypoint}
+
+真正留给组合逻辑的时间是 $T - t_{cq} - t_{su}$，比整个周期要少。触发器自己“吃掉”的这部分时间，常叫\textbf{寄存器开销}（register overhead）。（真实的 STA 还要考虑时钟到达两个触发器的时间差等，见 STA 部分。）
+
+\subsection{hold 检查的直觉：别把同伴的旧数据冲掉}
+
+hold 检查看的是\textbf{同一个}时钟沿。时钟沿一到，FF2 要在之后 $t_h$ 时间里继续看到\textbf{旧}数据；而同一个沿上，FF1 也发出了\textbf{新}数据，新数据经过 $t_{cq}$ 加上最短的组合逻辑延迟 $t_{comb,min}$ 就到了 FF2 的 D 端。如果它到得比 $t_h$ 还早，FF2 还没存稳的旧数据就被冲掉了。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=0.8cm]
+  \fill[cyan!20] (3,-0.4) rectangle (4.6,5.6);
+  \node[left] at (0,4.5) {CLK};
+  \draw[thick] (0,4) -- (3,4) -- (3,5) -- (10,5);
+  \node[left] at (0,2.5) {FF1.Q};
+  \draw[thick] (0,2) -- (3.7,2) -- (3.8,3) -- (10,3);
+  \node[left] at (0,0.5) {FF2.D};
+  \draw[thick] (0,0) -- (3.9,0) -- (4,1) -- (10,1);
+  \draw[red,dashed] (3,5.6) -- (3,-1.0);
+  \node[red,above,font=\small] at (3,5.6) {同一个时钟沿};
+  \draw[{Stealth}-{Stealth}] (3,-0.8) -- (4.6,-0.8) node[midway,below,font=\small]{$t_h$：FF2 还要看到旧值};
+  \draw[{Stealth}-{Stealth}] (3,1.6) -- (3.75,1.6);
+  \node[font=\scriptsize,left] at (3,1.6) {$t_{cq}$};
+  \node[right,align=left,font=\small] at (5,2.1) {新值在 $t_h$ 结束\textbf{之前}就到了 FF2：\\ FF2 本该存旧值，却可能被冲成新值 \bad};
+\end{tikzpicture}
+\caption{hold 违例的直觉：FF1 和 FF2 之间路径太短，新数据“跑得太快”}
+\label{s0-03:fig-hold}
+\end{figure}
+
+所以 hold 的要求是：
+
+\[
+t_{cq} + t_{comb,min} \;\ge\; t_h
+\]
+
+\begin{pitfall}
+\textbf{hold 违例不能靠降频来修！}看上面的公式，里面\textbf{没有周期 $T$}。hold 检查比的是同一个时钟沿上的两件事，时钟再慢也没用。修 hold 的办法是让最短路径\textbf{变慢}：在路径上插几个缓冲器（buffer）当“减速带”。这和 setup 正好相反。一颗芯片如果有 hold 违例没修，降到多低的频率都可能出错，所以后端对 hold 格外重视。
+\end{pitfall}
+
+\section{回到第 1 章第 3 题}
+
+第 1 章第 3 题是这样的：一条路径依次经过 INV（15ps）、NAND2（25ps）、XOR（40ps）、NAND2（25ps），共 105ps，时钟周期 100ps，算得 slack $= -5$ps。当时特别说明“做了简化”。现在把被省略的两项补上。
+
+设这两个触发器的 $t_{cq} = 30$ps、$t_{su} = 20$ps（\textbf{示意数字}，真实值要查单元库 \code{.lib} 文件，随单元类型、负载、输入信号快慢而变）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.078cm]
+  % 简化版
+  \node[left] at (-2,1.8) {第 1 章};
+  \foreach \a/\b/\n/\c in {0/15/INV/blue!20, 15/40/NAND2/green!20, 40/80/XOR/orange!25, 80/105/NAND2/green!20}
+    \draw[fill=\c] (\a,1.4) rectangle (\b,2.2) node[midway]{\scriptsize\n};
+  \node[right] at (157,1.8) {\small 105ps};
+  % 完整版
+  \node[left] at (-2,0.4) {本章};
+  \draw[fill=red!20] (0,0) rectangle (30,0.8) node[midway]{\scriptsize $t_{cq}$ 30};
+  \foreach \a/\b/\n/\c in {30/45/INV/blue!20, 45/70/NAND2/green!20, 70/110/XOR/orange!25, 110/135/NAND2/green!20}
+    \draw[fill=\c] (\a,0) rectangle (\b,0.8) node[midway]{\scriptsize\n};
+  \draw[fill=red!20] (135,0) rectangle (155,0.8) node[midway]{\scriptsize $t_{su}$ 20};
+  \node[right] at (157,0.4) {\small 155ps};
+  \draw[red,thick,dashed] (100,-0.4) -- (100,2.7) node[above]{\small 周期 100ps};
+  \foreach \t in {0,30,135,155} \node[below,font=\scriptsize] at (\t,0) {\t};
+\end{tikzpicture}
+\caption{把 clk-to-q 和建立时间补上之后，同一条路径要 155ps}
+\label{s0-03:fig-ch1-q3}
+\end{figure}
+
+重新计算：
+
+\[
+\text{slack} = T - (t_{cq} + t_{comb} + t_{su}) = 100 - (30 + 105 + 20) = -55\,\text{ps}
+\]
+
+从 $-5$ps 一下子变成了 $-55$ps。再看看上一章的修法：把 XOR 换大一号，组合逻辑从 105ps 降到 95ps，现在 slack 是 $100 - (30+95+20) = -45$ps，\textbf{远远不够}。
+
+算一算到底需要什么：
+
+\begin{itemize}
+  \item 保持 100ps 周期：组合逻辑最多只能有 $100 - 30 - 20 = 50$ps，现在的 105ps 要砍掉一半多。靠换大单元几乎不可能，需要改结构，比如下一节的流水线。
+  \item 保持这条组合逻辑不变：周期至少要 $30 + 105 + 20 = 155$ps，也就是频率最高约 $1/155\,\text{ps} \approx 6.45$GHz。
+\end{itemize}
+
+\begin{keypoint}
+这道题里，寄存器开销 $t_{cq}+t_{su} = 50$ps 占了 100ps 周期的\textbf{一半}。周期越短，这部分固定开销占的比例越大。换成 \code{tensor\_slice} 的 1.25ns 周期，同样 50ps 的开销只占 4\%。这就是为什么频率不能无限提高：周期短到一定程度，大部分时间都被触发器自己吃掉了。
+\end{keypoint}
+
+\section{流水线：把长路径切成几段}
+
+\subsection{洗衣服的比方}
+
+家里有三筐衣服要洗，每筐要“洗 30 分钟、烘 30 分钟”。
+
+\begin{itemize}
+  \item \textbf{不用流水线}：第一筐洗完烘完（60 分钟），再洗第二筐…… 三筐要 180 分钟。
+  \item \textbf{用流水线}：第一筐洗完放进烘干机烘，同时第二筐就可以进洗衣机。三筐只要 120 分钟，而且之后\textbf{每 30 分钟就出一筐}。
+\end{itemize}
+
+注意：每一筐衣服本身从进洗衣机到烘干出来，还是 60 分钟，一点没变快。变快的是“每隔多久出一筐”。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1.7cm,y=0.75cm]
+  \foreach \t in {0,...,4} \node[font=\small] at (\t+0.5,3.6) {第 \the\numexpr\t+1\relax 拍};
+  \node[left] at (0,2.5) {洗衣机（第 1 级）};
+  \node[left] at (0,1.5) {烘干机（第 2 级）};
+  \draw[gray] (0,1) grid (5,3);
+  \foreach \t/\c/\n in {0/blue!25/第1筐, 1/green!25/第2筐, 2/orange!30/第3筐}
+    \fill[\c] (\t+0.05,2.05) rectangle (\t+0.95,2.95) node[midway,black,font=\small]{\n};
+  \foreach \t/\c/\n in {1/blue!25/第1筐, 2/green!25/第2筐, 3/orange!30/第3筐}
+    \fill[\c] (\t+0.05,1.05) rectangle (\t+0.95,1.95) node[midway,black,font=\small]{\n};
+  \draw[{Stealth}-{Stealth}] (0,0.6) -- (2,0.6) node[midway,below,font=\small]{第 1 筐的延迟：2 拍};
+  \draw[{Stealth}-{Stealth}] (2,-0.1) -- (3,-0.1) node[midway,below,font=\small]{之后每拍出一筐};
+\end{tikzpicture}
+\caption{流水线示意：两级流水线里，每一拍两个工位同时在干活}
+\label{s0-03:fig-laundry}
+\end{figure}
+
+电路里的流水线（pipeline）是一个意思：在一条长的组合逻辑中间\textbf{插一排寄存器}，把它切成两段，每段只需要在一拍里走完。
+
+\subsection{用数字算一遍}
+
+一条组合逻辑路径 $t_{comb} = 1000$ps，寄存器开销 $t_{cq} + t_{su} = 30 + 20 = 50$ps（示意数字）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[comb/.style={draw,thick,fill=green!8,minimum height=1.1cm,align=center}]
+  % 不切
+  \node[left] at (-0.4,0.8) {切之前};
+  \pic (a1) at (0,0) {s03ff};
+  \node[comb,minimum width=6.2cm] (c) at (5.0,1.2) {组合逻辑 1000ps};
+  \pic (a2) at (8.8,0) {s03ff};
+  \draw[-{Stealth}] (a1-q) -- (c.west);
+  \draw[-{Stealth}] (c.east) -- (a2-d);
+  \node[right,align=left,font=\small] at (10.3,1.0) {$T = 30 + 1000 + 20$\\ $= 1050$ps};
+  % 切成两段
+  \begin{scope}[yshift=-2.8cm]
+    \node[left] at (-0.4,0.8) {切之后};
+    \pic (b1) at (0,0) {s03ff};
+    \node[comb,minimum width=2.6cm] (c1) at (2.95,1.2) {前半段 500ps};
+    \pic (b2) at (4.4,0) {s03ff};
+    \node[comb,minimum width=2.6cm] (c2) at (7.35,1.2) {后半段 500ps};
+    \pic (b3) at (8.8,0) {s03ff};
+    \draw[-{Stealth}] (b1-q) -- (c1.west);
+    \draw[-{Stealth}] (c1.east) -- (b2-d);
+    \draw[-{Stealth}] (b2-q) -- (c2.west);
+    \draw[-{Stealth}] (c2.east) -- (b3-d);
+    \node[below,font=\small,red] at (b2-bot) {新插入的流水线寄存器};
+    \node[right,align=left,font=\small] at (10.3,1.0) {$T = 30 + 500 + 20$\\ $= 550$ps};
+  \end{scope}
+\end{tikzpicture}
+\caption{在 1000ps 的组合逻辑中间插一排寄存器，切成两级流水线}
+\label{s0-03:fig-pipeline}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+ & 最短周期 $T$ & 最高频率 & 一个数据从进到出（latency） \\
+\midrule
+不切（1 级） & 1050ps & 约 952MHz & 1 拍 = 1050ps \\
+切成 2 级 & 550ps & 约 1.82GHz & 2 拍 = 1100ps \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+这里要分清两个词：
+
+\begin{itemize}
+  \item \textbf{吞吐量}（throughput）：单位时间里能处理多少个数据。每拍进一个新数据、出一个结果，所以吞吐量 = 频率。从 952MHz 到 1.82GHz，吞吐量提高到约 $1050/550 \approx 1.91$ 倍。
+  \item \textbf{延迟}（latency）：\textbf{一个}数据从输入到得出结果要多久。从 1050ps 变成了 1100ps，反而\textbf{多了} 50ps，就是多出来那排寄存器的开销；而且结果要晚一拍出来。
+\end{itemize}
+
+\begin{keypoint}
+流水线提高的是\textbf{吞吐量}（频率），不是单个数据的\textbf{延迟}。单个数据的延迟还会稍微变长，因为多了一份寄存器开销，结果也要多等几拍。
+\end{keypoint}
+
+\subsection{要切得匀}
+
+如果切得不匀，比如前半段 600ps、后半段 400ps，周期由\textbf{慢的那一段}决定：$T = 30 + 600 + 20 = 650$ps，比均匀切的 550ps 差了不少。后端工具里有一种优化叫 \textbf{retiming}（重定时），就是自动把寄存器在组合逻辑里前后挪一挪，让各段更均匀。
+
+\subsection{切得越多越好吗？}
+
+切成 $N$ 级（假设切得完全均匀），周期是 $T = 1000/N + 50$ps：
+
+\begin{center}
+\begin{tabular}{rcccc}
+\toprule
+级数 $N$ & 周期 $T$ & 吞吐量（相对 1 级） & 延迟 $N\times T$ & 寄存器开销占周期 \\
+\midrule
+1 & 1050ps & 1.00 倍 & 1050ps & 5\% \\
+2 & 550ps & 1.91 倍 & 1100ps & 9\% \\
+4 & 300ps & 3.50 倍 & 1200ps & 17\% \\
+5 & 250ps & 4.20 倍 & 1250ps & 20\% \\
+10 & 150ps & 7.00 倍 & 1500ps & 33\% \\
+20 & 100ps & 10.50 倍 & 2000ps & 50\% \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=0.75\textwidth, height=6cm,
+  xlabel={流水线级数 $N$}, ylabel={吞吐量（相对 1 级）},
+  xmin=0, xmax=21, ymin=0, ymax=21,
+  grid=major, legend pos=south east, legend style={font=\small},
+]
+  \addplot[blue,thick,domain=1:20,samples=20,mark=*,mark size=1.2pt] {1050/(1000/x+50)};
+  \addlegendentry{实际：$1050/(1000/N+50)$}
+  \addplot[gray,dashed,domain=1:20] {x};
+  \addlegendentry{理想：$N$ 倍}
+\end{axis}
+\end{tikzpicture}
+\caption{级数越多，吞吐量提升越偏离理想的 $N$ 倍（寄存器开销固定，组合逻辑越切越短）}
+\label{s0-03:fig-pipe-curve}
+\end{figure}
+
+从表和图 \ref{s0-03:fig-pipe-curve} 能看出：
+
+\begin{enumerate}
+  \item \textbf{收益递减}：组合逻辑可以越切越短，但每级 50ps 的寄存器开销切不掉。切到 20 级时，一半的时间花在寄存器上。
+  \item \textbf{延迟变长}：20 级时一个数据要 2000ps 才出来，几乎是原来的两倍。
+  \item \textbf{面积和功耗增加}：每多一级就多一排寄存器。如果数据是 512 位宽，每插一级就是 512 个触发器，还要给它们都送时钟。
+\end{enumerate}
+
+所以流水线不是越深越好，要在频率、延迟、面积、功耗之间权衡。在处理器里还有一个额外的代价：遇到跳转指令猜错时，流水线里已经做了一半的工作要全部扔掉，级数越多扔得越多。下面的案例正好说明这一点。
+
+\begin{casestudy}[：Intel Pentium 4 的超深流水线]
+Intel 的 NetBurst 微架构（Pentium 4）以超深流水线著称：早期的 Willamette 和 Northwood 核心是 \textbf{20 级}流水线，2004 年的 Prescott 核心又加长到 \textbf{31 级}。更深的流水线意味着每级的组合逻辑更短，可以把频率推得更高。
+
+但正如上面表格算的那样，级数越深，寄存器开销占比越大、单条指令的延迟越长；在处理器里，分支预测失败时要清空的流水线也越长。NetBurst 后来被 Intel 的 Core 微架构取代。这个例子常被教科书用来说明“流水线深度要权衡，不是越深越好”。
+
+来源：Wikipedia “NetBurst” 词条；The Register 2004 年 1 月 22 日关于 Prescott 流水线比 Northwood 更长的报道。
+\end{casestudy}
+
+\begin{casestudy}[：香山（XiangShan）开源处理器的流水线与频率]
+香山是中国科学院计算技术研究所等单位开发的开源高性能 RISC-V 处理器。根据其官方文档和公开报道：
+
+\begin{itemize}
+  \item 第一代“雁栖湖”是 \textbf{11 级}流水线的乱序处理器，2021 年 7 月在台积电 \textbf{28nm} 工艺流片，频率最高 \textbf{1.3GHz}；
+  \item 第二代“南湖”在 \textbf{14nm} 工艺上流片，频率 \textbf{2GHz}；第三代“昆明湖”的流水线为 \textbf{13 级}。
+\end{itemize}
+
+用本章的知识换算一下：1.3GHz 的周期约为 $1/1.3\,\text{GHz} \approx 769$ps，2GHz 的周期是 500ps。在一拍里，要扣掉触发器的 clk-to-q 和 setup（再加上后面会学的时钟偏差等余量），剩下的才是每级流水线能用的组合逻辑时间。工艺变先进（门变快）和流水线怎么切，共同决定了能跑多快。
+
+对比本项目：\code{tensor\_slice} 的目标周期 1.25ns（800MHz），比香山的周期长，但它要在一拍里做的是大量的张量运算，组合逻辑同样可能很深。
+
+来源：香山官方文档 xiangshan-doc.readthedocs.io；The Register，2021 年 7 月 6 日关于 XiangShan 的报道。
+\end{casestudy}
+
+\begin{casestudy}[：开源工艺 SKY130 里真实的触发器和锁存器]
+SkyWater 和 Google 开源的 130nm 工艺 SKY130 公布了完整的标准单元库。在其高密度库 \code{sky130\_fd\_sc\_hd} 里可以找到本章讲的几种元件（单元名和尺寸摘自官方仓库中各单元的定义文件和 LEF 文件）：
+
+\begin{center}
+\begin{tabular}{llcc}
+\toprule
+单元名 & 官方描述 & 尺寸（$\mu$m） & 面积（$\mu$m$^2$） \\
+\midrule
+\code{sky130\_fd\_sc\_hd\_\_nand2\_1} & 2 输入与非门 & $1.38 \times 2.72$ & 3.75 \\
+\code{sky130\_fd\_sc\_hd\_\_dlxtp\_1} & 锁存器（latch） & $5.52 \times 2.72$ & 15.01 \\
+\code{sky130\_fd\_sc\_hd\_\_dfxtp\_1} & D 触发器（flop） & $7.36 \times 2.72$ & 20.02 \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+可以看到：一个最小的 D 触发器大约相当于 5 个 NAND2 的面积，锁存器比触发器小约四分之一，正好印证了“触发器里有两个锁存器、所以更大”的说法。所有单元高度都是 2.72$\mu$m，这是标准单元“排成一行一行”摆放的要求，在《标准单元布局 Placement》一章会讲。
+
+这也说明了为什么流水线的级数不能随便加：每插一级、每多一个比特，都是实打实的面积。
+
+来源：SKY130 高密度标准单元库官方仓库（网址见章末延伸阅读），\code{cells} 目录下 \code{dfxtp}、\code{dlxtp}、\code{nand2} 各单元的 \code{definition.json} 与 \code{.lef} 文件。
+\end{casestudy}
+
+\section{时序逻辑和组合逻辑对比}
+
+\begin{center}
+\begin{tabularx}{\textwidth}{lXX}
+\toprule
+ & 组合逻辑 & 时序逻辑 \\
+\midrule
+输出取决于 & 只取决于当前输入 & 当前输入 + 存着的状态 \\
+有没有记忆 & 没有 & 有（触发器、锁存器） \\
+要不要时钟 & 不要 & 要（同步设计里） \\
+典型单元 & INV、NAND、NOR、XOR、MUX、加法器 & D 触发器、锁存器、寄存器 \\
+时序上关心 & 传播延迟（越短越好） & clk-to-q、setup、hold \\
+在时序路径里 & 路径的“中间段” & 路径的\textbf{起点}和\textbf{终点} \\
+Verilog 里大致对应 & \code{assign}、\code{always @(*)} & \code{always @(posedge clk)} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{backend}
+STA 工具检查时序，第一步就是\textbf{找触发器}：每个触发器的 Q 是一条路径的起点，每个触发器的 D 是一条路径的终点，中间的组合逻辑是被检查的对象。所以：
+\begin{itemize}
+  \item setup 违例 $\to$ 中间那段组合逻辑太慢，用上一章的方法修（换大单元、减少级数……），或者在 RTL 里加流水线；
+  \item hold 违例 $\to$ 中间那段太快，插缓冲器修，降频没用；
+  \item 设计里有多少个触发器、它们分布在哪，会直接影响时钟树有多大、功耗多少（时钟要送到每一个触发器）。
+\end{itemize}
+项目的 \code{rtl/impl/asic/} 目录里有一个 \code{sta\_endpoints.tcl}，从名字看就是按时序路径的终点（endpoint，即捕获寄存器的 D 端等）来整理时序结果的脚本。
+\end{backend}
+
+\section{常见误区}
+
+\begin{pitfall}
+\begin{enumerate}
+  \item \textbf{“锁存器和触发器是一回事。”}不是。锁存器是电平触发，使能有效的整段时间都透明；触发器是边沿触发，只在时钟沿采样。综合时如果 RTL 写法不当，会意外生成锁存器（《Verilog 入门：读懂 RTL》一章会讲怎么避免）。
+  \item \textbf{“组合逻辑延迟小于周期就满足时序。”}还要扣掉 clk-to-q 和 setup，后面还要扣时钟偏差和不确定度。
+  \item \textbf{“hold 违例降频就好了。”}hold 和周期无关，降频修不了，要在短路径上加延迟。
+  \item \textbf{“流水线让每个数据算得更快。”}不是。它让单位时间处理的数据更多（吞吐量），单个数据的延迟反而略长。
+  \item \textbf{“流水线越深越好。”}寄存器开销切不掉，级数越多收益越小，面积、功耗、延迟都在增加。
+\end{enumerate}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 需要“记住”东西的电路叫时序逻辑；最朴素的记忆是两个首尾相接的反相器。
+  \item 锁存器是\textbf{电平触发}，使能为 1 时透明；触发器是\textbf{边沿触发}，只在时钟上升沿采样。触发器可由两个使能相反的锁存器（主从结构）组成，所以面积更大。
+  \item 时钟：周期 $T$、频率 $f=1/T$、上升沿、占空比。1.25ns 对应 800MHz。
+  \item 寄存器 = 一排共用时钟的触发器；RTL 里 \code{posedge clk} 下的每个比特基本都会变成一个触发器。
+  \item 同步电路的基本结构是“寄存器—组合逻辑—寄存器”，数据要在一拍里跑完。
+  \item setup 要求：$t_{cq} + t_{comb} + t_{su} \le T$；hold 要求：$t_{cq} + t_{comb,min} \ge t_h$，和周期无关。
+  \item 流水线用多一排寄存器换更高的频率（吞吐量），单个数据的延迟不减反增；级数越多收益越小。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item \textbf{画波形}：CLK 周期为 8 个时间单位，高电平在每个周期的前 4 个单位（时刻 0--4、8--12、16--20 为高）。D 在时刻 0--2 为 0，2--6 为 1，6--13 为 0，13--24 为 1。分别画出“EN 接 CLK 的 D 锁存器”和“上升沿 D 触发器”的 Q（忽略元件延迟，假设 Q 初始为 0）。
+  \item \textbf{时钟换算}：(1) 2.5GHz 的时钟周期是多少？(2) \code{tensor\_slice} 的时钟占空比如果是 50\%，高电平有多长？(3) 假设 $t_{cq}=60$ps、$t_{su}=40$ps（示意），在 \code{tensor\_slice} 的周期下，组合逻辑最多能有多长？
+  \item \textbf{重算第 1 章第 3 题}：路径组合逻辑 105ps，$t_{cq}=30$ps，$t_{su}=20$ps。(1) 周期 100ps 时 slack 是多少？(2) 不改电路，最高能跑多少 GHz？(3) 要在 100ps 下满足时序，组合逻辑至少要缩短多少？
+  \item \textbf{流水线}：一段组合逻辑 900ps，寄存器开销 $t_{cq}+t_{su}=50$ps。(1) 不切时最高频率？(2) 均匀切成 3 级，周期、吞吐量提升倍数、延迟各是多少？(3) 如果只能切成 400ps、300ps、200ps 三段呢？
+  \item \textbf{hold}：一个移位寄存器里，FF1 的 Q 直接连到 FF2 的 D，中间没有任何门。$t_{cq}$ 最短 20ps，$t_h = 25$ps（示意）。会不会违反 hold？降频有没有用？该怎么修？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\subsection*{第 1 题：锁存器与触发器的波形}
+
+先把关键时刻找出来：
+
+\begin{itemize}
+  \item 上升沿在时刻 0、8、16；CLK 为高（锁存器透明）的时段是 0--4、8--12、16--20。
+  \item \textbf{锁存器}：透明时段跟着 D，其余时间保持。0--2：D=0，Q=0；2--4：D=1，Q=1；4--8：锁住，保持 1；8--12：D=0，Q=0；12--16：锁住，保持 0（注意 D 在 13 变成 1，但门已经关了，进不来）；16--20：D=1，Q=1；20 之后保持 1。
+  \item \textbf{触发器}：只看上升沿。时刻 0：D=0，Q=0；时刻 8：D=0，Q=0；时刻 16：D=1，Q=1。所以 Q 在 0--16 都是 0，16 以后是 1。
+\end{itemize}
+
+\begin{center}
+\begin{tikztimingtable}[timing/slope=0.1, xscale=1.9, yscale=1.1, timing/rowdist=3]
+  CLK            & 4H 4L 4H 4L 4H 4L \\
+  D              & 2L 4H 7L 11H \\
+  Q（锁存器）    & 2L 6H 8L 8H \\
+  Q（触发器）    & 16L 8H \\
+\extracode
+  \foreach \a in {0,8,16} \draw[red,dashed] (\a,1.3) -- (\a,-9.6);
+\end{tikztimingtable}
+\end{center}
+
+最值得注意的是时刻 13：D 变成 1，锁存器因为门关着没反应，要等到 16 开门才跟上；触发器则要等到 16 的上升沿才“拍照”。两者在这里结果碰巧一样，但原因不同。再看 2--4：锁存器立刻变 1，触发器却要等到时刻 8 的上升沿，而那时 D 已经回到 0 了，所以触发器根本没记下这个 1。
+
+\subsection*{第 2 题：时钟换算}
+
+(1) $T = 1/f = 1/(2.5\times10^9)\,\text{s} = 0.4\,\text{ns} = 400\,\text{ps}$。用窍门：1GHz 是 1ns，2.5 倍的频率就是 1/2.5 的周期。
+
+(2) 周期 1.25ns，占空比 50\%，高电平 $= 1.25 \times 0.5 = 0.625\,\text{ns} = 625\,\text{ps}$。
+
+(3) 组合逻辑最多 $= T - t_{cq} - t_{su} = 1250 - 60 - 40 = 1150$ps。这只是一个上限，真实设计还要再扣时钟偏差、不确定度（uncertainty）等余量，后面 STA 部分会讲。项目的 \code{eda.toml} 里还有一个 \code{io\_delay\_ns = 0.2}，从名字看是给输入输出端口设的延迟（模块外面占用的时间），和端口相连的路径能用的时间还要更少。它具体怎么生效，在《SDC 时序约束》一章展开。
+
+\subsection*{第 3 题：重算第 1 章第 3 题}
+
+(1) $\text{slack} = 100 - (30 + 105 + 20) = -55$ps，违例 55ps。
+
+(2) 最短周期 $= 30 + 105 + 20 = 155$ps，最高频率 $= 1/155\,\text{ps} \approx 6.45$GHz。
+
+(3) 100ps 下组合逻辑最多 $100 - 30 - 20 = 50$ps，要从 105ps 缩短到 50ps，\textbf{至少缩短 55ps}，超过原来的一半。
+
+讲解：第 1 章用“只差 5ps，把 XOR 换大一号就够了”作结论，在补上触发器的时间之后就不成立了。从这道题可以体会到两点：一是触发器的时间必须算进去，否则结论会差很多；二是周期很短时，寄存器开销占比很大（这里一半），光靠换大单元这种“小修小补”无济于事，要从结构上解决（拆流水线），或者接受更低的频率。
+
+\subsection*{第 4 题：流水线}
+
+(1) $T = 900 + 50 = 950$ps，最高频率 $\approx 1.05$GHz。
+
+(2) 均匀切 3 级，每级 300ps：$T = 300 + 50 = 350$ps，频率 $\approx 2.86$GHz。吞吐量提升 $950/350 \approx 2.71$ 倍（不到理想的 3 倍，因为多了两排寄存器的开销）。延迟 $= 3 \times 350 = 1050$ps，比原来的 950ps 多了 100ps，正好是新加的两排寄存器开销 $2 \times 50$ps。
+
+(3) 切成 400、300、200：周期由最慢的一段决定，$T = 400 + 50 = 450$ps，频率约 2.22GHz，吞吐量只提升 $950/450 \approx 2.11$ 倍；延迟 $= 3 \times 450 = 1350$ps。和均匀切相比，同样多加了两排寄存器，效果却差了一截。这就是“要切得匀”，也是 retiming 优化存在的原因。
+
+\subsection*{第 5 题：hold}
+
+hold 要求 $t_{cq} + t_{comb,min} \ge t_h$。这里 $t_{comb,min} = 0$（直接连线，先忽略导线延迟），所以左边 $= 20 + 0 = 20$ps，右边 $= 25$ps，$20 < 25$，\textbf{违反 hold，差 5ps}。
+
+降频\textbf{没用}：公式里根本没有周期。FF1 和 FF2 在同一个时钟沿上，一个发出新值、一个还在“保持”旧值，这件事发生在时钟沿之后的几十皮秒内，和下一个沿什么时候来毫无关系。
+
+修法：在 FF1.Q 到 FF2.D 之间插入缓冲器，让这条路径至少慢 5ps，比如插一个延迟 10ps 的缓冲器，变成 $20 + 10 = 30 \ge 25$，留出 5ps 余量。后端工具在布局、时钟树之后会自动做这件事（hold fixing）。需要注意：插缓冲器会让这条路径的 setup 变差一点，因为它同时也变长了；好在移位寄存器这种路径上几乎没有逻辑，setup 一般很宽松。下一章讲移位寄存器时还会提到这一点。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item David Harris, Sarah Harris，《Digital Design and Computer Architecture》（中译本《数字设计和计算机体系结构》）第 3 章“时序逻辑设计”：锁存器、触发器、时序约束和流水线讲得非常清楚，适合零基础。
+  \item Neil Weste, David Harris，《CMOS VLSI Design: A Circuits and Systems Perspective》：讲时序电路的章节给出了触发器内部结构和 setup/hold 的电路级解释。
+  \item SKY130 标准单元库：{\small\url{https://github.com/google/skywater-pdk-libs-sky130_fd_sc_hd}}，可以直接看每个单元的 Verilog 模型和尺寸。
+  \item 香山处理器文档：\url{https://xiangshan-doc.readthedocs.io}。
+  \item Wikipedia “NetBurst” 词条：\url{https://en.wikipedia.org/wiki/NetBurst}。
+\end{itemize}

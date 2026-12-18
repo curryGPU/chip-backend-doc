@@ -1,0 +1,704 @@
+\chapter{寄生参数与信号完整性}
+
+\begin{goal}
+\begin{itemize}
+  \item 知道一根导线的电阻、电容从哪里来，分清对地电容和耦合电容
+  \item 知道寄生参数提取在做什么，能读懂 SPEF 文件的基本结构
+  \item 理解串扰的两种表现：串扰延迟（变快或变慢）和串扰噪声（毛刺），能看懂波形
+  \item 用 Miller 效应直观解释“为什么反向翻转会变慢”
+  \item 掌握修复串扰的常用手段，知道什么是 SI 感知的 STA
+\end{itemize}
+\end{goal}
+
+上一章布线结束，网表里的每根连线都变成了真实的金属。《延迟从哪来，时序违例怎么修》一章说过，延迟 $\approx R \times C$，负载电容里有一项是“导线电容”。布线之前，工具只能估算导线有多长、电容多大；布线之后，金属形状都定了，终于可以\textbf{精确地算出每根线的电阻和电容}。这一章讲两件事：怎么算（寄生参数提取），以及算出来以后发现的一个新麻烦（信号完整性，尤其是串扰）。
+
+\section{打个比方：并排的两根水管}
+
+还是用《延迟从哪来，时序违例怎么修》一章的水管水桶比方。
+
+\begin{itemize}
+  \item 导线本身就是一根\textbf{细长的水管}，越长越细，阻力（电阻）越大。
+  \item 导线和地之间有电容，好比水管壁会“鼓”，灌水时要先把管壁撑满，这是\textbf{对地电容}。
+  \item 新麻烦来了：两根水管\textbf{并排贴着}走，中间只隔一层软膜。左边管子水压突然升高，膜被推过去，右边管子里的水也跟着晃一下。这就是\textbf{耦合}：一根线的变化，通过它们之间的电容，影响到另一根线。
+\end{itemize}
+
+在芯片里，这种“隔壁的线影响我”的现象叫\textbf{串扰}（crosstalk）。它可能让信号变快、变慢，甚至凭空产生一个错误的毛刺。研究这些问题的学问叫\textbf{信号完整性}（signal integrity，简称 SI）。
+
+\section{导线的电阻}
+
+\subsection{公式}
+
+一段金属导线，长 $L$、宽 $W$、厚 $T$，电阻是：
+\[
+R = \rho \frac{L}{W \cdot T}
+\]
+$\rho$ 是金属的电阻率。同一层金属的厚度 $T$ 是固定的，所以 PDK 通常直接给出\textbf{方块电阻}（sheet resistance）$R_\square = \rho / T$，单位是“欧姆每方”（$\Omega/\square$）。这样：
+\[
+R = R_\square \times \frac{L}{W} = R_\square \times \text{方块数}
+\]
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % 3D-ish wire
+  \def\L{6}\def\W{1.0}\def\T{0.6}
+  \fill[orange!50] (0,0) -- (\L,0) -- (\L+0.6,0.5) -- (0.6,0.5) -- cycle;
+  \fill[orange!70] (0,0) rectangle (\L,-\T);
+  \fill[orange!35] (\L,0) -- (\L+0.6,0.5) -- (\L+0.6,0.5-\T) -- (\L,-\T) -- cycle;
+  \foreach \i in {1,...,5} \draw[gray] (\i,0) -- (\i+0.6,0.5);
+  \draw[<->] (0,-0.9) -- (\L,-0.9) node[midway,below]{\small 长 $L$};
+  \draw[<->] (\L+0.8,0.5) -- (\L+0.8,0.5-\T) node[midway,right]{\small 厚 $T$};
+  \draw[<->] (-0.2,0) -- (0.4,0.5) node[midway,left]{\small 宽 $W$};
+  \node[align=left,right] at (8.0,0.0) {\small 俯视看，长 6 宽 1\\\small $= 6$ 个“方块”\\\small $R = 6 \times R_\square$};
+\end{tikzpicture}
+\caption{导线电阻：方块数 $\times$ 方块电阻}
+\label{s6-02:fig-wire-r}
+\end{figure}
+
+\subsection{算一算（示意数字）}
+
+假设某层金属 $R_\square = 0.1\,\Omega/\square$（示意），一根线宽 0.1$\mu$m、长 500$\mu$m：
+\[
+\text{方块数} = \frac{500}{0.1} = 5000, \qquad R = 5000 \times 0.1 = 500\,\Omega
+\]
+把它换到上层一根宽 0.4$\mu$m、方块电阻 $0.03\,\Omega/\square$（示意）的金属：
+\[
+\frac{500}{0.4} \times 0.03 = 1250 \times 0.03 = 37.5\,\Omega
+\]
+电阻小了十几倍。这就是“长线走上层”的道理。
+
+另外别忘了\textbf{通孔电阻}：每个通孔是一个串联的小电阻，先进工艺里一个通孔可能有几欧到几十欧。一根线上下换层很多次，通孔电阻加起来不可忽视。
+
+\section{导线的电容}
+
+\subsection{三种电容}
+
+把几根平行导线竖着切开看剖面：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % ground planes
+  \fill[gray!30] (0,0) rectangle (10,0.4);
+  \node at (9.0,0.2) {\small 下层（地/衬底）};
+  \fill[gray!30] (0,4.2) rectangle (10,4.6);
+  \node at (9.0,4.4) {\small 上层金属};
+  % wires
+  \fill[orange!60] (1.5,1.8) rectangle (3.0,2.8);
+  \fill[red!50] (4.25,1.8) rectangle (5.75,2.8);
+  \fill[orange!60] (7.0,1.8) rectangle (8.5,2.8);
+  \node at (2.25,2.3) {\small 邻居 A};
+  \node at (5.0,2.3) {\small 受害线};
+  \node at (7.75,2.3) {\small 邻居 B};
+  % Cg down/up capacitors
+  \draw[thick,blue] (5.0,1.8) -- (5.0,1.25);
+  \draw[thick,blue] (4.75,1.25) -- (5.25,1.25);
+  \draw[thick,blue] (4.75,1.1) -- (5.25,1.1);
+  \draw[thick,blue] (5.0,1.1) -- (5.0,0.4);
+  \node[blue,right] at (5.3,1.0) {\small $C_{\text{down}}$};
+  \draw[thick,blue] (5.0,2.8) -- (5.0,3.4);
+  \draw[thick,blue] (4.75,3.4) -- (5.25,3.4);
+  \draw[thick,blue] (4.75,3.55) -- (5.25,3.55);
+  \draw[thick,blue] (5.0,3.55) -- (5.0,4.2);
+  \node[blue,right] at (5.3,3.6) {\small $C_{\text{up}}$};
+  % coupling caps
+  \draw[thick,red] (3.0,2.3) -- (3.55,2.3);
+  \draw[thick,red] (3.55,2.05) -- (3.55,2.55);
+  \draw[thick,red] (3.7,2.05) -- (3.7,2.55);
+  \draw[thick,red] (3.7,2.3) -- (4.25,2.3);
+  \node[red] at (3.62,2.85) {\small $C_c$};
+  \draw[thick,red] (5.75,2.3) -- (6.3,2.3);
+  \draw[thick,red] (6.3,2.05) -- (6.3,2.55);
+  \draw[thick,red] (6.45,2.05) -- (6.45,2.55);
+  \draw[thick,red] (6.45,2.3) -- (7.0,2.3);
+  \node[red] at (6.37,2.85) {\small $C_c$};
+  % fringe
+  \draw[dashed,blue!60] (4.25,1.85) .. controls (3.9,1.2) .. (3.6,0.4);
+  \draw[dashed,blue!60] (5.75,1.85) .. controls (6.1,1.2) .. (6.4,0.4);
+  \node[blue!60,left] at (3.3,1.0) {\scriptsize 边缘电容};
+  \draw[<->] (5.75,3.1) -- (7.0,3.1) node[midway,above]{\scriptsize 间距 $s$};
+\end{tikzpicture}
+\caption{导线剖面：对地电容（蓝，上下两面和边缘）与耦合电容（红，左右邻居）}
+\label{s6-02:fig-cap}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{面积电容}（area / plate capacitance）：导线的上下表面和上下层（或衬底）之间，像一个平板电容。
+  \item \textbf{边缘电容}（fringe capacitance）：从导线侧面“绕”到下层的电场线。线越窄，这部分占比越大。
+  \item \textbf{耦合电容}（coupling capacitance，$C_c$）：导线和左右邻居之间。两根线是正对着的两个侧面，间距 $s$ 越小，$C_c$ 越大。
+\end{itemize}
+
+前两种合称\textbf{对地电容}（ground capacitance，$C_g$）。之所以叫“对地”，是因为另一端连的是电位不变的东西（衬底、电源线、或者暂时看成不动的其他层），计算时可以把它当成接地。耦合电容则不同：它的另一端是\textbf{另一根会翻转的信号线}。这个区别就是串扰的根源。
+
+\subsection{耦合电容越来越重要}
+
+工艺越先进，导线越窄越高（为了降低电阻，厚度 $T$ 不能跟着缩），相邻导线的间距也越来越小。两根线的侧面变成了“又高又近”的两块平板，耦合电容在总电容里的比例越来越大。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=9cm,height=5.2cm,
+  xlabel={与邻居的间距 $s$（相对最小间距的倍数）},
+  ylabel={电容（相对值，示意）},
+  xmin=1,xmax=4,ymin=0,ymax=1.7,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[red,thick,domain=1:4,samples=50] {0.6/x};
+  \addlegendentry{耦合电容 $C_c$}
+  \addplot[blue,thick,domain=1:4,samples=50] {0.45+0.05*(x-1)};
+  \addlegendentry{对地电容 $C_g$}
+  \addplot[black,dashed,domain=1:4,samples=50] {0.6/x+0.45+0.05*(x-1)};
+  \addlegendentry{总电容}
+\end{axis}
+\end{tikzpicture}
+\caption{间距越小，耦合电容越大并成为主角（趋势示意，不是任何工艺的真实数据）}
+\label{s6-02:fig-cc-vs-s}
+\end{figure}
+
+图 \ref{s6-02:fig-cc-vs-s} 只是定性趋势：在最小间距时，耦合电容可能占到总电容的一半以上；把间距拉大到两三倍，耦合电容迅速下降。后面“加间距”这个修复手段就是利用这一点。
+
+\section{寄生参数提取}
+
+\subsection{在做什么}
+
+布线后，版图里有成百万上千万段金属和通孔。\textbf{寄生参数提取}（parasitic extraction，常简称 RC extraction）就是：根据每段金属的几何形状、所在层、周围有哪些邻居，查晶圆厂给的工艺数据，算出每一小段的电阻、对地电容和耦合电容，最后组成一张\textbf{RC 网络}。
+
+“寄生”二字的意思是：这些电阻电容不是设计者故意放的器件，而是导线本身不可避免带来的“副作用”。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.95,transform shape]
+  \draw (0,0) node[buffer port,anchor=out] (drv) {};
+  \node[below=2pt] at (drv.south) {\small 驱动};
+  \draw (drv.out) to[R,l=$R_1$] (2.4,0) coordinate(n1)
+        to[R,l=$R_2$] (4.8,0) coordinate(n2)
+        to[R,l=$R_3$] (7.2,0) coordinate(n3);
+  \draw (n1) to[C,l_=$C_1$] (2.4,-1.8) node[ground]{};
+  \draw (n2) to[C,l_=$C_2$] (4.8,-1.8) node[ground]{};
+  \draw (n3) to[C,l_=$C_3$] (7.2,-1.8) node[ground]{};
+  \draw (n3) -- (8.2,0) node[buffer port,anchor=in] (rcv) {};
+  \node[below=2pt] at (rcv.south) {\small 接收};
+  \node[align=center] at (4.8,1.3) {\small 一根导线被切成若干段，每段一个 $R$ 一个 $C$（RC 梯形网络）};
+\end{circuitikz}
+\caption{导线的分布式 RC 模型：段数越多越精确}
+\label{s6-02:fig-rc-ladder}
+\end{figure}
+
+\subsection{用什么工具}
+
+\begin{center}
+\begin{tabular}{lll}
+\toprule
+工具 & 厂商 & 说明 \\
+\midrule
+StarRC & Synopsys & 商用签核级提取 \\
+Quantus（原 QRC） & Cadence & 商用签核级提取 \\
+Calibre xACT / xRC & Siemens EDA & 商用提取 \\
+OpenRCX & OpenROAD 项目 & 开源，命令 \code{extract\_parasitics} \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+提取工具需要一份描述工艺的\textbf{电容/电阻模型文件}，由晶圆厂测量标定后给出（商用工具常叫 nxtgrd、qrcTechFile 等；OpenRCX 叫 extraction rules 文件）。和时序一样，提取也分\textbf{角}（corner）：比如金属做得偏厚偏宽时电容偏大（Cmax 角），偏薄偏窄时电阻偏大（RCmax 角）。签核要在多个 RC 角下分别提取、分别跑时序。
+
+OpenRCX 的基本用法（语法摘自 OpenROAD 文档）：
+
+\begin{lstlisting}[language=Tcl]
+# 读入布线后的设计后：
+define_process_corner -ext_model_index 0 X
+extract_parasitics -ext_model_file rules.rcx -coupling_threshold 0.1
+write_spef design.spef
+\end{lstlisting}
+
+\code{-coupling\_threshold} 的意思是：比这个值（单位 fF）还小的耦合电容，不单独保存，而是并到对地电容里。这能大大减小文件大小，代价是丢掉一点点串扰信息。
+
+\section{SPEF 文件}
+
+\subsection{是什么}
+
+提取的结果一般写成 \textbf{SPEF}（Standard Parasitic Exchange Format，标准寄生参数交换格式）文件，它是 IEEE 1481 标准的一部分。它是纯文本，时序工具（PrimeTime、Tempus、OpenSTA）都能读。
+
+一个 SPEF 文件分两部分：文件头（单位、名字映射）和一个个线网（net）的 RC 描述。下面是一个手写的简化示例：
+
+\begin{lstlisting}
+*SPEF "IEEE 1481-1998"
+*DESIGN "tiny"
+*T_UNIT 1 NS
+*C_UNIT 1 FF
+*R_UNIT 1 OHM
+*L_UNIT 1 HENRY
+
+*NAME_MAP
+*1 n_sum
+*2 u_add
+*3 u_reg
+*4 n_carry
+
+*D_NET *1 6.30
+*CONN
+*I *2:Y O *D NAND2_X1
+*I *3:D I *L 1.20
+*CAP
+1 *2:Y 0.80
+2 *1:1 2.10
+3 *3:D 1.40
+4 *1:1 *4:3 2.00
+*RES
+1 *2:Y *1:1 35.0
+2 *1:1 *3:D 52.0
+*END
+\end{lstlisting}
+
+逐段解释：
+
+\begin{itemize}
+  \item \code{*T\_UNIT}、\code{*C\_UNIT}、\code{*R\_UNIT}：时间、电容、电阻的单位。这里电容单位是 fF，电阻是 $\Omega$。
+  \item \code{*NAME\_MAP}：把长长的线网名、实例名映射成 \code{*1}、\code{*2} 这样的短编号，节省文件大小。
+  \item \code{*D\_NET *1 6.30}：开始描述线网 \code{*1}（即 \code{n\_sum}），它的\textbf{总电容} 6.30fF。
+  \item \code{*CONN}：这根线连到哪些引脚。\code{*I *2:Y O} 表示实例 \code{u\_add} 的 \code{Y} 引脚，方向是输出（驱动端）；\code{*I *3:D I} 是 \code{u\_reg} 的 \code{D} 输入（接收端），\code{*L 1.20} 是该引脚的负载电容。
+  \item \code{*CAP}：电容。只有一个节点的行（如 \code{2 *1:1 2.10}）是\textbf{对地电容}；有两个节点的行（\code{4 *1:1 *4:3 2.00}）是\textbf{耦合电容}，一端在本线网的内部节点 \code{*1:1}，另一端在另一根线 \code{*4}（\code{n\_carry}）的节点上。
+  \item \code{*RES}：电阻。\code{1 *2:Y *1:1 35.0} 表示从驱动引脚到内部节点 1 有 35$\Omega$。
+\end{itemize}
+
+验算一下总电容：对地 $0.80+2.10+1.40 = 4.30$，加耦合 $2.00$，合计 $6.30$fF，和 \code{*D\_NET} 一行对上了。（引脚负载 \code{*L} 不计入 SPEF 里的线网总电容，时序工具会另外从单元库里取。）
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}[scale=0.9,transform shape]
+  \draw (0,0) node[left]{\small \code{*2:Y}} to[R,l=$35\,\Omega$,*-*] (3,0) coordinate(a)
+        to[R,l=$52\,\Omega$,-*] (6,0) node[right]{\small \code{*3:D}};
+  \node[above] at (3,0.55) {\small \code{*1:1}};
+  \draw (0,0) to[C,l_=$0.8$] (0,-1.8) node[ground]{};
+  \draw (a) to[C,l_=$2.1$] (3,-1.8) node[ground]{};
+  \draw (6,0) to[C,l=$1.4$] (6,-1.8) node[ground]{};
+  \draw (a) -- (3.9,0.9) to[C,l=$2.0$] (6.4,0.9) -- (6.9,0.9) node[right]{\small \code{*4:3}（n\_carry）};
+\end{circuitikz}
+\caption{把上面的 SPEF 画成电路：三个对地电容、一个耦合电容、两个电阻（电容单位 fF）}
+\label{s6-02:fig-spef}
+\end{figure}
+
+在时序工具里读 SPEF 很简单，以 OpenSTA 为例：
+
+\begin{lstlisting}[language=Tcl]
+read_liberty cells.lib
+read_verilog design.v
+link_design top
+read_sdc design.sdc
+read_spef design.spef
+report_checks -path_delay max -fields {cap slew}
+\end{lstlisting}
+
+读入 SPEF 后，延迟计算用的就不再是估算的线负载，而是真实的 RC 网络。布线后的时序往往比布线前差一些，原因之一就是真实的导线电容、电阻比估算的大。
+
+\section{串扰：隔壁的线在捣乱}
+
+\subsection{角色：攻击者和受害者}
+
+讨论串扰时，我们关心的那根线叫\textbf{受害线}（victim），旁边会翻转、通过耦合电容影响它的线叫\textbf{攻击线}（aggressor）。一根线往往同时是别人的攻击者和自己的受害者。
+
+\begin{figure}[htbp]
+\centering
+\begin{circuitikz}
+  \draw (0,2) node[not port] (ga) {};
+  \draw (ga.out) to[short] (6,2) node[not port,anchor=in] (ra) {};
+  \draw (0,0) node[not port] (gv) {};
+  \draw (gv.out) to[short] (6,0) node[not port,anchor=in] (rv) {};
+  \draw (3,2) to[C,l=$C_c$] (3,0);
+  \node[left] at (ga.in) {\small 攻击线};
+  \node[left] at (gv.in) {\small 受害线};
+  \draw (4.5,0) to[C,l=$C_g$] (4.5,-1.5) node[ground]{};
+\end{circuitikz}
+\caption{攻击线与受害线：两线之间通过耦合电容 $C_c$ 相连}
+\label{s6-02:fig-agg-victim}
+\end{figure}
+
+串扰有两种表现：
+\begin{enumerate}
+  \item \textbf{串扰延迟}（crosstalk delay）：受害线自己也在翻转时，攻击线的翻转让它\textbf{变快或变慢}。影响的是时序。
+  \item \textbf{串扰噪声}（crosstalk noise / glitch）：受害线本来稳定不动，攻击线一翻转，受害线上冒出一个\textbf{毛刺}。可能直接造成功能错误。
+\end{enumerate}
+
+\subsection{Miller 效应：一个直观解释}
+
+先想清楚一件事：电容需要充多少电，取决于它\textbf{两端电压差的变化量}，不取决于某一端的绝对电压。
+\[
+Q = C \cdot \Delta V_{\text{两端之差}}
+\]
+
+受害线从 0 翻到 $V_{DD}$。看它和攻击线之间的耦合电容 $C_c$，分三种情况：
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \xs/\title/\va/\eff/\col in {0/攻击线不动/{0 $\to$ 0}/$1\times C_c$/black,
+                                        4.6/攻击线同向翻转/{0 $\to V_{DD}$}/$0\times C_c$/green!50!black,
+                                        9.2/攻击线反向翻转/{$V_{DD} \to 0$}/$2\times C_c$/red!70!black} {
+    \begin{scope}[xshift=\xs cm]
+      \node[font=\small\bfseries,text=\col] at (1.6,3.3) {\title};
+      \fill[red!40] (0,2.2) rectangle (3.2,2.6);
+      \fill[orange!55] (0,0.4) rectangle (3.2,0.8);
+      \node[font=\scriptsize,right] at (0.05,2.85) {攻击：\va};
+      \node[font=\scriptsize,right] at (0.05,0.15) {受害：0 $\to V_{DD}$};
+      \draw[thick] (1.6,0.8) -- (1.6,1.35);
+      \draw[thick] (1.3,1.35) -- (1.9,1.35);
+      \draw[thick] (1.3,1.5) -- (1.9,1.5);
+      \draw[thick] (1.6,1.5) -- (1.6,2.2);
+      \node[font=\small,right] at (1.95,1.42) {$C_c$};
+      \node[font=\small,text=\col,align=center] at (1.6,-0.5) {两端电压差变化\\等效 \eff};
+    \end{scope}
+  }
+\end{tikzpicture}
+\caption{Miller 效应：同一个 $C_c$，在受害线看来等效成 0、1 或 2 倍}
+\label{s6-02:fig-miller}
+\end{figure}
+
+\begin{itemize}
+  \item \textbf{攻击线不动}：受害线这头从 0 升到 $V_{DD}$，另一头不动，电压差变化 $V_{DD}$。受害线要给 $C_c$ 充 $C_c V_{DD}$ 的电，$C_c$ 就像一个普通的对地电容，等效 $1\times C_c$。
+  \item \textbf{同向翻转}：两头一起从 0 升到 $V_{DD}$，电压差始终是 0，$C_c$ 上根本不用充电。在受害线看来，这个电容“消失”了，等效 $0\times C_c$。受害线负载变小，\textbf{变快}。
+  \item \textbf{反向翻转}：受害线 0 升到 $V_{DD}$，攻击线 $V_{DD}$ 降到 0。电压差从 $-V_{DD}$ 变到 $+V_{DD}$，变化了 $2V_{DD}$。受害线要充 $2C_cV_{DD}$ 的电，等效 $2\times C_c$。负载变大，\textbf{变慢}。
+\end{itemize}
+
+这种“跨接在两个反向变化节点之间的电容，看起来被放大”的现象，叫 \textbf{Miller 效应}（Miller effect），放大的倍数叫 Miller 系数（这里是 0、1、2）。
+
+\begin{keypoint}
+同向翻转 $\to$ 耦合电容等效变小 $\to$ 受害线\textbf{变快}（对 hold 不利）\\
+反向翻转 $\to$ 耦合电容等效变大 $\to$ 受害线\textbf{变慢}（对 setup 不利）
+\end{keypoint}
+
+\subsection{算例：串扰延迟有多大}
+
+一根受害线，驱动电阻加导线电阻等效 $R = 1\,\text{k}\Omega$，对地电容 $C_g = 10$fF，和邻居的耦合电容 $C_c = 5$fF（都是示意数字）。用 $t \approx 0.69RC$ 估算 50\% 延迟：
+
+\begin{center}
+\begin{tabular}{lccc}
+\toprule
+情况 & 等效电容 & 计算 & 延迟 \\
+\midrule
+攻击线不动 & $10 + 1\times5 = 15$ fF & $0.69 \times 1\text{k} \times 15\text{f}$ & 10.4 ps \\
+同向翻转 & $10 + 0\times5 = 10$ fF & $0.69 \times 1\text{k} \times 10\text{f}$ & 6.9 ps \\
+反向翻转 & $10 + 2\times5 = 20$ fF & $0.69 \times 1\text{k} \times 20\text{f}$ & 13.8 ps \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+同一根线，因为邻居的行为不同，延迟在 6.9ps 到 13.8ps 之间变化，差了一倍。相对“不动”的情况，变快了 3.5ps，变慢了 3.4ps。这个变化量叫 \textbf{delta delay}（串扰引起的延迟增量）。
+
+一级 3ps 看起来不多，但一条路径有十几级，每级都有邻居。项目里的 \code{tensor\_slice} 时钟周期是 1.25ns，如果一条关键路径累计被串扰拖慢 30ps，就吃掉了周期的 $30/1250 = 2.4\%$，足以把一条 slack 只有 $+20$ps 的路径变成违例。
+
+\subsection{波形：串扰延迟}
+
+把上表画成波形，就是图 \ref{s6-02:fig-xtalk-delay}：三条曲线起点相同，但到达 50\% 阈值的时间不同。阈值交点之间的水平距离，就是串扰引起的 delta delay。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=11cm,height=5.5cm,
+  xlabel={时间（ps，示意）},ylabel={受害线电压 / $V_{DD}$},
+  xmin=0,xmax=60,ymin=-0.05,ymax=1.65,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[black,thick,domain=0:60,samples=120] {x<5 ? 0 : 1-exp(-(x-5)/15)};
+  \addlegendentry{攻击线不动}
+  \addplot[green!50!black,thick,dashed,domain=0:60,samples=120] {x<5 ? 0 : 1-exp(-(x-5)/10)};
+  \addlegendentry{同向翻转：变快}
+  \addplot[red,thick,densely dotted,domain=0:60,samples=120] {x<5 ? 0 : 1-exp(-(x-5)/20)};
+  \addlegendentry{反向翻转：变慢}
+  \addplot[gray,dashed,domain=0:60] {0.5};
+  \node[font=\small] at (axis cs:52,0.42) {50\% 阈值};
+\end{axis}
+\end{tikzpicture}
+\caption{串扰延迟：同一根受害线的上升沿，在攻击线三种行为下的波形（RC 充电示意）}
+\label{s6-02:fig-xtalk-delay}
+\end{figure}
+
+\subsection{串扰噪声：毛刺}
+
+现在受害线本来稳稳地停在 0（它的驱动器输出 0），攻击线从 0 跳到 $V_{DD}$。通过 $C_c$，攻击线“拽”了受害线一把，受害线电压被往上抬起一个小鼓包；然后受害线自己的驱动器把它拉回 0。这个鼓包就是\textbf{串扰噪声}，也叫\textbf{毛刺}（glitch）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  width=11cm,height=5.5cm,
+  xlabel={时间（ps，示意）},ylabel={电压 / $V_{DD}$},
+  xmin=0,xmax=80,ymin=-0.05,ymax=1.75,
+  legend style={at={(0.98,0.97)},anchor=north east,font=\small},
+  grid=major,grid style={gray!20},
+  tick label style={font=\small},label style={font=\small}]
+  \addplot[red,thick,domain=0:80,samples=160] {x<10 ? 0 : 1-exp(-(x-10)/5)};
+  \addlegendentry{攻击线（上升）}
+  \addplot[blue,thick,domain=0:80,samples=200] {x<10 ? 0 : 0.42*(exp(-(x-10)/14)-exp(-(x-10)/4))*1.6};
+  \addlegendentry{受害线（本应一直是 0）}
+  \addplot[blue!60,thick,dotted,domain=0:80,samples=200] {x<10 ? 0 : 0.42*(exp(-(x-10)/14)-exp(-(x-10)/4))*3.2};
+  \addlegendentry{驱动更弱 / 耦合更大时}
+  \addplot[gray,dashed,domain=0:80] {0.45};
+  \node[font=\small,anchor=west] at (axis cs:42,0.38) {接收门的翻转阈值（示意）};
+\end{axis}
+\end{tikzpicture}
+\caption{串扰噪声：攻击线翻转在静止的受害线上耦合出毛刺；毛刺越过阈值就可能出错}
+\label{s6-02:fig-glitch}
+\end{figure}
+
+毛刺有多高？一个粗略的上限：如果受害线完全没人驱动（悬空），它和攻击线就是一个电容分压器：
+\[
+\Delta V \approx V_{DD} \cdot \frac{C_c}{C_c + C_g}
+\]
+用上面的数字：$0.9\,\text{V} \times \frac{5}{5+10} = 0.3\,\text{V}$。实际受害线有驱动器在拉住它，毛刺会小一些；驱动器越弱、攻击线翻得越快，毛刺越高。
+
+毛刺危险吗？要看它跑到哪里去：
+\begin{itemize}
+  \item 毛刺进了组合逻辑，在时钟沿到来之前消失了，一般没事。
+  \item 毛刺正好在时钟沿附近到达触发器的数据端，可能被错误地采进去。
+  \item 毛刺落在\textbf{时钟线、异步复位线、锁存器的使能端}上，后果最严重：多出一个时钟沿，或者把寄存器误清零，直接功能错误。所以时钟线通常要做屏蔽。
+\end{itemize}
+
+\subsection{时序窗口：攻击线什么时候翻转}
+
+上面说“攻击线反向翻转会让受害线变慢”，前提是两者\textbf{差不多同时}翻转。如果攻击线在受害线翻转之前很久就翻完了，对受害线的延迟没有影响。
+
+STA 工具会算出每根线可能翻转的时间范围，叫\textbf{时序窗口}（timing window）。只有攻击线和受害线的窗口\textbf{有重叠}时，才认为攻击会发生。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=0.11cm,y=1cm]
+  \draw[->] (0,0) -- (105,0) node[right]{\small 时间（ps）};
+  \foreach \t in {0,20,40,60,80,100} {\draw (\t,0.08) -- (\t,-0.08) node[below]{\scriptsize \t};}
+  \fill[orange!50] (40,1.0) rectangle (65,1.4); \node[left] at (0,1.2) {\small 受害线};
+  \fill[red!45] (55,1.8) rectangle (85,2.2);    \node[left] at (0,2.0) {\small 攻击线 A};
+  \fill[gray!40] (5,2.6) rectangle (25,3.0);    \node[left] at (0,2.8) {\small 攻击线 B};
+  \fill[red,opacity=0.25] (55,0.9) rectangle (65,2.3);
+  \node[right,align=left] at (87,2.0) {\scriptsize 窗口重叠\\\scriptsize $\to$ 要算串扰};
+  \node[right,align=left] at (27,2.8) {\scriptsize 没有重叠 $\to$ 不影响受害线的延迟};
+\end{tikzpicture}
+\caption{时序窗口：只有窗口重叠的攻击线才会被计入串扰延迟}
+\label{s6-02:fig-window}
+\end{figure}
+
+这一步很重要：如果不看窗口，假设所有邻居都在最坏的时间反向翻转，结果会\textbf{过度悲观}，满芯片都是违例，修不过来。
+
+\section{修复串扰}
+
+从 $\Delta V \approx V_{DD} \cdot C_c / (C_c+C_g)$ 和 Miller 效应出发，修复思路无非两条：\textbf{减小耦合}，或者\textbf{让受害线更“结实”}。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[x=1cm,y=1cm]
+  % panel 1 spacing
+  \begin{scope}
+    \fill[red!45] (0,1.6) rectangle (3,1.9);
+    \fill[orange!60] (0,0.4) rectangle (3,0.7);
+    \node[font=\small] at (1.5,-0.25) {(1) 加大间距};
+    \draw[<->] (3.2,0.7) -- (3.2,1.6); \node[font=\scriptsize,right] at (3.25,1.15) {$2s$};
+  \end{scope}
+  % panel 2 shielding
+  \begin{scope}[xshift=4.6cm]
+    \fill[red!45] (0,1.7) rectangle (3,2.0);
+    \fill[black!60] (0,1.1) rectangle (3,1.3);
+    \fill[orange!60] (0,0.5) rectangle (3,0.8);
+    \fill[black!60] (0,-0.05) rectangle (3,0.15);
+    \node[font=\scriptsize,right] at (3.05,1.2) {VSS};
+    \node[font=\scriptsize,right] at (3.05,0.05) {VSS};
+    \node[font=\small] at (1.5,-0.5) {(2) 屏蔽（两侧夹地线）};
+  \end{scope}
+  % panel 3 layer change
+  \begin{scope}[xshift=9.4cm]
+    \fill[red!45] (0,0.4) rectangle (3,0.7);
+    \fill[orange!60] (1.35,1.0) rectangle (1.65,2.1);
+    \node[font=\scriptsize] at (2.4,1.6) {换到另一层};
+    \node[font=\small] at (1.5,-0.25) {(3) 换层 / 错开走线};
+  \end{scope}
+  % panel 4 sizing
+  \begin{scope}[yshift=-3.2cm,xshift=2.2cm]
+    \draw (0,1.4) node[not port,scale=0.6] (a1) {};
+    \node[font=\scriptsize,above] at (a1.north) {攻击驱动 X4$\to$X1};
+    \draw (a1.out) -- ++(3,0);
+    \draw (0,0.2) node[not port,scale=1.0] (v1) {};
+    \node[font=\scriptsize,below] at (v1.south) {受害驱动 X1$\to$X4};
+    \draw (v1.out) -- ++(3,0);
+    \node[font=\small,align=left,right] at (4.0,0.8) {(4) 调整驱动：受害线驱动加强（拉得住），\\\phantom{(4) }攻击线驱动减弱（翻得慢一点、冲击小）};
+  \end{scope}
+\end{tikzpicture}
+\caption{修复串扰的四种手段}
+\label{s6-02:fig-fix}
+\end{figure}
+
+\begin{enumerate}
+  \item \textbf{加大间距}（spacing）：把受害线和攻击线拉开。布线工具支持\textbf{非默认规则}（NDR，non-default rule），比如给时钟线规定“双倍宽度、双倍间距”。代价：占更多轨道，加剧拥塞。
+  \item \textbf{屏蔽}（shielding）：在受害线两侧各放一根接电源或地的线。屏蔽线电位不变，受害线的耦合电容变成了对地电容，不再受攻击。时钟线最常用。代价：占轨道最多（一根线占三条）。
+  \item \textbf{换层或错开}：两根线平行的长度越长，耦合越大。把其中一根换到别的层，或者让它们只并排走很短一段。
+  \item \textbf{调整驱动}：受害线换更大的驱动单元，它“拉得住”，毛刺小、延迟受影响也小；攻击线换小一点的驱动，翻转变慢，冲击变小（前提是攻击线自己的时序允许）。还可以在长线中间\textbf{插缓冲器}，把长的并行段切短。
+\end{enumerate}
+
+\begin{pitfall}
+别把“修串扰”变成“把所有线都加大间距”。那样布线资源立刻不够用，拥塞变严重，绕线更多，反而带来新的时序问题。只针对报告里真正有问题的线去修。
+\end{pitfall}
+
+\section{SI 感知的 STA}
+
+\subsection{和普通 STA 有什么不同}
+
+普通 STA 把耦合电容当成对地电容（相当于 Miller 系数取 1）。\textbf{SI 感知的 STA}（SI-aware STA，也叫 crosstalk-aware STA）在此基础上：
+
+\begin{enumerate}
+  \item 读入带耦合电容的 SPEF；
+  \item 算出每根线的时序窗口；
+  \item 对每根受害线，找出窗口重叠的攻击线，算出 delta delay：做 setup 分析时取让路径变慢的方向，做 hold 分析时取让路径变快的方向；
+  \item 把 delta delay 加到路径延迟上，重新算窗口，迭代到稳定；
+  \item 另外做\textbf{噪声分析}（noise analysis），检查每根静止受害线上的毛刺高度是否超过接收单元的噪声容限。
+\end{enumerate}
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  box/.style={draw,rounded corners,fill=blue!6,minimum height=0.9cm,align=center,font=\small},
+  >=Stealth]
+  \node[box] (spef) at (0,2.2) {SPEF\\（含耦合电容）};
+  \node[box] (net) at (0,0.9) {网表 + 库\\+ SDC};
+  \node[box,minimum width=3.0cm] (win) at (4,1.55) {算时序窗口};
+  \node[box,minimum width=3.0cm] (dd) at (8.2,1.55) {找重叠的攻击线\\算 delta delay};
+  \node[box,fill=orange!10] (rep) at (8.2,-0.4) {时序报告（含 delta）\\噪声报告（毛刺）};
+  \draw[->] (spef) -- (win);
+  \draw[->] (net) -- (win);
+  \draw[->] (win) -- (dd);
+  \draw[->] (dd.north) -- ++(0,0.6) -| node[pos=0.25,above,font=\scriptsize]{更新延迟，窗口变了，再算一遍} (win.north);
+  \draw[->] (dd) -- (rep);
+\end{tikzpicture}
+\caption{SI 感知 STA 的基本流程：窗口和延迟相互影响，需要迭代}
+\label{s6-02:fig-si-sta}
+\end{figure}
+
+在报告里，SI 的影响一般表现为每一级多出一列 \textbf{delta}。比如某一级原本延迟 32ps，delta 一栏显示 $+6$ps，就是串扰把它拖慢了 6ps。
+
+\subsection{工具}
+
+商用签核工具里，Synopsys PrimeTime 的 SI 功能（PrimeTime SI）和 Cadence Tempus 都支持串扰延迟和噪声分析。PrimeTime 的 ECO 命令 \code{fix\_eco\_drc} 也能修噪声违例和过大的 delta delay（下一章讲 ECO）。
+
+开源的 OpenSTA 能读 SPEF、做基于 RC 网络的延迟计算，但它的官方 README 列出的功能里\textbf{没有串扰分析}；OpenROAD 流程里的耦合电容默认按对地电容处理。用开源流程的学术芯片，一般靠工艺本身较老（130nm 等，耦合不那么严重）、留足时序余量来规避 SI 风险。这一点要心里有数：\textbf{开源流程报告的 slack，没有包含串扰的影响}。
+
+\begin{casestudy}[：先进工艺中导线电阻和耦合的压力]
+\textbf{Intel 10nm 改用钴}：按 WikiChip 对 Intel 在 IEDM 2017 发表内容的整理，Intel 10nm 的最底下两层金属 M0、M1 pitch 分别是 40nm 和 36nm，这么细的线如果继续用铜，铜外面那层阻挡层（barrier）占了截面的很大一部分，有效导电截面太小，电阻急剧上升。Intel 在这两层改用钴（cobalt），资料称通孔电阻降低约一半，电迁移寿命提高约 5 倍。这说明：到了先进工艺，\textbf{导线电阻}已经不再是可以忽略的小量，提取时 R 和 C 一样重要。
+
+\textbf{ASAP7 的 36nm pitch}：ASAP7 预测性 PDK 的 M1–M3 pitch 都是 36nm。线宽和间距都只有十几纳米，而金属厚度不能等比缩小（否则电阻更大），相邻导线的侧面又高又近，耦合电容占比非常可观。在这种工艺下做签核，SI 分析是必选项。
+
+来源：WikiChip Fuse，“IEDM 2017 + ISSCC 2018: Intel's 10nm, switching to cobalt interconnects”；Clark 等，“ASAP7: A 7-nm FinFET Predictive Process Design Kit”，2016。
+\end{casestudy}
+
+\begin{casestudy}[：Basilisk 的开源签核流程里有什么、没什么]
+Basilisk（IHP 130nm 开源 Linux SoC，见《布线 Routing 与设计规则》一章）用 Yosys + OpenROAD 完成实现。OpenROAD 内部的时序引擎就是 OpenSTA，提取模块是 OpenRCX；论文没有具体说明 Basilisk 最终签核时用了哪个提取和时序工具。论文报告典型条件下 77MHz（周期约 13ns），最长路径 51 级逻辑。
+
+结合本章做个分析（这是本书的推断，不是论文原话）：130nm 工艺的导线比 7nm 宽得多、间距大得多，耦合电容占比没那么高；13ns 的周期，相对每级几 ps 到几十 ps 的串扰影响来说余量较大。所以在成熟工艺上，用不带 SI 分析的开源流程风险可控；到了先进工艺，就必须补上 SI 签核。
+
+来源：Sauter 等，arXiv:2405.04257，2024。
+\end{casestudy}
+
+\begin{backend}
+本章算出的 SPEF 是下一章《签核时序与 ECO》的输入：签核 STA 必须读 SPEF、必须打开 SI 分析、必须在所有 RC 角下跑。串扰报告里的违例，也会通过 ECO 来修。
+\end{backend}
+
+\begin{tryit}
+\begin{enumerate}
+  \item 在 OpenROAD-flow-scripts 跑完一个小设计后，找到输出目录下的 \code{.spef} 文件（如果流程生成了的话），用文本编辑器打开，找一个 \code{*D\_NET}，数一数它有几行对地电容、几行耦合电容，验算总电容。
+  \item 在 OpenSTA 里分别在读 SPEF 前、后运行 \code{report\_checks}，比较同一条路径的延迟变化。
+\end{enumerate}
+\end{tryit}
+
+\begin{pitfall}
+\begin{itemize}
+  \item \textbf{以为耦合电容“只是电容的一部分”}。它的另一端会动，这是它和对地电容的本质区别，同样的 fF 数，影响可以是 0 到 2 倍。
+  \item \textbf{只看 setup 的串扰}。同向翻转让路径变快，对 hold 不利；签核时 hold 也要算 SI。
+  \item \textbf{忽视时钟线的串扰}。时钟线上的毛刺或延迟变化，会影响成千上万个触发器。时钟线一般要求屏蔽或加大间距。
+  \item \textbf{把开源流程的结果当成签核结果}。OpenSTA 不做串扰分析，先进工艺下要留余量或用商用工具补做。
+\end{itemize}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item 导线电阻 $= R_\square \times L/W$，加上每个通孔的电阻；长线走上层电阻小。
+  \item 导线电容 = 对地电容（面积 + 边缘）+ 耦合电容（左右邻居）。工艺越先进，耦合占比越高。
+  \item 寄生参数提取把版图变成 RC 网络，写成 SPEF（IEEE 1481）；SPEF 里一个节点的电容是对地电容，两个节点的是耦合电容。
+  \item 串扰延迟：同向翻转变快（Miller 系数 0），反向翻转变慢（系数 2）。
+  \item 串扰噪声：静止的受害线上耦合出毛刺，上限约 $V_{DD} \cdot C_c / (C_c + C_g)$，落在时钟、复位上最危险。
+  \item 只有时序窗口重叠的攻击线才计入串扰。
+  \item 修复：加间距、屏蔽、换层/错开、调整驱动或插缓冲器。
+  \item SI 感知 STA 会报 delta delay 和噪声；OpenSTA 不做串扰分析。
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 某层金属 $R_\square = 0.08\,\Omega/\square$（示意）。一根线宽 0.05$\mu$m、长 200$\mu$m，电阻多少？换成宽 0.1$\mu$m，电阻多少？
+  \item 读下面这段 SPEF，回答：总电容多少？对地电容多少？耦合电容连到哪根线？
+\begin{lstlisting}
+*D_NET *7 4.50
+*CAP
+1 *7:1 1.20
+2 *7:2 0.90
+3 *7:2 *9:4 2.40
+\end{lstlisting}
+  \item 受害线 $R = 2\,\text{k}\Omega$，$C_g = 8$fF，$C_c = 6$fF。用 $0.69RC$ 分别估算攻击线不动、同向翻转、反向翻转时的延迟。对 setup 检查来说哪个最坏？对 hold 呢？
+  \item 一根静止受害线 $C_g = 12$fF，旁边攻击线的耦合 $C_c = 4$fF，$V_{DD} = 0.9$V。毛刺高度的上限是多少？如果接收门在 0.4V 左右会误翻转，你担心吗？如果这根受害线是一根异步复位线呢？
+  \item 一根时钟线和一根数据总线并排走了 800$\mu$m，报告显示时钟线上有较大的 delta delay。列出至少三种修法，并说说各自的代价。
+  \item 小王说：“我们的设计在 OpenROAD 里布完线、OpenSTA 报告 slack 全是正的，可以交付了。”工艺是 7nm 级别。你怎么回应他？
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+宽 0.05$\mu$m：方块数 $= 200/0.05 = 4000$，$R = 4000 \times 0.08 = 320\,\Omega$。
+
+宽 0.1$\mu$m：方块数 $= 200/0.1 = 2000$，$R = 2000 \times 0.08 = 160\,\Omega$。
+
+线宽加倍，电阻减半。但要注意：加宽后线的面积电容会增加（上下表面变大），而且占用的布线资源也多了。所以加宽通常只用于很长、很关键的线（比如时钟主干），而且常常配合换到上层。
+
+\textbf{第 2 题。}
+\begin{itemize}
+  \item 总电容就是 \code{*D\_NET *7 4.50} 里的 4.50fF。
+  \item 对地电容：只有一个节点的行，第 1、2 行，$1.20 + 0.90 = 2.10$fF。
+  \item 耦合电容：第 3 行有两个节点，\code{*7:2} 是本线网的节点 2，\code{*9:4} 是线网 \code{*9} 的节点 4。耦合到线网 \code{*9}，大小 2.40fF。
+  \item 验算：$2.10 + 2.40 = 4.50$fF，对得上。
+\end{itemize}
+这根线的耦合电容超过一半（$2.4/4.5 \approx 53\%$），如果 \code{*9} 是一根经常翻转、时序窗口和它重叠的线，串扰影响会比较明显。
+
+\textbf{第 3 题。}
+\begin{itemize}
+  \item 不动：$C = 8 + 6 = 14$fF，$t = 0.69 \times 2000 \times 14\times10^{-15} = 19.3$ps。
+  \item 同向：$C = 8 + 0 = 8$fF，$t = 0.69 \times 2000 \times 8\times10^{-15} = 11.0$ps。
+  \item 反向：$C = 8 + 12 = 20$fF，$t = 0.69 \times 2000 \times 20\times10^{-15} = 27.6$ps。
+\end{itemize}
+setup 关心“路径会不会太慢”，最坏是反向翻转（27.6ps）。hold 关心“路径会不会太快”，最坏是同向翻转（11.0ps）。SI 感知 STA 做 setup 和 hold 时分别取对自己最不利的情况，前提是攻击线的时序窗口和受害线重叠。
+
+\textbf{第 4 题。}
+上限 $\Delta V = 0.9 \times \frac{4}{4+12} = 0.9 \times 0.25 = 0.225$V。
+
+这是受害线完全不被驱动时的上限，实际有驱动器拉着，毛刺更小。0.225V 低于 0.4V 的翻转点，一般不用太担心普通数据线。
+
+但如果它是异步复位线，就要更谨慎：复位端只要被误触发一次，寄存器就会被清零，没有“下一个时钟沿再采一次就好了”的机会。而且如果驱动器很弱、或者有多根攻击线同时同向翻转（毛刺叠加），实际毛刺可能比单根攻击线时大。复位、时钟这类线通常要求做噪声分析，并且常常直接屏蔽。
+
+\textbf{第 5 题。}
+\begin{enumerate}
+  \item \textbf{屏蔽}：在时钟线两侧加地线。效果最好，耦合基本消失。代价是多占两条轨道，这一段 800$\mu$m 的区域拥塞会加重。
+  \item \textbf{加大间距}（NDR）：给时钟线设置双倍间距。代价是占用轨道，但比屏蔽少。
+  \item \textbf{换层}：把时钟线或总线中的一方挪到另一层，消除长距离并行。代价是多了通孔，换层后可能和别的线并行。
+  \item \textbf{加强时钟驱动 / 插缓冲}：在中途插时钟缓冲器，把 800$\mu$m 的并行段切短，并让时钟线翻转更陡、更不易受影响。代价是增加了时钟树的级数和功耗，还可能影响时钟偏斜。
+\end{enumerate}
+实际上时钟线在 CTS 阶段就会预先设置 NDR 或屏蔽，正是为了避免这种情况。
+
+\textbf{第 6 题。}
+这样回应：OpenSTA 的结果没有包含串扰的影响。它读 SPEF，但官方功能列表里没有串扰分析，耦合电容按对地电容（Miller 系数 1）处理。在 7nm 级别的工艺上，导线极密，耦合电容占比很高，反向翻转可能让很多路径额外变慢若干 ps，同向翻转可能造成 hold 违例。另外，交付前还需要多个工艺角和 RC 角的分析、噪声分析，以及下面几章要讲的 DRC、LVS、IR/EM 等签核。建议：用支持 SI 的签核工具补做分析；如果条件不允许，至少给 setup 和 hold 都留出额外的余量，并对时钟线做屏蔽。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+\begin{itemize}
+  \item J. Bhasker, R. Chadha，\textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}，Springer，2009（第 4 章互连寄生，第 6 章串扰与噪声）
+  \item OpenROAD 文档 OpenRCX（rcx）模块：\url{https://openroad.readthedocs.io}
+  \item OpenSTA 仓库：\url{https://github.com/parallaxsw/OpenSTA}
+  \item IEEE Std 1481（集成电路延迟与功耗计算标准，含 SPEF 格式定义）
+  \item WikiChip Fuse，“IEDM 2017 + ISSCC 2018: Intel's 10nm, switching to cobalt interconnects”：\url{https://fuse.wikichip.org/news/525/}
+\end{itemize}

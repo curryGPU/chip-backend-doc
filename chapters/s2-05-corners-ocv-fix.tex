@@ -1,0 +1,884 @@
+\chapter{工艺角、片上偏差与时序修复}
+\begingroup\sloppy\setlength{\emergencystretch}{3em}% 长命令名较多，允许宽松断行（仅本章）
+
+\begin{goal}
+\begin{itemize}
+  \item 理解 PVT（工艺、电压、温度）和工艺角，会读 \code{tt\_v0p9\_25c} 这样的名字
+  \item 知道 RC 角是什么，setup 和 hold 分别要在哪些角检查、为什么；知道“温度反转”
+  \item 理解多模式多角（MCMM）、片上偏差（OCV）与 derate、AOCV、POCV/LVF、CRPR
+  \item 掌握时序修复的常用手段：setup 怎么修、hold 怎么修（以及为什么放在 CTS 之后）、设计规则违例怎么修
+\end{itemize}
+\end{goal}
+
+上一章我们学会了用 SDC 告诉工具“考试规则”。可还有一个问题：同一颗芯片，夏天和冬天跑得一样快吗？电池快没电时呢？同一片晶圆上，中间的芯片和边上的芯片一样快吗？
+
+答案都是\textbf{不一样}。STA 必须保证：在芯片可能遇到的\textbf{所有}情况下，时序都满足。这一章先讲这些“情况”是怎么描述的，再讲时序不满足时怎么修。
+
+\section{PVT：影响速度的三个旋钮}
+
+\subsection{一个比方：同一辆车，不同的路况}
+
+打个比方：一辆车从 A 开到 B 要多久，取决于三件事：
+
+\begin{itemize}
+  \item \textbf{车本身}：同一个型号的车，出厂时发动机也有好有坏——对应\textbf{工艺}（Process）
+  \item \textbf{油门}：油门踩得深，车就快——对应\textbf{电压}（Voltage）
+  \item \textbf{天气}：天热天冷，车况不一样——对应\textbf{温度}（Temperature）
+\end{itemize}
+
+这三者合起来叫 \textbf{PVT}。
+
+\begin{center}
+\begin{tikzpicture}[
+  knob/.style={draw,circle,minimum size=2.0cm,align=center,font=\small,thick},
+  >=Stealth]
+  \node[knob,fill=blue!10] (p) at (0,0) {工艺 P\\Process};
+  \node[knob,fill=orange!15] (v) at (4.2,0) {电压 V\\Voltage};
+  \node[knob,fill=red!10] (t) at (8.4,0) {温度 T\\Temperature};
+  \node[draw,rounded corners,fill=green!8,minimum width=5cm,minimum height=0.9cm,font=\small] (d) at (4.2,-2.5) {单元延迟（快 / 慢）};
+  \draw[->,thick] (p) -- (d); \draw[->,thick] (v) -- (d); \draw[->,thick] (t) -- (d);
+  \node[font=\scriptsize,align=center,above] at (0,1.2) {制造偏差：\\晶体管做快了还是慢了};
+  \node[font=\scriptsize,align=center,above] at (4.2,1.2) {电压越高越快\\（还有 IR drop 压降）};
+  \node[font=\scriptsize,align=center,above] at (8.4,1.2) {一般越热越慢\\（先进工艺低电压下\\可能反过来）};
+\end{tikzpicture}
+\end{center}
+
+\subsection{工艺（P）}
+
+晶圆制造不可能每次都一模一样：栅氧厚一点薄一点、掺杂多一点少一点、线条宽一点窄一点，都会让晶体管的\textbf{阈值电压}和\textbf{导通电流}变化。回忆《延迟从哪来，时序违例怎么修》一章的“水管”比方：同样标称的水管，实际做出来有的粗一点（快）、有的细一点（慢）。
+
+\subsection{电压（V）}
+
+电压越高，晶体管导通越彻底，等效电阻越小，门越快。标称电压是设计值，但实际芯片上的电压会\textbf{波动}：电源本身有误差，电流流过电源网络会产生压降（IR drop，见《电源网络与 IR drop》一章）。所以分析时一般取“标称值 $\pm$ 一定百分比”，最低电压用来查“最慢”，最高电压用来查“最快”。
+
+\subsection{温度（T）}
+
+芯片工作时会发热，温度范围由产品类型决定。常见的结温（junction temperature）范围比如消费级 0$\sim$125°C、或 $-40$°C$\sim$125°C（具体以产品规格为准）。传统上\textbf{温度越高越慢}：晶体管里载流子的迁移率随温度升高而下降。但在先进工艺、低电压下，情况可能反过来，这就是后面要讲的“温度反转”。
+
+\section{工艺角：把偏差“框”起来}
+
+\subsection{五个角}
+
+工艺偏差是连续分布的，不可能每种情况都去分析。代工厂的做法是：用 SPICE 模型给出几组\textbf{极端但仍合格}的情况，叫\textbf{工艺角}（process corner）。名字用两个字母，\textbf{第一个字母说 NMOS，第二个字母说 PMOS}：
+
+\begin{center}
+\begin{tikzpicture}[x=1.1cm,y=1.1cm,>=Stealth]
+  \draw[->] (-2.6,0) -- (2.8,0) node[right,font=\small]{NMOS 速度};
+  \draw[->] (0,-2.6) -- (0,2.8) node[above,font=\small]{PMOS 速度};
+  \node[font=\scriptsize,below] at (-2.45,0) {慢};
+  \node[font=\scriptsize,below] at (2.45,0) {快};
+  \node[font=\scriptsize,left] at (0,-2.45) {慢};
+  \node[font=\scriptsize,left] at (0,2.45) {快};
+  \fill[blue!8] (0,0) ellipse (2.0 and 2.0);
+  \draw[dashed,blue!50] (-2,-2) rectangle (2,2);
+  \foreach \x/\y/\n/\c in {0/0/tt/black, 2/2/ff/green!50!black, -2/-2/ss/red!70!black, 2/-2/fs/orange!80!black, -2/2/sf/orange!80!black}
+    { \fill[\c] (\x,\y) circle (3pt); }
+  \node[font=\small,above right] at (0,0) {tt 典型};
+  \node[font=\small,right] at (2.1,2) {ff：两个都快};
+  \node[font=\small,left] at (-2.1,-2) {ss：两个都慢};
+  \node[font=\small,right] at (2.1,-2) {fs：N 快 P 慢};
+  \node[font=\small,left] at (-2.1,2) {sf：N 慢 P 快};
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{tt}（typical-typical）：典型，大多数芯片落在这附近
+  \item \textbf{ss}（slow-slow）：NMOS、PMOS 都慢，用于查“最慢”——setup 的主要角
+  \item \textbf{ff}（fast-fast）：都快，用于查“最快”——hold 的主要角
+  \item \textbf{fs / sf}：一个快一个慢。上升沿（PMOS 负责）和下降沿（NMOS 负责）速度差别很大，对数字时序一般不是最坏，但对上升下降对称性敏感的电路（比如时钟占空比、SRAM、模拟电路）很重要
+\end{itemize}
+
+\subsection{把三个旋钮组合起来：PVT 角}
+
+单元库（Liberty 文件）是\textbf{按 PVT 组合分别提供}的：每一组“工艺角 + 电压 + 温度”对应一个 \code{.lib} 文件，里面的每个单元延迟都是在这个条件下仿真出来的。比如开源的 SkyWater 130nm 标准单元库 \code{sky130\_fd\_sc\_hd} 就有：
+
+\begin{center}
+\small
+\begin{tabular}{lll}
+\toprule
+文件名中的角 & 含义 & 典型用途 \\
+\midrule
+\code{tt\_025C\_1v80} & 典型工艺，25°C，1.80V & 参考 \\
+\code{ss\_100C\_1v60} & 慢工艺，100°C，1.60V（电压低于标称） & setup \\
+\code{ff\_n40C\_1v95} & 快工艺，$-40$°C（n 表示负号），1.95V（电压高于标称） & hold \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+可以看到“最慢”角是\textbf{慢工艺 + 低电压 + 高温}凑在一起，“最快”角是\textbf{快工艺 + 高电压 + 低温}。
+
+\subsection{读懂 \code{tt\_v0p9\_25c}}
+
+工作区 \code{eda.toml} 里的 corner 名是 \code{tt\_v0p9\_25c}，拆开看：
+
+\begin{center}
+\begin{tikzpicture}[>=Stealth]
+  \node[font=\Large\ttfamily] (n) at (0,0) {tt\_v0p9\_25c};
+  \draw[->] (-1.55,-0.35) -- (-2.6,-1.3) node[below,font=\small,align=center]{\code{tt}\\典型工艺角};
+  \draw[->] (-0.1,-0.35) -- (0,-1.3) node[below,font=\small,align=center]{\code{v0p9}\\电压 0.9V\\（p 代表小数点）};
+  \draw[->] (1.3,-0.35) -- (2.6,-1.3) node[below,font=\small,align=center]{\code{25c}\\温度 25°C};
+\end{tikzpicture}
+\end{center}
+
+用小写字母 \code{p} 代替小数点、用 \code{n} 代替负号，是因为文件名里不方便出现“.”和“-”。不同代工厂和不同库的命名顺序不一样（sky130 的顺序是工艺、温度、电压，这里是工艺、电压、温度），读的时候按字母前缀认就行。
+
+需要说明的是：\code{tt\_v0p9\_25c} 是\textbf{典型角}，它告诉我们这个芯片在“正常情况”下能不能跑 800MHz，但\textbf{不能用来签核}。真正流片前，setup 要在慢角查、hold 要在快角查。工作区目前只有这一个角，这适合做架构探索和早期综合评估，离签核还差得远。（工作区的 \code{rtl/impl/asic/asap7\_liberty.py} 也只支持合并 ASAP7 RVT 库的 TT 和 FF 两个角，同样是探索用途。）
+
+\section{RC 角：导线也有快慢}
+
+\subsection{导线的工艺偏差}
+
+工艺偏差不只发生在晶体管上，金属导线也一样：线做得宽一点、厚一点，电阻 $R$ 变小，但和邻居、和上下层的电容 $C$ 变大；做得窄一点、薄一点，$R$ 变大，$C$ 变小。
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \foreach \xo/\w/\h/\t in {0/0.9/0.9/{典型}, 4.5/1.2/1.15/{宽、厚：$C\uparrow$，$R\downarrow$}, 9/0.65/0.7/{窄、薄：$R\uparrow$，$C\downarrow$}} {
+    \begin{scope}[xshift=\xo cm]
+      \fill[gray!10] (-1.6,-0.4) rectangle (1.6,0);
+      \node[font=\scriptsize] at (0,-0.2) {介质};
+      \fill[orange!50] (-1.25-\w/2,0) rectangle (-1.25+\w/2,\h);
+      \fill[orange!70!black] (-\w/2,0) rectangle (\w/2,\h);
+      \fill[orange!50] (1.25-\w/2,0) rectangle (1.25+\w/2,\h);
+      \node[font=\small,align=center] at (0,-0.9) {\t};
+      \node[font=\scriptsize,white] at (0,\h/2) {线};
+    \end{scope}
+  }
+\end{tikzpicture}
+\end{center}
+
+于是寄生参数提取（见《寄生参数与信号完整性》一章）也要分几个角：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{llX}
+\toprule
+RC 角 & 特征 & 对谁最坏 \\
+\midrule
+typical（nominal） & 典型 & 参考 \\
+Cworst（Cmax） & 电容最大 & 门延迟为主的路径（门要驱动更大的“水桶”），常用于 setup \\
+RCworst & $R \times C$ 最大（电阻大） & 长导线为主的路径，常用于 setup \\
+Cbest（Cmin） & 电容最小 & 常用于 hold \\
+RCbest & $R \times C$ 最小 & 常用于 hold \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+为什么 setup 要同时看 Cworst 和 RCworst？因为“最坏”取决于路径的成分：短线、负载多的路径，门延迟占大头，电容大最伤；跨芯片的长线，线本身的 $RC$ 延迟占大头，电阻大最伤。一个角不能保证覆盖所有路径。
+
+\section{setup 和 hold 分别在哪些角查}
+
+\begin{keypoint}
+\textbf{setup 怕慢}：数据走得太慢，下一个时钟沿来之前没到。所以 setup 要在“最慢”的组合下查：慢工艺 + 低电压 +（通常）高温 + Cworst/RCworst。
+
+\textbf{hold 怕快}：数据走得太快，把还没被采样的旧数据冲掉。所以 hold 要在“最快”的组合下查：快工艺 + 高电压 +（通常）低温 + Cbest/RCbest。
+\end{keypoint}
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->] (0,0) -- (11,0) node[right,font=\small]{延迟};
+  \fill[green!20] (1.0,0.2) rectangle (3.2,0.8);
+  \node[font=\scriptsize] at (2.1,0.5) {快角};
+  \fill[gray!25] (3.8,0.2) rectangle (6.2,0.8);
+  \node[font=\scriptsize] at (5.0,0.5) {典型角};
+  \fill[red!20] (6.8,0.2) rectangle (9.6,0.8);
+  \node[font=\scriptsize] at (8.2,0.5) {慢角};
+  \draw[<-,thick,green!50!black] (1.0,1.2) -- (3.5,1.2) node[right,font=\small]{hold 在这一头查（最短延迟）};
+  \draw[->,thick,red!70!black] (6.0,-0.6) -- (9.6,-0.6);
+  \node[font=\small,red!70!black,left] at (6.0,-0.6) {setup 在这一头查（最长延迟）};
+\end{tikzpicture}
+\end{center}
+
+实际项目里往往更保守：\textbf{hold 在所有角都要查}。原因是 hold 主要取决于\textbf{时钟偏差}和\textbf{最短数据路径}之差，而时钟树和数据路径的单元、线长比例不同，在慢角下它们的变化幅度也不同，慢角下也可能冒出 hold 违例。
+
+\section{温度反转效应}
+
+\subsection{现象}
+
+前面说“温度越高越慢”。这在老工艺、较高电压下成立。但在先进工艺（大致 65nm 以下）、低电源电压时，人们发现\textbf{有的单元反而在低温时更慢}。这叫\textbf{温度反转}（temperature inversion，也叫 inverted temperature dependence, ITD）。
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=10cm,height=5.5cm,
+  xlabel={温度 (°C)},ylabel={单元延迟（示意）},
+  xmin=-40,xmax=125,ymin=0.6,ymax=1.45,
+  yticklabels={},ytick=\empty,
+  legend style={font=\scriptsize,at={(0.5,-0.32)},anchor=north,draw=none,legend columns=1},
+  tick label style={font=\scriptsize},label style={font=\small}]
+  \addplot[thick,red!70!black,domain=-40:125,samples=30] {0.85+0.0025*x};
+  \addlegendentry{较高电压：越热越慢（迁移率主导）}
+  \addplot[thick,blue!70!black,domain=-40:125,samples=30] {1.25-0.0022*x};
+  \addlegendentry{较低电压：越冷越慢（阈值电压主导）}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\subsection{原因（简化版）}
+
+温度对晶体管有两个作用，方向相反：
+
+\begin{enumerate}
+  \item 温度升高，载流子\textbf{迁移率下降}，电流变小 $\Rightarrow$ 变慢
+  \item 温度升高，\textbf{阈值电压 $V_{th}$ 下降}，晶体管更容易打开，电流变大 $\Rightarrow$ 变快
+\end{enumerate}
+
+电源电压高时，栅压比阈值电压高出很多，阈值电压那一点变化无关紧要，第 1 个作用占上风；电源电压低时（先进工艺的电压越来越低），栅压只比阈值电压高一点点，阈值电压的变化就变得要紧，第 2 个作用可能占上风，于是“越冷越慢”。
+
+\subsection{对签核的影响}
+
+Synopsys 的 Ali Dasdan 和 Ivan Hom 在 2006 年的论文《Handling Inverted Temperature Dependence in Static Timing Analysis》（ACM TODAES）里专门分析了这个问题。要点是：
+\begin{itemize}
+  \item “最慢”的温度不一定是最高温，可能是最低温。先进工艺的 setup 签核往往要同时查 $-40$°C 和 125°C 两个慢角
+  \item 延迟随温度的变化甚至可能\textbf{不单调}，最快或最慢点可能落在中间温度，只查两头可能漏掉
+  \item 对 hold 也一样：“最快”的温度不一定是最低温
+\end{itemize}
+
+\code{tensor\_slice} 用的 SMIC 28nm 库、0.9V 电压，正处在需要关注温度反转的范围里。它在哪个温度最慢，要以代工厂和库的说明为准，这里不做猜测。
+
+\section{多模式多角 MCMM}
+
+\subsection{模式和角}
+
+除了 PVT，芯片还会在不同的\textbf{工作模式}（mode）下运行，每种模式的 SDC 不同：
+
+\begin{itemize}
+  \item 功能模式（functional）：正常跑 800MHz
+  \item 扫描测试模式（scan / test）：用测试机慢速移入移出测试向量，时钟和路径完全不同
+  \item 低功耗模式：降压降频
+\end{itemize}
+
+一个“模式 + 角”的组合叫一个\textbf{场景}（scenario；OpenSTA 新版本里叫 scene）。同时对多个场景做分析和优化，叫\textbf{多模式多角}（MCMM，multi-mode multi-corner）。
+
+\begin{center}
+\begin{tikzpicture}[x=2.5cm,y=0.85cm]
+  \foreach \c/\n in {1/{ss, 0.81V\\125°C, RCworst}, 2/{ss, 0.81V\\$-40$°C, Cworst}, 3/{tt, 0.9V\\25°C, typical}, 4/{ff, 0.99V\\$-40$°C, Cbest}}
+    \node[font=\scriptsize,align=center] at (\c,1.1) {\n};
+  \foreach \m/\y in {功能模式/0, 测试模式/-1, 低功耗模式/-2}
+    \node[font=\small,left] at (0.5,\y) {\m};
+  % cells: S=setup H=hold P=power -
+  \foreach \c/\y/\t/\col in {1/0/{setup}/red!20, 2/0/{setup}/red!20, 3/0/{功耗}/gray!20, 4/0/{hold}/green!20,
+                            1/-1/{setup}/red!20, 2/-1/{-}/white, 3/-1/{-}/white, 4/-1/{hold}/green!20,
+                            1/-2/{setup}/red!20, 2/-2/{setup}/red!20, 3/-2/{功耗}/gray!20, 4/-2/{hold}/green!20}
+    { \node[draw,fill=\col,minimum width=2.0cm,minimum height=0.7cm,font=\scriptsize] at (\c,\y) {\t}; }
+\end{tikzpicture}
+\end{center}
+
+上表是一个\textbf{示意}的场景矩阵（电压、温度数字都是示意，取标称 0.9V 的 $\pm$10\%）。每一格表示“这个场景主要用来查什么”，空格表示这个组合不分析。真实项目里场景数可能有几十个。为了控制运行时间，工程上会挑出“支配性”的场景（某些场景的结果总是被别的场景覆盖，就不用跑了）。
+
+在 OpenSTA 里，较早的版本用 \code{define\_corners} 定义多个角，然后 \code{read\_liberty -corner}、\code{read\_spef -corner} 给每个角读不同的库和寄生参数；新版本引入了 \code{define\_scene}，把“模式（SDC）+ 库 + 寄生参数”绑成一个场景。
+
+\section{片上偏差 OCV 与 derate}
+
+\subsection{同一颗芯片上也不一样}
+
+工艺角描述的是\textbf{芯片和芯片之间}（或晶圆和晶圆之间）的差别：这颗芯片整体偏快，那颗整体偏慢。可即使在\textbf{同一颗芯片}上，不同位置的晶体管也不完全一样：局部的掺杂起伏、光刻的细微差异、局部的电压降和温度差，都会让相隔不远的两个相同单元延迟不同。这叫\textbf{片上偏差}（OCV，on-chip variation）。
+
+打个比方：工艺角像是“今年这一批车整体油耗偏高”；OCV 是“同一辆车，左前轮和右前轮气压也不完全一样”。
+
+\subsection{为什么对时序很要紧}
+
+setup 检查涉及两条路径：发射时钟路径 + 数据路径，和捕获时钟路径。最坏的情况是：\textbf{发射那一侧偏慢，捕获那一侧偏快}。如果所有单元都用同一个延迟，就会漏掉这种“一边慢一边快”的情况。
+
+\subsection{derate：给延迟乘一个系数}
+
+最简单的做法是给延迟乘一个\textbf{降额系数}（derate）。OpenSTA 的命令：
+
+\begin{lstlisting}[language=SDC]
+set_timing_derate -early 0.95    ;# 早到的路径：延迟按 95% 算（更快）
+set_timing_derate -late  1.05    ;# 晚到的路径：延迟按 105% 算（更慢）
+\end{lstlisting}
+
+可以用 \code{-clock}/\code{-data} 只对时钟或数据路径设，用 \code{-cell\_delay}/\code{-net\_delay} 只对单元或导线设。
+
+对 setup 检查，“晚到”的是发射时钟路径和数据路径，“早到”的是捕获时钟路径：
+
+\begin{center}
+\begin{tikzpicture}[
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.55cm,inner sep=0,fill=white},
+  ff/.style={draw,minimum width=0.8cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[font=\small] (src) at (0,0) {CLK};
+  \node[buf] (b1) at (1.4,0) {};
+  \node[buf] (b2) at (3.2,1.0) {};
+  \node[buf] (b3) at (3.2,-1.0) {};
+  \node[ff] (f1) at (5.0,1.0) {FF1};
+  \node[draw,cloud,cloud puffs=9,aspect=2,minimum width=2.2cm,font=\scriptsize] (cl) at (7.4,1.0) {组合逻辑};
+  \node[ff] (f2) at (9.8,-1.0) {FF2};
+  \draw[->] (src) -- (b1);
+  \draw[->] (b1.east) -- ++(0.4,0) |- (b2.west);
+  \draw[->] (b1.east) -- ++(0.4,0) |- (b3.west);
+  \draw[->] (b2.east) -- (f1.west);
+  \draw[->] (b3.east) -- (f2.west |- b3.east);
+  \draw[->] (f1.east) -- (cl.west);
+  \draw[->] (cl.east) -| (f2.north);
+  \node[font=\scriptsize,red!70!black,align=center] at (3.6,1.8) {发射时钟：late ×1.05};
+  \node[font=\scriptsize,red!70!black] at (7.4,1.9) {数据：late ×1.05};
+  \node[font=\scriptsize,green!40!black] at (5.5,-1.5) {捕获时钟：early ×0.95};
+\end{tikzpicture}
+\end{center}
+
+\subsection{算例}
+
+设（示意数字）：时钟周期 1.25ns；发射时钟路径 0.40ns；数据路径 0.90ns；捕获时钟路径 0.40ns；setup 时间 0.04ns，不计 uncertainty。
+
+\begin{center}
+\small
+\begin{tabular}{lcc}
+\toprule
+ & 不加 derate & derate $\pm$5\% \\
+\midrule
+到达 = 发射时钟 + 数据 & $0.40 + 0.90 = 1.30$ & $(0.40 + 0.90) \times 1.05 = 1.365$ \\
+要求 = 周期 + 捕获时钟 $-$ setup & $1.25 + 0.40 - 0.04 = 1.61$ & $1.25 + 0.40 \times 0.95 - 0.04 = 1.59$ \\
+slack & $+0.31$ & $+0.225$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+
+加 derate 后 slack 少了 0.085ns。这就是 OCV 的“代价”：工具会按更悲观的情况要求你。
+
+\section{AOCV、POCV 与 LVF}
+
+\subsection{平坦 derate 的问题}
+
+上面的 derate 对所有单元一视同仁，叫平坦 OCV（flat OCV）。但它\textbf{太悲观}：片上的随机偏差，有的单元偏快、有的偏慢，一条路径上的单元越多，偏差越会\textbf{互相抵消}。好比掷骰子：掷一次可能是 1 也可能是 6，掷 20 次取平均，就很接近 3.5 了。让一条 30 级的长路径每一级都按“最倒霉”的 +5\% 算，实际几乎不可能发生。
+
+\subsection{AOCV：按深度和距离查表}
+
+\textbf{AOCV}（advanced OCV）把 derate 做成一张表，按\textbf{路径深度}（经过几级单元）和\textbf{距离}（路径覆盖的芯片范围）查值：级数越多，derate 越小（随机偏差抵消）；距离越远，derate 越大（远处的系统性差异更大）。
+
+\begin{center}
+\begin{tikzpicture}
+\begin{axis}[
+  width=9cm,height=5cm,
+  xlabel={路径深度（级数）},ylabel={late derate（示意）},
+  xmin=1,xmax=30,ymin=1.0,ymax=1.13,
+  tick label style={font=\scriptsize},label style={font=\small},
+  legend style={font=\scriptsize,draw=none,fill=white,at={(0.98,0.98)},anchor=north east}]
+  \addplot[thick,blue!70!black,domain=1:30,samples=40] {1+0.10/sqrt(x)};
+  \addlegendentry{AOCV：随深度减小}
+  \addplot[thick,red!70!black,dashed,domain=1:30] {1.05};
+  \addlegendentry{平坦 OCV：固定 1.05}
+\end{axis}
+\end{tikzpicture}
+\end{center}
+
+\subsection{POCV 与 LVF：每个单元给一个“标准差”}
+
+\textbf{POCV}（parametric OCV）更进一步，用统计的办法：每个单元的延迟不是一个数，而是“平均值 $\mu$ + 标准差 $\sigma$”。一条路径的平均延迟把 $\mu$ 相加；而如果各单元的随机偏差相互独立，路径的标准差是各单元 $\sigma$ 的\textbf{平方和再开方}。最后取“平均值 + 3$\sigma$”这类统计边界来做检查。
+
+举个例子（示意数字）：一条 10 级的路径，每级 $\mu = 50$ps，$\sigma = 3$ps。
+
+\begin{itemize}
+  \item 如果每一级都按“自己的 3$\sigma$”最坏来算（相当于平坦的悲观算法）：$10 \times (50 + 9) = 590$ps
+  \item 按统计合成：$\mu_{\text{路径}} = 500$\,ps，$\sigma_{\text{路径}} = \sqrt{10} \times 3 \approx 9.5$\,ps，取 $500 + 3 \times 9.5 \approx 528$\,ps
+\end{itemize}
+
+后者少了约 60ps 的悲观量。在 1.25ns 的周期里，60ps 相当于周期的近 5\%，足够决定一条路径是否需要修。
+
+单元的 $\sigma$ 从哪里来？由单元库提供。\textbf{LVF}（Liberty Variation Format）是 Liberty 格式的扩展，在每个单元的每条时序弧上，按输入转换时间和输出负载给出一张 $\sigma$ 表（比如 \code{ocv\_sigma\_cell\_rise} 这类表格），由 Liberty 技术咨询委员会（LTAB）推动标准化。AOCV、POCV、LVF 主要在商用签核工具（PrimeTime、Tempus 等）中使用；本书用到的开源 OpenSTA 提供 \code{set\_timing\_derate} 这样的平坦 derate。
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \draw[->] (0,0) -- (10.5,0);
+  \node[font=\scriptsize,below] at (10.2,-0.05) {同一条路径的“悲观程度”};
+  \foreach \x/\n/\c in {1.5/{无 OCV\\（偏乐观）}/green!20, 4.0/{POCV / LVF}/blue!15, 6.5/{AOCV}/blue!25, 9.0/{平坦 OCV}/red!20}
+    \node[draw,fill=\c,rounded corners,font=\scriptsize,align=center,minimum width=1.9cm,minimum height=0.8cm] at (\x,0.7) {\n};
+  \node[font=\scriptsize,gray] at (5.25,1.5) {一般规律：越往右越悲观（示意）};
+\end{tikzpicture}
+\end{center}
+
+\section{CRPR：共同路径悲观消除}
+
+\subsection{问题：同一个缓冲器不可能“又快又慢”}
+
+再看前面 derate 那张图：发射时钟和捕获时钟在分叉之前\textbf{共用}了一段时钟树（图里的第一个缓冲器）。做 setup 检查时，这段共同路径在发射侧按 late（慢）算，在捕获侧又按 early（快）算。可它是\textbf{同一个物理单元}，在同一个时钟沿上不可能既快又慢。这部分人为多出来的悲观量必须减掉，这叫\textbf{共同路径悲观消除}（CRPR，clock reconvergence pessimism removal；也叫 CPPR，common path pessimism removal）。
+
+\begin{center}
+\begin{tikzpicture}[
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.55cm,inner sep=0,fill=white},
+  ff/.style={draw,minimum width=0.8cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \fill[orange!15,rounded corners] (0.3,-0.6) rectangle (4.3,0.6);
+  \node[font=\scriptsize,orange!70!black] at (2.3,0.85) {共同路径：0.30ns};
+  \node[font=\small] (src) at (-0.3,0) {CLK};
+  \node[buf] (c1) at (1.0,0) {};
+  \node[buf] (c2) at (2.3,0) {};
+  \node[buf] (c3) at (3.6,0) {};
+  \node[circle,fill,inner sep=1.5pt] (sp) at (4.6,0) {};
+  \node[buf] (l1) at (6.0,1.2) {};
+  \node[buf] (k1) at (6.0,-1.2) {};
+  \node[ff] (f1) at (7.6,1.2) {FF1};
+  \node[ff] (f2) at (7.6,-1.2) {FF2};
+  \draw[->] (src) -- (c1); \draw[->] (c1) -- (c2); \draw[->] (c2) -- (c3); \draw (c3) -- (sp);
+  \draw[->] (sp) |- (l1.west); \draw[->] (sp) |- (k1.west);
+  \draw[->] (l1) -- (f1); \draw[->] (k1) -- (f2);
+  \node[font=\scriptsize,right] at (8.1,1.2) {发射侧独有 0.10ns};
+  \node[font=\scriptsize,right] at (8.1,-1.2) {捕获侧独有 0.10ns};
+  \node[font=\scriptsize,below right] at (sp.south) {分叉点};
+\end{tikzpicture}
+\end{center}
+
+\subsection{算例}
+
+接着上一节的例子，把时钟路径拆开：共同路径 0.30ns，分叉后发射侧、捕获侧各自 0.10ns，derate 仍是 $\pm$5\%。
+
+\begin{itemize}
+  \item 共同路径在发射侧按 late：$0.30 \times 1.05 = 0.315$ns
+  \item 共同路径在捕获侧按 early：$0.30 \times 0.95 = 0.285$ns
+  \item 两者之差 $0.315 - 0.285 = 0.03$ns，就是共同路径带来的悲观量
+\end{itemize}
+
+CRPR 把这 0.03ns 加回 slack：$+0.225 + 0.03 = +0.255$ns。
+
+\begin{keypoint}
+CRPR 值 = 共同路径的（late 延迟 $-$ early 延迟）。分叉点越靠近触发器（共同路径越长），被消除的悲观量越多。这也是时钟树设计时希望“相互通信的触发器在时钟树上靠得近”的原因之一。
+\end{keypoint}
+
+对 hold 检查，如果发射和捕获是\textbf{同一个时钟沿}，共同路径的悲观量同样要全部去掉。商用签核工具和 OpenSTA 都实现了 CRPR（OpenSTA 源码里有专门的 \code{Crpr} 模块，并有 \code{sta\_crpr\_enabled} 变量控制开关）。
+
+\section{时序修复大全}
+
+知道了在哪些条件下检查，接下来是违例了怎么办。《延迟从哪来，时序违例怎么修》一章讲过四种基本方法：换大单元、减少级数、降频、提电压。后端日常主要用前两种的各种“升级版”，下面逐一配上“修前 / 修后”的示意图和数字（\textbf{本节所有延迟都是示意数字}）。
+
+统一的例子：时钟周期 1.25ns，setup 时间与 uncertainty 合计 0.09ns，所以数据路径（含 clk$\to$Q）最多可用 1.16ns。
+
+\subsection{setup 修复 1：换大单元（upsize）}
+
+关键路径上有一个驱动了很多负载的 X1 门，延迟 0.30ns。换成 X4，自己的延迟降到 0.14ns，但输入电容变大，让前一级慢了 0.04ns：
+
+\begin{center}
+\begin{tikzpicture}[x=11cm,y=1cm]
+  \foreach \a/\b/\n/\c in {0/0.10/c2q/gray!25, 0.10/0.35/{NAND2 0.25}/green!20, 0.35/0.65/{AOI X1 0.30}/orange!30, 0.65/0.90/{XOR 0.25}/blue!15, 0.90/1.24/{其它 0.34}/gray!15}
+    \draw[fill=\c] ({\a/1.3},1.2) rectangle ({\b/1.3},1.8) node[midway,font=\scriptsize]{\n};
+  \node[left,font=\small] at (0,1.5) {修前};
+  \node[right,font=\scriptsize] at ({1.25/1.3},1.5) {1.24，slack $-0.08$ \bad};
+  \foreach \a/\b/\n/\c in {0/0.10/c2q/gray!25, 0.10/0.39/{NAND2 0.29}/green!20, 0.39/0.53/{X4 0.14}/orange!30, 0.53/0.78/{XOR 0.25}/blue!15, 0.78/1.12/{其它 0.34}/gray!15}
+    \draw[fill=\c] ({\a/1.3},0) rectangle ({\b/1.3},0.6) node[midway,font=\scriptsize]{\n};
+  \node[left,font=\small] at (0,0.3) {修后};
+  \node[right,font=\scriptsize] at ({1.25/1.3},0.3) {1.12，slack $+0.04$ \ok};
+  \draw[dashed,red] ({1.16/1.3},-0.3) -- ({1.16/1.3},2.1) node[above,font=\scriptsize]{可用 1.16};
+\end{tikzpicture}
+\end{center}
+
+净收益 $0.16 - 0.04 = 0.12$ns。代价：面积和功耗增加，前级变慢（所以要算净收益）。这是工具最常做、改动最小的修复。
+
+\subsection{setup 修复 2：换低阈值电压单元（Vt swap）}
+
+同一个功能、同样大小的单元，代工厂常常提供几种\textbf{阈值电压}（$V_{th}$）的版本，比如 HVT（高阈值）、RVT/SVT（标准阈值）、LVT（低阈值）、ULVT/SLVT（更低）。阈值越低，晶体管越容易打开，\textbf{越快}；但关断时也关不紧，\textbf{漏电越大}——亚阈值漏电随阈值电压降低大致呈指数增长。
+
+\begin{center}
+\begin{tikzpicture}[x=1cm,y=1cm]
+  \begin{scope}
+    \node[font=\small] at (2,3.1) {延迟（越短越快）};
+    \foreach \y/\n/\v in {2.2/HVT/3.2, 1.4/RVT/2.6, 0.6/LVT/2.1}
+      { \node[left,font=\scriptsize] at (0,\y) {\n}; \fill[blue!40] (0,\y-0.25) rectangle (\v,\y+0.25); }
+  \end{scope}
+  \begin{scope}[xshift=7cm]
+    \node[font=\small] at (2,3.1) {漏电（越短越省）};
+    \foreach \y/\n/\v in {2.2/HVT/0.3, 1.4/RVT/1.0, 0.6/LVT/3.6}
+      { \node[left,font=\scriptsize] at (0,\y) {\n}; \fill[red!45] (0,\y-0.25) rectangle (\v,\y+0.25); }
+  \end{scope}
+  \node[font=\scriptsize,gray] at (5.5,-0.2) {示意：快一点点，漏电可能多好几倍；具体比例必须查所用单元库};
+\end{tikzpicture}
+\end{center}
+
+修前修后：路径上把两个 RVT 单元换成同尺寸的 LVT，每个快 0.03ns，路径从 1.21ns 降到 1.15ns，slack 从 $-0.05$ 变成 $+0.01$ns。好处是\textbf{单元尺寸不变、布局不用动}（同一个“占位”，footprint 相同），所以特别适合在布线之后做小修小补。代价就是漏电。漏电功耗是芯片不工作时也一直在耗的电，手机、可穿戴设备对它非常敏感。
+
+常见策略：主体用 RVT 或 HVT，只在关键路径上用 LVT，并统计 LVT 单元的比例作为一项指标。OpenROAD 的 ASAP7 平台允许通过 \code{ASAP7\_USE\_VT} 选择多种阈值电压的库（默认只用 RVT），OpenROAD-flow-scripts 在布线前的修复步骤里也有 \code{vt\_swap} 这一类修复动作。工作区目前使用的是 SMIC 28nm 的 \textbf{RVT} 库（\code{summary.json} 里写着 “HDC30P140 RVT”），如果将来要靠换 LVT 修时序，需要额外的 LVT 库。
+
+\subsection{setup 修复 3：插缓冲器（buffering）}
+
+\textbf{长导线}的延迟和长度大致是\textbf{平方}关系：导线的 $R$ 和 $C$ 都和长度成正比，所以 $R \times C \propto L^2$。在中间插一个缓冲器（repeater），把一根长线切成两段：每段长度减半，每段的 $RC$ 延迟变成原来的 1/4，两段加起来是原来的一半，再加上缓冲器自己的延迟。
+
+\begin{center}
+\begin{tikzpicture}[
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.6cm,inner sep=0,fill=white},
+  >=Stealth]
+  \node[buf] (d1) at (0,1.5) {};
+  \draw[thick,orange!70!black] (d1.east) -- (8,1.5);
+  \node[draw,minimum width=0.6cm,minimum height=0.6cm,font=\scriptsize] at (8.3,1.5) {FF};
+  \node[font=\scriptsize,above] at (4,1.55) {2mm 长线：导线延迟 0.40ns};
+  \node[left,font=\small] at (-0.5,1.5) {修前};
+  \node[buf] (d2) at (0,0) {};
+  \draw[thick,orange!70!black] (d2.east) -- (3.75,0);
+  \node[buf,fill=green!15] (r) at (4.05,0) {};
+  \draw[thick,orange!70!black] (r.east) -- (8,0);
+  \node[draw,minimum width=0.6cm,minimum height=0.6cm,font=\scriptsize] at (8.3,0) {FF};
+  \node[font=\scriptsize,above] at (2,0.05) {1mm：0.10ns};
+  \node[font=\scriptsize,above] at (6.2,0.05) {1mm：0.10ns};
+  \node[font=\scriptsize,below] at (4.05,-0.35) {缓冲器 0.05ns};
+  \node[left,font=\small] at (-0.5,0) {修后};
+  \node[right,font=\scriptsize,align=left] at (8.8,1.5) {0.40ns};
+  \node[right,font=\scriptsize,align=left] at (8.8,0) {$0.10+0.05+0.10$\\$=0.25$ns};
+\end{tikzpicture}
+\end{center}
+
+缓冲器还有第二个用途：\textbf{隔离负载}。一个门要驱动 30 个输入时，可以把其中不关键的 25 个挪到一个缓冲器后面，让关键的那 5 个直接由原来的门驱动，关键路径就只“看到”小负载。
+
+代价：多了单元（面积、功耗），而且缓冲器要有地方放；插太多会造成局部拥塞。
+
+\subsection{setup 修复 4：逻辑重构}
+
+还记得“减少逻辑级数”吗？更进一步：同一个逻辑功能，可以把\textbf{最晚到达的信号}挪到离输出最近的位置。
+
+\begin{center}
+\begin{tikzpicture}[
+  g/.style={draw,minimum width=0.9cm,minimum height=0.6cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  % before
+  \node[left,font=\small] at (-0.6,1.6) {修前};
+  \node[g] (a1) at (1.0,1.6) {AND};
+  \node[g] (a2) at (2.6,1.6) {AND};
+  \node[g] (a3) at (4.2,1.6) {AND};
+  \draw[->,red!70!black,thick] (-0.4,1.75) node[left,font=\scriptsize]{} -- (a1.west |- 0,1.75);
+  \node[font=\scriptsize,red!70!black] at (-0.1,2.05) {late};
+  \draw[->] (0.2,1.45) -- (a1.west |- 0,1.45);
+  \draw[->] (a1) -- (a2); \draw[->] (a2) -- (a3);
+  \draw[->] (2.6,2.3) -- (a2.north); \draw[->] (4.2,2.3) -- (a3.north);
+  \draw[->] (a3) -- (5.4,1.6) node[right,font=\scriptsize]{Y};
+  \node[right,font=\scriptsize] at (5.9,1.6) {late 信号要穿过 3 级};
+  % after
+  \node[left,font=\small] at (-0.6,0) {修后};
+  \node[g] (b1) at (1.0,0) {AND};
+  \node[g] (b2) at (2.6,0) {AND};
+  \node[g] (b3) at (4.2,0) {AND};
+  \draw[->] (0.2,0.15) -- (b1.west |- 0,0.15);
+  \draw[->] (0.2,-0.15) -- (b1.west |- 0,-0.15);
+  \draw[->] (b1) -- (b2); \draw[->] (b2) -- (b3);
+  \draw[->] (2.6,0.7) -- (b2.north);
+  \draw[->,red!70!black,thick] (4.2,0.75) node[left,font=\scriptsize]{late} -- (b3.north);
+  \draw[->] (b3) -- (5.4,0) node[right,font=\scriptsize]{Y};
+  \node[right,font=\scriptsize] at (5.9,0) {late 信号只穿过 1 级};
+\end{tikzpicture}
+\end{center}
+
+如果 late 信号到达时已经是 0.80ns，每级 AND 0.10ns：修前 $0.80 + 3 \times 0.10 = 1.10$ns，修后 $0.80 + 0.10 = 0.90$ns，快了 0.20ns，而门的数量一个没变。综合工具会自动做很多这类变换（结合律、交换律、提取公因式、换用复合门），这正是“综合质量”差别的来源之一，下面 Basilisk 的案例就是一个很好的例子。
+
+\subsection{setup 修复 5：有用偏斜（useful skew）}
+
+前面的方法都在\textbf{让数据路径变快}。有用偏斜换了个思路：\textbf{让时钟“晚一点”到达捕获触发器}，相当于给这一级多一点时间。时间不会凭空来：下一级的发射也跟着晚了，下一级的时间就少了。所以前提是下一级\textbf{有余量}。
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.8cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[ff] (f1) at (0,0) {FF1};
+  \node[ff] (f2) at (4.5,0) {FF2};
+  \node[ff] (f3) at (9,0) {FF3};
+  \draw[->] (f1) -- node[above,font=\scriptsize]{路径 A：1.21ns} node[below,font=\scriptsize]{slack $-0.05$} (f2);
+  \draw[->] (f2) -- node[above,font=\scriptsize]{路径 B：0.90ns} node[below,font=\scriptsize]{slack $+0.26$} (f3);
+  \node[draw,fill=green!15,font=\scriptsize] (dl) at (4.5,-1.6) {时钟晚到 0.08ns};
+  \draw[->,green!50!black,thick] (dl) -- (f2.south);
+  \node[font=\scriptsize,align=center] at (4.5,-2.5) {修后：A 的 slack $= -0.05 + 0.08 = +0.03$ \ok；B 的 slack $= 0.26 - 0.08 = +0.18$ \ok};
+\end{tikzpicture}
+\end{center}
+
+有用偏斜通常在 CTS 阶段或之后由工具自动做（调整某些触发器的时钟树延迟）。代价：时钟树更复杂；而且一个触发器往往同时是很多路径的终点和起点，要所有相关路径都有余量才能挪。还要注意它对 hold 的影响：捕获时钟晚到会让这一级的 hold 更难满足。
+
+\subsection{setup 修复 6：加流水线（pipelining）}
+
+如果一条路径的组合逻辑本身就是 2.0ns，怎么改单元都不可能塞进 1.16ns，就只能\textbf{改设计}：在中间插一级触发器，把它拆成两段，每段一个周期。
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.6cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[left,font=\small] at (-0.5,1.4) {修前};
+  \node[ff] (a) at (0,1.4) {FF};
+  \node[draw,fill=red!15,minimum width=5.4cm,minimum height=0.7cm,font=\scriptsize] (l) at (3.6,1.4) {组合逻辑 2.0ns（$>1.16$）\bad};
+  \node[ff] (b) at (7.2,1.4) {FF};
+  \draw[->] (a) -- (l); \draw[->] (l) -- (b);
+  \node[left,font=\small] at (-0.5,0) {修后};
+  \node[ff] (c) at (0,0) {FF};
+  \node[draw,fill=green!15,minimum width=2.2cm,minimum height=0.7cm,font=\scriptsize] (l1) at (1.9,0) {前半 1.0ns \ok};
+  \node[ff,fill=yellow!30] (m) at (3.6,0) {FF};
+  \node[draw,fill=green!15,minimum width=2.2cm,minimum height=0.7cm,font=\scriptsize] (l2) at (5.3,0) {后半 1.0ns \ok};
+  \node[ff] (d) at (7.2,0) {FF};
+  \draw[->] (c) -- (l1); \draw[->] (l1) -- (m); \draw[->] (m) -- (l2); \draw[->] (l2) -- (d);
+  \node[font=\scriptsize,below] at (3.6,-0.55) {新增的流水线寄存器};
+\end{tikzpicture}
+\end{center}
+
+代价：结果晚一个周期出来（延迟 latency 多 1 拍），多了一排触发器（面积、功耗、时钟负载）；更重要的是要\textbf{改 RTL}，前端要同步修改控制逻辑，并重新验证功能。这是前端和后端需要一起商量的事。有的综合工具支持“寄存器重定时”（retiming），可以在不改功能的前提下自动挪动已有的寄存器位置。
+
+\subsection{setup 修复小结}
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{lXXl}
+\toprule
+方法 & 原理 & 主要代价 & 谁来做 \\
+\midrule
+换大单元 & 驱动电阻 $R\downarrow$ & 面积、功耗；拖慢前级 & 工具自动 \\
+换 LVT & 阈值低，电流大 & 漏电大幅增加 & 工具自动，人控比例 \\
+插缓冲器 & 切长线、隔离负载 & 面积、拥塞 & 工具自动 \\
+逻辑重构 & 晚到信号靠近输出、减级数 & 几乎无，但工具能力有限 & 综合工具 / 前端 \\
+有用偏斜 & 向有余量的下一级“借时间” & 时钟树复杂；影响 hold & CTS 工具 \\
+加流水线 & 一段拆两段 & 多 1 拍延迟；改 RTL & 前端 \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\subsection{hold 修复：插延迟单元}
+
+hold 违例说明数据\textbf{来得太快}。修复的办法简单直接：\textbf{在数据路径上加延迟}。单元库里常有专门的延迟单元（delay cell，名字里常带 DLY），它们故意做得很慢、面积又不太大；也可以用小缓冲器。
+
+\begin{center}
+\begin{tikzpicture}[
+  ff/.style={draw,minimum width=0.7cm,minimum height=0.9cm,font=\scriptsize,fill=white},
+  >=Stealth]
+  \node[left,font=\small] at (-0.5,1.5) {修前};
+  \node[ff] (a) at (0,1.5) {FF1};
+  \node[ff] (b) at (6,1.5) {FF2};
+  \draw[->] (a) -- node[above,font=\scriptsize]{最短路径 0.05ns} (b);
+  \node[right,font=\scriptsize] at (6.5,1.5) {hold slack $-0.03$ \bad};
+  \node[left,font=\small] at (-0.5,0) {修后};
+  \node[ff] (c) at (0,0) {FF1};
+  \node[draw,fill=yellow!30,font=\scriptsize,minimum width=1.4cm,minimum height=0.6cm] (dly) at (3,0) {DLY 0.05ns};
+  \node[ff] (d) at (6,0) {FF2};
+  \draw[->] (c) -- (dly); \draw[->] (dly) -- (d);
+  \node[right,font=\scriptsize] at (6.5,0) {hold slack $+0.02$ \ok};
+\end{tikzpicture}
+\end{center}
+
+算例：FF2 的时钟比 FF1 晚到 0.12ns（时钟偏差），hold 时间 0.02ns；FF1 的 clk$\to$Q 0.08ns，路径线延迟 0.05ns，hold 要求“新数据到达时刻 $\ge$ 捕获时钟到达时刻 + hold 时间”：
+
+\begin{itemize}
+  \item 修前：到达 $0.08 + 0.05 = 0.13$，要求 $0.12 + 0.02 + 0.02$（最后一项是 hold uncertainty，示意）$= 0.16$，slack $= -0.03$ns
+  \item 插 0.05ns 延迟单元：到达 $0.18$，slack $= +0.02$ns
+\end{itemize}
+
+\textbf{但一定要检查 setup}：这条路径如果同时也是某个长路径的一部分（比如 FF1 的输出既直接到 FF2，又经过一大串逻辑到 FF3），延迟单元要插在\textbf{只影响短路径}的分支上，否则修好 hold 弄坏 setup。工具在修 hold 时会同时看 setup 余量，OpenROAD 的文档也写明，修 hold 插入的缓冲器默认不会造成 setup 违例（除非显式允许）。
+
+\subsection{为什么 hold 修复要放在 CTS 之后}
+
+\begin{center}
+\begin{tikzpicture}[
+  st/.style={draw,rounded corners,minimum width=1.7cm,minimum height=0.8cm,font=\small,align=center},
+  >=Stealth]
+  \node[st] (s1) at (0,0) {综合};
+  \node[st] (s2) at (2.5,0) {布局};
+  \node[st,fill=blue!10] (s3) at (5.0,0) {CTS};
+  \node[st] (s4) at (7.5,0) {布线};
+  \node[st] (s5) at (10.0,0) {签核};
+  \draw[->] (s1) -- (s2); \draw[->] (s2) -- (s3); \draw[->] (s3) -- (s4); \draw[->] (s4) -- (s5);
+  \draw[decorate,decoration={brace,amplitude=5pt}] (-0.8,0.6) -- (5.8,0.6) node[midway,above=5pt,font=\scriptsize,red!70!black]{setup：从综合起就修};
+  \draw[decorate,decoration={brace,mirror,amplitude=5pt}] (4.3,-0.6) -- (10.8,-0.6) node[midway,below=5pt,font=\scriptsize,green!40!black]{hold：CTS 之后才开始修，布线后再修一遍};
+\end{tikzpicture}
+\end{center}
+
+原因有三：
+
+\begin{enumerate}
+  \item \textbf{hold 违例主要由时钟偏差决定}。CTS 之前用的是理想时钟，所有触发器的时钟同时到达，skew 为 0，算出来的 hold 情况和真实情况相差很大。CTS 之后时钟树建好了，每个触发器的时钟到达时间才算得出来。
+  \item \textbf{提前修会白修甚至修反}。CTS 前按假设修了一堆 hold，CTS 后 skew 一变，有些地方的延迟单元白插了（浪费面积、可能损害 setup），有些地方又冒出新违例。
+  \item \textbf{先 setup 后 hold}。修 setup 会换单元、插缓冲，会改变路径延迟；hold 修复是“加延迟”，应该放在 setup 基本稳定之后，这样不会和 setup 修复来回拉锯。
+\end{enumerate}
+
+OpenROAD 的 \code{repair\_timing} 文档就明确写着：它应该在时钟树综合之后、使用传播时钟时运行。OpenROAD-flow-scripts 的流程也在 CTS 之后、全局布线之后分别调用修复。布线之后还要再查一次，因为真实的线负载和串扰（SI）会改变短路径延迟。
+
+\subsection{设计规则违例（DRV）的修复}
+
+上一章讲了三种设计规则：最大转换时间、最大电容、最大扇出。它们的修复办法和 setup 修复的工具箱基本相同：
+
+\begin{center}
+\begin{tikzpicture}[
+  buf/.style={draw,isosceles triangle,isosceles triangle apex angle=60,minimum size=0.5cm,inner sep=0,fill=white},
+  sink/.style={draw,minimum width=0.35cm,minimum height=0.3cm,fill=gray!15,inner sep=0},
+  >=Stealth]
+  % before
+  \node[font=\small] at (1.6,3.2) {修前：1 个门驱动 32 个负载};
+  \node[buf,fill=red!15] (d) at (0,1.2) {};
+  \foreach \i in {0,...,15} { \node[sink] (s\i) at (3.2,2.4-\i*0.16) {}; \draw (d.east) -- (s\i.west); }
+  \node[font=\scriptsize,align=center] at (1.6,-1.4) {扇出 32、负载大、转换时间长 \bad\\（只画出 16 个示意）};
+  % after
+  \begin{scope}[xshift=6.5cm]
+    \node[font=\small] at (2.2,3.2) {修后：缓冲树};
+    \node[buf] (e) at (0,1.2) {};
+    \foreach \k/\y in {0/2.4,1/1.6,2/0.8,3/0.0} {
+      \node[buf,fill=green!15] (b\k) at (2.0,\y) {};
+      \draw (e.east) -- (b\k.west);
+      \foreach \j in {0,1,2,3} { \node[sink] (t\k\j) at (3.6,\y+0.27-\j*0.18) {}; \draw (b\k.east) -- (t\k\j.west); }
+    }
+    \node[font=\scriptsize,align=center] at (2.0,-1.4) {每个缓冲器只带 8 个（画出 4 个示意），\\扇出、电容、转换时间都合格 \ok};
+  \end{scope}
+\end{tikzpicture}
+\end{center}
+
+\begin{itemize}
+  \item \textbf{最大扇出 / 最大电容}：插缓冲树，把负载分摊（上图）；或者把负载很重的驱动门换大
+  \item \textbf{最大转换时间}：通常是驱动太弱或线太长。换大驱动、在长线中间插缓冲器
+  \item \textbf{长线}：OpenROAD 的 \code{repair\_design} 命令正是做这些事：它在线网上插入缓冲器来修复最大转换时间、最大电容和最大扇出违例，并在长线上插缓冲器减小线上的 RC 延迟，同时调整门的尺寸让转换时间正常化
+\end{itemize}
+
+为什么要先修 DRV 再修时序？因为转换时间超出单元库表格范围时，延迟是外推出来的，不可信。电气上不健康的网络，算出来的时序也没有意义。所以 OpenROAD-flow-scripts 的流程是：布局后先 \code{repair\_design}，再在 CTS 之后 \code{repair\_timing}。
+
+\section{案例}
+
+\begin{casestudy}[：Caravel 的三角签核与 3.75\% 的 derate]
+Caravel（Efabless 与 Google 开放 MPW 流片计划使用的 SoC，SkyWater 130nm）的公开仓库里，顶层 \code{Makefile} 给出了三个 STA 目标：\code{caravel\_timing\_typ}、\code{caravel\_timing\_slow}、\code{caravel\_timing\_fast}。它们读入的标准单元库分别是：
+
+\begin{itemize}
+  \item 典型：\code{sky130\_fd\_sc\_hd\_\_tt\_025C\_1v80.lib}（tt，25°C，1.80V）
+  \item 慢：\code{sky130\_fd\_sc\_hd\_\_ss\_100C\_1v60.lib}（ss，100°C，1.60V）
+  \item 快：\code{sky130\_fd\_sc\_hd\_\_ff\_n40C\_1v95.lib}（ff，$-40$°C，1.95V）
+\end{itemize}
+
+每个目标都同时报告 \code{report\_checks -path\_delay min} 和 \code{-path\_delay max}（也就是 hold 和 setup），以及 \code{report\_worst\_slack -max/-min}。这正是本章的“慢角查 setup、快角查 hold、但每个角两种都看”。
+
+它的签核 SDC（\code{signoff/caravel/caravel.sdc}）最后几行是：
+\begin{lstlisting}[language=SDC]
+# check ocv table (not provided)
+set derate 0.0375
+set_timing_derate -early [expr 1-$derate]
+set_timing_derate -late [expr 1+$derate]
+\end{lstlisting}
+注释说得很坦白：没有拿到 OCV 表（也就没法用 AOCV/POCV），于是用了 $\pm$3.75\% 的平坦 derate。这是开源工艺、开源工具下非常实际的做法。
+
+另外，VLSI-DA 的开源教程《Multi-corner STA》用同样的 sky130 库演示了 OpenSTA 的多角分析：定义 \code{wc}/\code{bc}/\code{typ} 三个角，\code{wc} 用 ss 库配 max 寄生参数查 setup，\code{bc} 用 ff 库配 min 寄生参数查 hold。
+
+来源：\\
+\url{https://github.com/efabless/caravel}（\code{Makefile}、\code{signoff/caravel/caravel.sdc}）；\url{https://vlsida.github.io/chip-tutorials/sta-mc.html}。
+\end{casestudy}
+
+\begin{casestudy}[：Basilisk 用“逻辑重构”把频率提高 2.3 倍]
+Basilisk 是 ETH Zürich 和博洛尼亚大学的开源、能跑 Linux 的 64 位 RISC-V SoC，用 IHP 的开放 130nm 工艺、全开源 EDA 工具（Yosys + OpenROAD）实现。论文《Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC》（Sauter 等，arXiv:2405.03523）报告，通过改进\textbf{综合}，设计的时序提高了 2.3 倍（33MHz $\to$ 77MHz），主要分三步：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{Xcc}
+\toprule
+改进 & 频率 & 关键路径逻辑级数 \\
+\midrule
+起点 & 33MHz & 182 \\
+多路选择器优化：把 Yosys 为“部分选择”生成的移位器改成选择器树 & 37MHz & 149 \\
+重写 ABC 逻辑优化脚本（与逻辑综合研究者、ABC 开发者合作） & 71MHz & 54 \\
+手写 FMA 单元代替通用的乘加推断，关键路径缩短 9\% & 77MHz & — \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+这个案例说明了两点：第一，\textbf{逻辑级数}对时序的影响巨大，级数从 182 降到 54，频率翻了一倍多，后端换单元、插缓冲都很难有这么大的效果；第二，逻辑重构的能力主要在综合工具里，后端遇到大量“级数太多”的违例时，要回头找综合。
+
+另一篇关于流片结果的论文（arXiv:2505.10060）报告，Basilisk 芯片在标称 1.2V 下跑到 62MHz，把电压提到 1.64V 时能到 102MHz——这正是 PVT 里“电压”这个旋钮的直观体现。
+
+来源：\\
+\url{https://arxiv.org/abs/2405.03523}，\url{https://arxiv.org/abs/2505.10060}。
+\end{casestudy}
+
+\begin{casestudy}[：OpenROAD 流程里的修复顺序]
+OpenROAD-flow-scripts 的脚本把本章的修复方法按顺序编排（以仓库 \code{flow/scripts/} 下的脚本为准）：
+\begin{itemize}
+  \item 布局之后（\code{resize.tcl}）：\code{repair\_design} 修 DRV；如果打开了 \code{ENABLE\_PLACE\_REPAIR\_TIMING}，还会用布局阶段估算的寄生参数先修一轮时序
+  \item CTS 之后（\code{cts.tcl}）：在有了真实时钟树后调用 \code{repair\_timing}，setup 和 hold 都修
+  \item 全局布线之后（\code{global\_route.tcl}）：再次 \code{repair\_design} 和 \code{repair\_timing}；其中一组参数是 \code{-setup -sequence "vt\_swap reroute"}，即用换阈值电压等手段做最后的 setup 修复
+\end{itemize}
+OpenROAD 的 \code{repair\_timing} 文档写明：它修复 setup 和 hold 违例，应在时钟树综合之后、使用传播时钟时运行；为修 hold 插入的缓冲器默认不会造成 setup 违例。
+
+来源：\\
+\url{https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts}；OpenROAD Gate Resizer 文档 \url{https://openroad.readthedocs.io/en/latest/main/src/rsz/README.html}。
+\end{casestudy}
+
+\section{常见误区}
+
+\begin{pitfall}
+\begin{enumerate}
+  \item \textbf{“典型角过了就行”}：典型角只说明“大多数芯片”没问题。签核必须覆盖慢角（setup）和快角（hold）。工作区目前只有 \code{tt\_v0p9\_25c} 一个角，只能用于探索。
+  \item \textbf{“温度越高越慢”当成定律}：先进工艺、低电压下有温度反转，低温角也要查。
+  \item \textbf{只在快角查 hold}：hold 主要取决于时钟偏差，慢角下也可能出 hold 违例，稳妥的做法是所有角都查。
+  \item \textbf{CTS 前就大修 hold}：理想时钟下的 hold 结果不可信，白插延迟单元还会伤 setup 和面积。
+  \item \textbf{修 hold 不看 setup}：延迟单元插在长短路径共用的段上，hold 好了 setup 坏了。
+  \item \textbf{无节制地换 LVT}：时序是过了，漏电功耗翻了几倍。LVT 比例要作为指标管控。
+  \item \textbf{忘了 CRPR}：关掉 CRPR 会让时钟树的共同路径被重复计算悲观量，出现大量假违例。
+  \item \textbf{用 multicycle 或 false path “修”时序}：这不是修复，是把问题藏起来（见《SDC 时序约束》一章）。
+\end{enumerate}
+\end{pitfall}
+
+\begin{summary}
+\begin{enumerate}
+  \item PVT：工艺、电压、温度三个旋钮决定单元快慢。工艺角用两个字母表示 NMOS/PMOS 快慢（tt、ss、ff、fs、sf）。\code{tt\_v0p9\_25c} = 典型工艺、0.9V、25°C
+  \item 导线也有 RC 角：Cworst/RCworst 常用于 setup，Cbest/RCbest 常用于 hold
+  \item setup 怕慢，在慢角查；hold 怕快，在快角查（稳妥起见所有角都查）。温度反转让“最慢的温度”可能是低温
+  \item MCMM：模式 $\times$ 角 = 场景，同时分析和优化
+  \item OCV：同一颗芯片上的偏差，用 derate 建模；AOCV 按深度和距离查表，POCV/LVF 用统计 $\sigma$，更准、悲观更少
+  \item CRPR：共同时钟路径不可能同时快慢，要把这部分悲观量加回 slack
+  \item setup 修复：换大单元、换 LVT（漏电代价）、插缓冲器、逻辑重构、有用偏斜、加流水线
+  \item hold 修复：插延迟单元，在 CTS 之后、setup 修好之后做，布线后再查；修时要保 setup
+  \item DRV 修复：缓冲树、换大驱动、长线插缓冲器，一般先于时序修复
+\end{enumerate}
+\end{summary}
+
+\section*{练习}
+\addcontentsline{toc}{section}{练习}
+
+\begin{enumerate}
+  \item 解读下面的 corner 名，并说出各自主要用于 setup 还是 hold：(a) \code{ss\_v0p81\_125c}；(b) \code{ff\_v0p99\_m40c}（假设 m 表示负号）；(c) \code{sky130\_fd\_sc\_hd\_\_ss\_100C\_1v60}。
+  \item 某路径（示意数字）：发射时钟路径 0.50ns，数据路径 0.80ns，捕获时钟路径 0.48ns，周期 1.25ns，setup 0.04ns。其中发射和捕获时钟路径共用前 0.35ns。设 derate 为 early 0.95、late 1.05（时钟和数据都加）。求：(a) 不加 derate 的 slack；(b) 加 derate、不做 CRPR 的 slack；(c) 做 CRPR 后的 slack。
+  \item 一条 16 级的路径，每级平均延迟 40ps，标准差 2ps（相互独立）。(a) 每级都按 $\mu + 3\sigma$ 算，路径延迟多少？(b) 按统计合成取 $\mu + 3\sigma$，路径延迟多少？(c) 差了多少？
+  \item 一条 setup 违例 $-0.06$ns 的路径，上面有一个驱动 20 个负载的 X1 与非门（延迟 0.22ns），还有两个 RVT 单元。你有哪些修法？各自的代价是什么？如果这颗芯片用于手机待机场景，你会优先选哪种？
+  \item 为什么 hold 修复要放在 CTS 之后？如果某条路径在 CTS 后 hold slack 是 $-0.04$ns，setup slack 是 $+0.03$ns，插一个 0.05ns 的延迟单元可以吗？如果不行怎么办？
+  \item 一个门驱动 64 个触发器，库要求最大扇出 16。画出（或描述）一种两级缓冲树的修法，并说说为什么要先修 DRV 再修时序。
+\end{enumerate}
+
+\section*{练习答案与讲解}
+\addcontentsline{toc}{section}{练习答案与讲解}
+
+\textbf{第 1 题。}
+\begin{itemize}
+  \item (a) \code{ss}：慢工艺；\code{v0p81}：0.81V（标称 0.9V 的 $-10$\%）；\code{125c}：125°C。慢工艺 + 低电压 + 高温，典型的 \textbf{setup} 角。在先进工艺下，还应该有一个对应的低温慢角（比如 $-40$°C）同样用于 setup，因为温度反转。
+  \item (b) \code{ff}：快工艺；0.99V（$+10$\%）；$-40$°C。快工艺 + 高电压 + 低温，典型的 \textbf{hold} 角。同理，有温度反转时也可能要加一个高温快角。
+  \item (c) sky130 的命名顺序是工艺、温度、电压：\code{ss}、100°C、1.60V（标称 1.8V 之下），是 sky130 常用的 \textbf{setup} 角，Caravel 的 \code{caravel\_timing\_slow} 就用它。
+\end{itemize}
+
+\textbf{第 2 题。}
+\begin{itemize}
+  \item (a) 到达 $= 0.50 + 0.80 = 1.30$；要求 $= 1.25 + 0.48 - 0.04 = 1.69$；slack $= +0.39$ns。
+  \item (b) 发射时钟和数据按 late：$(0.50 + 0.80) \times 1.05 = 1.365$；捕获时钟按 early：$0.48 \times 0.95 = 0.456$；要求 $= 1.25 + 0.456 - 0.04 = 1.666$；slack $= 1.666 - 1.365 = +0.301$ns。
+  \item (c) 共同路径 0.35ns 的悲观量 $= 0.35 \times 1.05 - 0.35 \times 0.95 = 0.35 \times 0.10 = 0.035$ns，加回去：slack $= 0.301 + 0.035 = +0.336$ns。
+\end{itemize}
+讲解：derate 让 slack 少了 0.089ns，其中 0.035ns 是“同一段时钟树不可能又快又慢”带来的假悲观，CRPR 把它还了回来。共同路径越长，还回来的越多。
+
+\textbf{第 3 题。}
+\begin{itemize}
+  \item (a) 每级 $40 + 3 \times 2 = 46$ps，16 级共 $736$ps。
+  \item (b) $\mu = 16 \times 40 = 640$ps；$\sigma = \sqrt{16} \times 2 = 8$ps；$\mu + 3\sigma = 664$ps。
+  \item (c) 差 72ps。
+\end{itemize}
+讲解：随机偏差相互独立时，方差可加、标准差按 $\sqrt{N}$ 增长，而不是按 $N$ 增长。级数越多，统计方法比“每级都最坏”省下的悲观量越大（省下的是 $3\sigma \times (N - \sqrt{N})$）。这就是 AOCV 让 derate 随深度减小、POCV/LVF 用 $\sigma$ 合成的道理。前提是“相互独立”；系统性的偏差（比如整片区域电压偏低）不会这样抵消，所以还要配合工艺角和电压降分析。
+
+\textbf{第 4 题。}可选的修法：
+\begin{itemize}
+  \item \textbf{换大单元}：把 X1 与非门换成 X2 或 X4，它驱动 20 个负载，换大收益明显（比如 0.22 $\to$ 0.14ns）。代价是面积、功耗增加，且它的输入电容变大，会拖慢前一级，要算净收益。
+  \item \textbf{插缓冲器隔离负载}：把 20 个负载里不关键的挪到一个缓冲器后面，关键的负载留给原来的门直接驱动。代价是多一个单元。
+  \item \textbf{换 LVT}：两个 RVT 单元换成 LVT，每个快几十皮秒就可能够了，不用动布局。代价是漏电。
+  \item 如果都不够：逻辑重构、有用偏斜，最后才是改 RTL。
+\end{itemize}
+手机待机场景对\textbf{漏电}非常敏感（待机时电路不怎么翻转，漏电是主要功耗），所以应优先用换大单元、插缓冲这些\textbf{只增加少量动态功耗}的方法，尽量避免换 LVT；实在要用，也只换最关键的一两个。
+
+\textbf{第 5 题。}原因：CTS 之前是理想时钟，skew 为 0，而 hold 主要由时钟偏差决定，算出来的结果不可信；CTS 前修会白插或漏修；另外应先让 setup 稳定再修 hold，避免两者来回拉锯。
+
+插 0.05ns 延迟单元：如果插在\textbf{只属于这条短路径}的位置，hold slack 变成 $+0.01$ns；但如果这段同时属于那条 setup 余量只有 0.03ns 的路径，setup slack 会变成 $0.03 - 0.05 = -0.02$ns，\textbf{不行}。办法：
+\begin{itemize}
+  \item 找只影响短路径的分支插（比如靠近 FF2 的 D 端、只走短路径的那一段）
+  \item 用更小的延迟（0.04ns 级别，刚好够 hold）并同时在 setup 侧想办法（换大单元等）挣一点余量
+  \item 从时钟侧入手：hold 违例往往是捕获时钟到得太晚，调整时钟树让 skew 变小
+\end{itemize}
+
+\textbf{第 6 题。}64 个负载、最大扇出 16：第一级驱动门接 4 个缓冲器，每个缓冲器驱动 16 个触发器。这样驱动门扇出 4，每个缓冲器扇出 16，都合格；如果 16 个负载电容仍超过缓冲器的最大电容，可以改成 8 个缓冲器、每个带 8 个。实际工具还会按触发器的物理位置分组（就近接同一个缓冲器），以缩短线长。
+
+先修 DRV 再修时序，是因为转换时间和负载电容超出单元库表格范围时，延迟是靠外推算出来的，不可信；在不可信的数字上修时序是白费力气。而且 DRV 修复本身（插缓冲、换大驱动）就会改变很多路径的延迟，先把它做完，时序修复面对的才是稳定的电路。
+
+\section*{延伸阅读}
+\addcontentsline{toc}{section}{延伸阅读}
+
+\begin{itemize}
+  \item A. Dasdan, I. Hom, “Handling Inverted Temperature Dependence in Static Timing Analysis”, \textit{ACM Transactions on Design Automation of Electronic Systems}, 2006
+  \item J. Bhasker, R. Chadha, \textit{Static Timing Analysis for Nanometer Designs: A Practical Approach}, Springer, 2009（工艺角、OCV、CRPR 都有专门章节）
+  \item OpenSTA 命令手册（\code{set\_timing\_derate}、\code{define\_scene} 等）：\url{https://github.com/The-OpenROAD-Project/OpenSTA/blob/master/doc/Commands.md}
+  \item OpenROAD Gate Resizer（\code{repair\_design}、\code{repair\_timing}）：\url{https://openroad.readthedocs.io/en/latest/main/src/rsz/README.html}
+  \item VLSI-DA 多角 STA 教程：\url{https://vlsida.github.io/chip-tutorials/sta-mc.html}
+  \item P. Sauter et al., “Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC”, arXiv:2405.03523
+  \item Caravel 仓库：\url{https://github.com/efabless/caravel}
+\end{itemize}
+
+\endgroup

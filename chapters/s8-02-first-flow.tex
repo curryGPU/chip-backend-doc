@@ -273,12 +273,12 @@ make synth
 
 这一步确定芯片的物理版图边界与电源分配基础结构，对应《布局规划 Floorplan》和《电源网络与 IR drop》两章。ORFS 把它分成四个小步骤：
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{2\_1\_floorplan}] 按 \code{CORE\_UTILIZATION} 算出 die 和 core 大小（\code{initialize\_floorplan}），画出标准单元行，生成布线轨道（tracks），设置布线层范围。
-  \item[\code{2\_2\_floorplan\_macro}] 摆放宏单元（如 SRAM）。gcd 没有宏单元，这一步几乎什么也不做。
-  \item[\code{2\_3\_floorplan\_tapcell}] 插入阱接触单元（tap cell）和行末端的端帽单元（endcap）。
-  \item[\code{2\_4\_floorplan\_pdn}] 生成电源网络（PDN）：电源环、电源条、单元行上的电源轨。
-\end{description}
+\begin{itemize}
+  \item \code{2\_1\_floorplan}：按 \code{CORE\_UTILIZATION} 算出 die 和 core 大小（\code{initialize\_floorplan}），画出标准单元行，生成布线轨道（tracks），设置布线层范围。
+  \item \code{2\_2\_floorplan\_macro}：摆放宏单元（如 SRAM）。gcd 没有宏单元，这一步几乎什么也不做。
+  \item \code{2\_3\_floorplan\_tapcell}：插入阱接触单元（tap cell）和行末端的端帽单元（endcap）。
+  \item \code{2\_4\_floorplan\_pdn}：生成电源网络（PDN）：电源环、电源条、单元行上的电源轨。
+\end{itemize}
 
 最终产物是 \code{2\_floorplan.odb}，报告是 \path{reports/.../2_floorplan_final.rpt}。
 
@@ -453,11 +453,11 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 
 把所有连线真正画到金属层上，对应《布线 Routing 与设计规则》和《寄生参数与信号完整性》两章。ORFS 分三个小步骤：
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{5\_1\_grt}] \textbf{全局布线}（global route）：把芯片切成小方格（GCell），只决定每根线经过哪些格子、用哪些层，不画具体几何形状。之后根据全局布线的结果估算寄生参数，再修一轮设计规则和时序，最后做天线检查。
-  \item[\code{5\_2\_route}] \textbf{详细布线}（detailed route，TritonRoute）：在每个格子里画出符合设计规则的真实走线和通孔。
-  \item[\code{5\_3\_fillcell}] 在单元行的空隙里插填充单元（filler），让每一行连续。
-\end{description}
+\begin{itemize}
+  \item \code{5\_1\_grt}：\textbf{全局布线}（global route）：把芯片切成小方格（GCell），只决定每根线经过哪些格子、用哪些层，不画具体几何形状。之后根据全局布线的结果估算寄生参数，再修一轮设计规则和时序，最后做天线检查。
+  \item \code{5\_2\_route}：\textbf{详细布线}（detailed route，TritonRoute）：在每个格子里画出符合设计规则的真实走线和通孔。
+  \item \code{5\_3\_fillcell}：在单元行的空隙里插填充单元（filler），让每一行连续。
+\end{itemize}
 
 \begin{figure}[htbp]
 \centering
@@ -501,11 +501,11 @@ ORFS 里这一步只有一个小步骤 \code{4\_1\_cts}，里面依次做：\cod
 
 \subsection{做了什么}
 
-\begin{description}[style=nextline,leftmargin=1.5em]
-  \item[\code{6\_1\_fill}] 金属密度填充（如果平台配置了填充规则）。
-  \item[\code{6\_report}] 提取寄生参数、写出最终的网表、DEF、SPEF、SDC，生成最终报告。
-  \item[合并 GDS] 用 KLayout 把版图和标准单元的 GDS 合并成 \code{6\_final.gds}。
-\end{description}
+\begin{itemize}
+  \item \code{6\_1\_fill}：金属密度填充（如果平台配置了填充规则）。
+  \item \code{6\_report}：提取寄生参数、写出最终的网表、DEF、SPEF、SDC，生成最终报告。
+  \item \textbf{合并 GDS}：用 KLayout 把版图和标准单元的 GDS 合并成 \code{6\_final.gds}。
+\end{itemize}
 
 \subsection{最终产物}
 

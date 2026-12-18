@@ -1,29 +1,22 @@
-name: Build PDF
+name: Release PDF
 
 on:
   push:
-    branches: [main]
     tags: ['v*']
-  pull_request:
 
 permissions:
   contents: write
 
 jobs:
-  build:
+  release:
     runs-on: ubuntu-latest
     container: texlive/texlive:latest
     steps:
       - uses: actions/checkout@v4
       - run: apt-get update && apt-get install -y --no-install-recommends make fonts-noto-cjk fonts-noto-cjk-extra
-      - run: make JOBS=4
+      - run: make JOBS=$(nproc)
       # GitHub 会改写非 ASCII 的 Release 资产文件名，因此改用英文名发布
       - run: cp 讲义.pdf chip-backend-notes.pdf
-      - uses: actions/upload-artifact@v4
-        with:
-          name: chip-backend-notes
-          path: chip-backend-notes.pdf
-      - if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+      - uses: softprops/action-gh-release@v2
         with:
           files: chip-backend-notes.pdf

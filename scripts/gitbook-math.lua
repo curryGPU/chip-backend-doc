@@ -1,4 +1,5 @@
 -- GitBook 公式统一用 $$；行间公式拆成独立块，代码块不受影响
+-- 粗体/斜体输出为 HTML 标签：** 紧挨中文标点时不满足 CommonMark 的定界规则，会原样显示
 local function split_display(el)
   local blocks, cur = {}, {}
   for _, x in ipairs(el.content) do
@@ -14,7 +15,15 @@ local function split_display(el)
   return blocks
 end
 
+local function wrap(tag, el)
+  local out = {pandoc.RawInline('markdown', '<' .. tag .. '>')}
+  for _, x in ipairs(el.content) do table.insert(out, x) end
+  table.insert(out, pandoc.RawInline('markdown', '</' .. tag .. '>'))
+  return out
+end
+
 return {
   {Para = split_display, Plain = split_display},
   {Math = function(el) return pandoc.RawInline('markdown', '$$' .. el.text .. '$$') end},
+  {Strong = function(el) return wrap('strong', el) end, Emph = function(el) return wrap('em', el) end},
 }

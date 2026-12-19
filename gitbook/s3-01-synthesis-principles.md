@@ -7,24 +7,24 @@
 
 {% endhint %}
 
-行为级/寄存器传输级（RTL）Verilog 代码仅描述功能行为与算术运算（如 `assign y = a + b;`），不包含物理标准单元。将 RTL 与时序/物理约束转化为由特定工艺库中的标准单元（逻辑门、触发器、宏单元）构成的门级网表（gate-level netlist）的过程，称为**逻辑综合**（logic synthesis）。
+行为级/寄存器传输级（RTL）Verilog 代码仅描述功能行为与算术运算（如 `assign y = a + b;`），不包含物理标准单元。将 RTL 与时序/物理约束转化为由特定工艺库中的标准单元（逻辑门、触发器、宏单元）构成的门级网表（gate-level netlist）的过程，称为<strong>逻辑综合</strong>（logic synthesis）。
 
 ## 逻辑综合的三阶段流水线
 
 逻辑综合工具的核心流程可划分为三个连续阶段：
 
-1.  **翻译（Elaboration / Translation）**：解析 RTL 语法与参数化配置，推断触发器、锁存器与粗粒度算术运算符块，生成与目标工艺库无关的通用门网表（generic netlist）。
+1.  <strong>翻译（Elaboration / Translation）</strong>：解析 RTL 语法与参数化配置，推断触发器、锁存器与粗粒度算术运算符块，生成与目标工艺库无关的通用门网表（generic netlist）。
 
-2.  **逻辑优化（Logic Optimization）**：在工艺无关图表示（如 AIG）上执行布尔代数化简、常量传播、公共子式提取与死逻辑删除，压缩逻辑冗余。
+2.  <strong>逻辑优化（Logic Optimization）</strong>：在工艺无关图表示（如 AIG）上执行布尔代数化简、常量传播、公共子式提取与死逻辑删除，压缩逻辑冗余。
 
-3.  **工艺映射（Technology Mapping）**：结合时序/面积/功耗约束（SDC）与工艺标准单元库（`.lib`/`.db`），利用库内真实单元对优化后的逻辑图进行有向无环图（DAG）覆盖，并执行时序驱动的尺寸调整与缓冲器插入。
+3.  <strong>工艺映射（Technology Mapping）</strong>：结合时序/面积/功耗约束（SDC）与工艺标准单元库（`.lib`/`.db`），利用库内真实单元对优化后的逻辑图进行有向无环图（DAG）覆盖，并执行时序驱动的尺寸调整与缓冲器插入。
 
 ![](assets/s3-01-synthesis-principles-1.svg)
 
 {% hint style="warning" %}
 **关键点**
 
-**综合 = 翻译 + 优化 + 映射**。翻译阶段仅依赖 RTL 语义，与目标工艺无关；优化与映射阶段受**约束（SDC）**和**单元库（.lib/.db）**共同驱动，同一份 RTL 在不同约束或工艺库下生成的电路PPA（性能、功耗、面积）差异显著。
+<strong>综合 = 翻译 + 优化 + 映射</strong>。翻译阶段仅依赖 RTL 语义，与目标工艺无关；优化与映射阶段受<strong>约束（SDC）</strong>和<strong>单元库（.lib/.db）</strong>共同驱动，同一份 RTL 在不同约束或工艺库下生成的电路PPA（性能、功耗、面积）差异显著。
 
 {% endhint %}
 
@@ -32,15 +32,15 @@
 
 ### 什么是通用门
 
-工具首先将 RTL 解析为由**通用门**（generic cells）构成的电路图。通用门仅表达布尔功能或时序行为，不包含晶体管尺寸、单元面积及物理延迟参数，与具体工艺库解耦。
+工具首先将 RTL 解析为由<strong>通用门</strong>（generic cells）构成的电路图。通用门仅表达布尔功能或时序行为，不包含晶体管尺寸、单元面积及物理延迟参数，与具体工艺库解耦。
 
 不同工具有不同的叫法：
 
-  - Synopsys Design Compiler（下面简称 DC）用 **GTECH** 库（generic technology，通用工艺），里面有 `GTECH_AND2`、`GTECH_OR2`、`GTECH_MUX2`、`GTECH_FD1`（触发器）等。在下一章 DC 的日志里，你会看到 elaborate 时它会加载 `gtech.db`。
+  - Synopsys Design Compiler（下面简称 DC）用 <strong>GTECH</strong> 库（generic technology，通用工艺），里面有 `GTECH_AND2`、`GTECH_OR2`、`GTECH_MUX2`、`GTECH_FD1`（触发器）等。在下一章 DC 的日志里，你会看到 elaborate 时它会加载 `gtech.db`。
 
   - 开源工具 Yosys 用自己的内部单元：粗粒度的 `$add`、`$mux`、`$dff`，以及细粒度的 `$_AND_`、`$_OR_`、`$_MUX_`、`$_DFF_P_` 等。
 
-另一类是多比特算术运算符：加法器、乘法器、比较器。工具在翻译阶段暂不将其展开为基本门，而是先保留为**运算符块**（DC 中称为 synthetic operator，由 DesignWare 库实现；Yosys 中表示为 `$add`、`$mul`），待后续结合时序约束再选定具体微架构实现。这一点在15.6节细讲。
+另一类是多比特算术运算符：加法器、乘法器、比较器。工具在翻译阶段暂不将其展开为基本门，而是先保留为<strong>运算符块</strong>（DC 中称为 synthetic operator，由 DesignWare 库实现；Yosys 中表示为 `$add`、`$mul`），待后续结合时序约束再选定具体微架构实现。这一点在15.6节细讲。
 
 ### 一个例子：带使能的计数器
 
@@ -89,9 +89,9 @@ $$
 
 工艺无关优化还包括两类全局冗余消除：
 
-  - **常量传播**（constant propagation）：若某输入端口或寄存器输出恒定为 0/1，则与其相连的组合逻辑（如 `x & 0`）将折叠为常量并向扇出锥传播。
+  - <strong>常量传播</strong>（constant propagation）：若某输入端口或寄存器输出恒定为 0/1，则与其相连的组合逻辑（如 `x & 0`）将折叠为常量并向扇出锥传播。
 
-  - **死逻辑删除**（dead logic removal）：未直接或间接驱动任何主输出（primary output）或有效时序单元的逻辑锥将被彻底移除。
+  - <strong>死逻辑删除</strong>（dead logic removal）：未直接或间接驱动任何主输出（primary output）或有效时序单元的逻辑锥将被彻底移除。
 
 {% hint style="danger" %}
 **常见误区**
@@ -102,7 +102,7 @@ $$
 
 ### 启发式优化与 AIG 表示
 
-精确求解任意布尔函数的最小门数电路属于 NP 难问题，超大规模电路无法求取全局最优。综合工具通常将组合逻辑转化为统一的有向无环图表示——例如开源工具 ABC 采用的**与非图**（AIG，And-Inverter Graph，仅含二输入与门节点及带反相标记的有向边）——并在其上反复迭代执行局部子图改写（rewriting）、重构（refactoring）与平衡（balancing）。因此：
+精确求解任意布尔函数的最小门数电路属于 NP 难问题，超大规模电路无法求取全局最优。综合工具通常将组合逻辑转化为统一的有向无环图表示——例如开源工具 ABC 采用的<strong>与非图</strong>（AIG，And-Inverter Graph，仅含二输入与门节点及带反相标记的有向边）——并在其上反复迭代执行局部子图改写（rewriting）、重构（refactoring）与平衡（balancing）。因此：
 
   - 不同综合工具、软件版本或优化脚本的启发式搜索路径不同，最终面积与延迟通常存在数个百分点的波动；
 
@@ -112,19 +112,19 @@ $$
 
 ### 标准单元库的组成
 
-标准单元库（Liberty `.lib` 文本或 DC 编译后的二进制 `.db`）记录了工艺库中每个可用单元的逻辑功能表达式、版图面积、输入引脚电容，以及二维非线性延迟模型（NLDM）和功耗查找表（以输入转换时间 `input_transition` 与输出负载电容 `output_capacitance` 为索引）。除基本门（INV、NAND、NOR、AND、OR）外，库内通常提供多种**复合门**（complex gates）：
+标准单元库（Liberty `.lib` 文本或 DC 编译后的二进制 `.db`）记录了工艺库中每个可用单元的逻辑功能表达式、版图面积、输入引脚电容，以及二维非线性延迟模型（NLDM）和功耗查找表（以输入转换时间 `input_transition` 与输出负载电容 `output_capacitance` 为索引）。除基本门（INV、NAND、NOR、AND、OR）外，库内通常提供多种<strong>复合门</strong>（complex gates）：
 
-  - **AOI22**（AND-OR-Invert）：单级晶体管网络实现 $$Y=\overline{A_1A_2 + B_1B_2}$$，替代两级 AND 加一级 OR 再加反相器的多级结构；
+  - <strong>AOI22</strong>（AND-OR-Invert）：单级晶体管网络实现 $$Y=\overline{A_1A_2 + B_1B_2}$$，替代两级 AND 加一级 OR 再加反相器的多级结构；
 
-  - **OAI21**、**MUX2**、**XOR2**、一位全加器 **FA** 等。
+  - <strong>OAI21</strong>、<strong>MUX2</strong>、<strong>XOR2</strong>、一位全加器 <strong>FA</strong> 等。
 
 在 CMOS 电路中，天然具备反相输出的门（NAND、NOR、AOI、OAI）仅需单级下拉/上拉网络即可实现，通常比同功能非反相门（AND2 本质为 NAND2 级联 INV）面积更小、本征延迟更低。
 
 ### 覆盖：基于 DAG 的库单元匹配
 
-工艺映射的本质是在工艺无关逻辑网络（如 AIG）上求解受约束的**有向无环图覆盖**（DAG covering）问题：在功能严格等价的前提下，将 AIG 节点划分并匹配为单元库中的标准单元模式（pattern），使加权代价函数（总面积或关键路径到达时间）最小。
+工艺映射的本质是在工艺无关逻辑网络（如 AIG）上求解受约束的<strong>有向无环图覆盖</strong>（DAG covering）问题：在功能严格等价的前提下，将 AIG 节点划分并匹配为单元库中的标准单元模式（pattern），使加权代价函数（总面积或关键路径到达时间）最小。
 
-以布尔函数 $$Y=\overline{A\cdot B + C\cdot D}$$ 为例。利用德摩根定律将其变换为 $$Y = \overline{AB}\cdot\overline{CD}$$，该逻辑在 AIG 中仅由 3 个二输入与门节点与边上的反相标记构成。图 15.1 展示了同一 AIG 在 `{NAND2, INV}` 与 `{AOI22}` 两种单元子集下的结构覆盖方式；下表为一组教学用**示意**单元库参数（不对应具体流片工艺）：
+以布尔函数 $$Y=\overline{A\cdot B + C\cdot D}$$ 为例。利用德摩根定律将其变换为 $$Y = \overline{AB}\cdot\overline{CD}$$，该逻辑在 AIG 中仅由 3 个二输入与门节点与边上的反相标记构成。图 15.1 展示了同一 AIG 在 `{NAND2, INV}` 与 `{AOI22}` 两种单元子集下的结构覆盖方式；下表为一组教学用<strong>示意</strong>单元库参数（不对应具体流片工艺）：
 
 | 单元    | 面积（示意） | 延迟（示意） | 功能                           |
 | :---- | :----: | :----: | :--------------------------- |
@@ -145,13 +145,13 @@ $$
 
 （方案 B 用的是德摩根定律：$$\overline{\overline{AB}\cdot\overline{CD}} = AB + CD$$，再取反就是 $$Y$$。）
 
-| 方案              | 单元数 | 面积（示意） |  延迟（示意）   |
-| :-------------- | :-: | :----: | :-------: |
-| A：AND+OR+INV    |  4  |   10   |   56 ps   |
-| B：NAND+NAND+INV |  4  |   7    |   40 ps   |
-| C：AOI22         |  1  | **4**  | **28 ps** |
+| 方案              | 单元数 |       面积（示意）       |         延迟（示意）         |
+| :-------------- | :-: | :----------------: | :--------------------: |
+| A：AND+OR+INV    |  4  |         10         |         56 ps          |
+| B：NAND+NAND+INV |  4  |         7          |         40 ps          |
+| C：AOI22         |  1  | <strong>4</strong> | <strong>28 ps</strong> |
 
-在这个小例子里，方案 C 兼具最小面积与最低延迟。但在实际电路中，AOI22 内部包含串联堆叠管（如两级 PMOS/NMOS 串联），**本征输出电阻较大、驱动能力较弱**。当其输出端驱动较大扇出或长互连负载时，负载相关延迟（$$\propto R_{\text{out}} C_{\text{load}}$$）会迅速恶化，此时工具往往退而选择方案 B 配合大驱动号反相器（如 INVX4）以获得更佳的驱动性能。因此，映射引擎需联合评估**布尔等价性、单元面积与带载延迟**。
+在这个小例子里，方案 C 兼具最小面积与最低延迟。但在实际电路中，AOI22 内部包含串联堆叠管（如两级 PMOS/NMOS 串联），<strong>本征输出电阻较大、驱动能力较弱</strong>。当其输出端驱动较大扇出或长互连负载时，负载相关延迟（$$\propto R_{\text{out}} C_{\text{load}}$$）会迅速恶化，此时工具往往退而选择方案 B 配合大驱动号反相器（如 INVX4）以获得更佳的驱动性能。因此，映射引擎需联合评估<strong>布尔等价性、单元面积与带载延迟</strong>。
 
 ### 面积–延迟折中曲线
 
@@ -168,11 +168,11 @@ $$
 
 ## 时序驱动的优化
 
-综合工具内置静态时序分析引擎，并非盲目追求全局最小面积或最小延迟，而是执行**时序驱动**（timing-driven）优化：先计算每条时序路径的裕量（slack），再实施分级优化策略。
+综合工具内置静态时序分析引擎，并非盲目追求全局最小面积或最小延迟，而是执行<strong>时序驱动</strong>（timing-driven）优化：先计算每条时序路径的裕量（slack），再实施分级优化策略。
 
-  - **slack 为负的路径**（关键路径）：换大单元（upsize）、改用更快的结构、复制驱动（减小扇出）、插缓冲器、把晚到的信号挪到离输出近的输入脚上……
+  - <strong>slack 为负的路径</strong>（关键路径）：换大单元（upsize）、改用更快的结构、复制驱动（减小扇出）、插缓冲器、把晚到的信号挪到离输出近的输入脚上……
 
-  - **slack 很富余的路径**：换小单元（downsize）、用更省面积的结构，省下面积和功耗。
+  - <strong>slack 很富余的路径</strong>：换小单元（downsize）、用更省面积的结构，省下面积和功耗。
 
 ![](assets/s3-01-synthesis-principles-7.svg)
 
@@ -187,13 +187,13 @@ $$
 
 ## 数据通路：运算单元架构选择
 
-加法器、乘法器、比较器、移位器这类运算叫**数据通路**（datapath）。它们在 RTL 里只是一个运算符，在电路里却有好几种结构可选。
+加法器、乘法器、比较器、移位器这类运算叫<strong>数据通路</strong>（datapath）。它们在 RTL 里只是一个运算符，在电路里却有好几种结构可选。
 
 ### 加法器：串行进位与并行前缀
 
-最直观的加法器是**行波进位加法器**（ripple-carry adder，RCA）：每一位由一个全加器构成，进位信号从最低位逐级串联传递至最高位。$$N$$ 位加法器的关键路径经过 $$N$$ 级全加器，延迟与位宽呈线性正比 $$O(N)$$。
+最直观的加法器是<strong>行波进位加法器</strong>（ripple-carry adder，RCA）：每一位由一个全加器构成，进位信号从最低位逐级串联传递至最高位。$$N$$ 位加法器的关键路径经过 $$N$$ 级全加器，延迟与位宽呈线性正比 $$O(N)$$。
 
-另一类是**并行前缀加法器**（parallel-prefix adder），例如 Kogge-Stone、Brent-Kung、Sklansky。它们先计算每一位的进位产生信号 $$g_i = a_i b_i$$ 与传播信号 $$p_i = a_i \oplus b_i$$，再通过树状前缀网络逐级合并各比特组的前缀进位，$$N$$ 位加法的进位级数降至 $$O(\log_2 N)$$，代价是逻辑门数与互连布线显著增加。
+另一类是<strong>并行前缀加法器</strong>（parallel-prefix adder），例如 Kogge-Stone、Brent-Kung、Sklansky。它们先计算每一位的进位产生信号 $$g_i = a_i b_i$$ 与传播信号 $$p_i = a_i \oplus b_i$$，再通过树状前缀网络逐级合并各比特组的前缀进位，$$N$$ 位加法的进位级数降至 $$O(\log_2 N)$$，代价是逻辑门数与互连布线显著增加。
 
 ![](assets/s3-01-synthesis-principles-8.svg)
 
@@ -211,7 +211,7 @@ $$
 
 这就是为什么工具在翻译阶段将算术运算符保留为粗粒度运算符块：
 
-  - DC 有一个叫 **DesignWare** 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），`compile_ultra` 会根据这条路径的时序要求挑选，必要时还会做**数据通路优化**——例如将 $$a+b+c+d$$ 合并成进位保留加法树（carry-save adder tree），仅在末级执行一次进位传播。
+  - DC 有一个叫 <strong>DesignWare</strong> 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），`compile_ultra` 会根据这条路径的时序要求挑选，必要时还会做<strong>数据通路优化</strong>——例如将 $$a+b+c+d$$ 合并成进位保留加法树（carry-save adder tree），仅在末级执行一次进位传播。
 
   - Yosys 默认的 `techmap` 会把 `$add` 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带 `+/choices/kogge-stone.v`。本书配套的 curryGPU 项目自己的综合脚本里就写着 `techmap -map +/techmap.v -map +/choices/kogge-stone.v`（见下一章）。
 
@@ -219,9 +219,9 @@ $$
 
 乘法器的硬件开销显著高于加法器。$$N\times N$$ 位乘法需产生 $$N^2$$ 个部分积并完成归约求和，常见优化结构包括：
 
-  - **Booth 编码**（radix-4 Booth）：把部分积的个数大约减半；
+  - <strong>Booth 编码</strong>（radix-4 Booth）：把部分积的个数大约减半；
 
-  - **Wallace 树 / Dadda 树**：用一层层全加器把很多行部分积压成两行，层数约为 $$\log_{1.5}$$ 行数；
+  - <strong>Wallace 树 / Dadda 树</strong>：用一层层全加器把很多行部分积压成两行，层数约为 $$\log_{1.5}$$ 行数；
 
   - 最后再用一个快速加法器把两行加起来。
 
@@ -230,11 +230,11 @@ $$
 
 Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的开源 Linux 级 RISC-V SoC，用 IHP 的开放 130 nm 工艺流片，全流程用开源 EDA 工具（综合用 Yosys）。他们发现 Yosys 默认的加法器（Brent-Kung）和乘法器实现不够快，于是自己做了一套运算单元库（文中叫 LAU），每种运算有三档速度可选。
 
-对芯片里最关键的 53$$\times$$53 位乘法（双精度浮点尾数乘），他们用了 **radix-4 Booth 编码 + Sklansky 并行前缀加法器**，关键路径比 Yosys 自带的 `booth` 实现短 9%，比 `maccmap` 实现短 11%。
+对芯片里最关键的 53$$\times$$53 位乘法（双精度浮点尾数乘），他们用了 <strong>radix-4 Booth 编码 + Sklansky 并行前缀加法器</strong>，关键路径比 Yosys 自带的 `booth` 实现短 9%，比 `maccmap` 实现短 11%。
 
-这正是本节的结论：**同一个乘法运算符对应的硬件微架构选择，直接决定关键路径延迟**。
+这正是本节的结论：<strong>同一个乘法运算符对应的硬件微架构选择，直接决定关键路径延迟</strong>。
 
-来源：P. Sauter, T. Benz 等，*Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?*，arXiv:2405.04257。
+来源：P. Sauter, T. Benz 等，<em>Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?</em>，arXiv:2405.04257。
 
 {% endhint %}
 
@@ -244,7 +244,7 @@ Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的开源 
 
 ### 常量寄存器删除
 
-如果一个寄存器复位后是 0，而它的 D 端也永远是 0，那它永远输出 0，即构成**常量寄存器**，可直接移除并用常数 0 替代。同理，两个寄存器的 D 端接的是同一个信号、时钟和复位也一样，那它们永远相等，可以合并成一个。
+如果一个寄存器复位后是 0，而它的 D 端也永远是 0，那它永远输出 0，即构成<strong>常量寄存器</strong>，可直接移除并用常数 0 替代。同理，两个寄存器的 D 端接的是同一个信号、时钟和复位也一样，那它们永远相等，可以合并成一个。
 
 ![](assets/s3-01-synthesis-principles-9.svg)
 
@@ -261,13 +261,13 @@ DC 做这些优化时会在日志里打印信息，例如：
 {% hint style="danger" %}
 **常见误区**
 
-寄存器被删、被合并，大多数时候是好事（省面积）。但有两种情况要警惕：**(1)** 删掉的是设计意图保留的寄存器，说明 RTL 存在逻辑缺陷（如使能信号意外恒定）；**(2)** 做形式验证（等价性检查）时，寄存器节点无法一一对应，需将综合工具记录变换过程的 SVF 文件交给验证工具。因此日志中出现大量 `will be removed` 提示时应抽样核查。
+寄存器被删、被合并，大多数时候是好事（省面积）。但有两种情况要警惕：<strong>(1)</strong> 删掉的是设计意图保留的寄存器，说明 RTL 存在逻辑缺陷（如使能信号意外恒定）；<strong>(2)</strong> 做形式验证（等价性检查）时，寄存器节点无法一一对应，需将综合工具记录变换过程的 SVF 文件交给验证工具。因此日志中出现大量 `will be removed` 提示时应抽样核查。
 
 {% endhint %}
 
 ### Retiming：把寄存器挪个位置
 
-**Retiming**（重定时）是指在**不改变电路功能**（从输入到输出的周期数不变）的前提下，把寄存器往前或往后挪，让各级流水线的组合逻辑延迟更平均。
+<strong>Retiming</strong>（重定时）是指在<strong>不改变电路功能</strong>（从输入到输出的周期数不变）的前提下，把寄存器往前或往后挪，让各级流水线的组合逻辑延迟更平均。
 
 举一个带数字的例子。时钟周期 1.25 ns（800 MHz），一条两级流水线：
 
@@ -289,31 +289,31 @@ DC 里可以用 `compile_ultra -retime` 做局部 retiming（Synopsys 资料里�
 
 ### 层次是什么
 
-RTL 是一层套一层写的：顶层 `tensor_slice` 里面例化了 `tensor_dot_core`，它里面又有 `tensor_dot_group`、`tensor_dot_lane`…… 这叫**层次**（hierarchy）。
+RTL 是一层套一层写的：顶层 `tensor_slice` 里面例化了 `tensor_dot_core`，它里面又有 `tensor_dot_group`、`tensor_dot_lane`…… 这叫<strong>层次</strong>（hierarchy）。
 
 综合时有两种层次处理策略：
 
-  - **保留层次**：各子模块作为独立优化单元，模块边界限制了跨端口逻辑化简与常量穿透。
+  - <strong>保留层次</strong>：各子模块作为独立优化单元，模块边界限制了跨端口逻辑化简与常量穿透。
 
-  - **打平**（flatten / ungroup）：移除模块边界，将多层结构展开为单一平面网表，使工具能够跨模块边界执行布尔合并与共用子式消除。
+  - <strong>打平</strong>（flatten / ungroup）：移除模块边界，将多层结构展开为单一平面网表，使工具能够跨模块边界执行布尔合并与共用子式消除。
 
 ![](assets/s3-01-synthesis-principles-11.svg)
 
 ### 打平的好处与代价
 
-|            | 打平（ungroup / flatten）    | 保留层次                 |
-| :--------- | :----------------------- | :------------------- |
-| QoR（面积、时序） | 通常更好，能跨边界优化              | 稍差，边界挡住优化            |
-| 运行时间、内存    | 一次处理整个设计，**大设计会很慢、很吃内存** | 每个模块小，可以并行、可以增量      |
-| 调试、形式验证    | 名字被改，难对照 RTL             | 层次清楚，好对照             |
-| 后端         | 和层次化布局规划不匹配              | 便于分块（hierarchical）实现 |
+|            | 打平（ungroup / flatten）                 | 保留层次                 |
+| :--------- | :------------------------------------ | :------------------- |
+| QoR（面积、时序） | 通常更好，能跨边界优化                           | 稍差，边界挡住优化            |
+| 运行时间、内存    | 一次处理整个设计，<strong>大设计会很慢、很吃内存</strong> | 每个模块小，可以并行、可以增量      |
+| 调试、形式验证    | 名字被改，难对照 RTL                          | 层次清楚，好对照             |
+| 后端         | 和层次化布局规划不匹配                           | 便于分块（hierarchical）实现 |
 
-DC 的 `compile_ultra` 默认会**自动打平**比较小的层次（auto-ungroup），如果要保留全部层次，可以加 `-no_autoungroup`；也可以用 `ungroup` 命令手动打平指定模块，或者对某个模块设 `set_ungroup ... false` 不让它被打平。Yosys 的 `synth -flatten` 会在综合前把整个设计打平。
+DC 的 `compile_ultra` 默认会<strong>自动打平</strong>比较小的层次（auto-ungroup），如果要保留全部层次，可以加 `-no_autoungroup`；也可以用 `ungroup` 命令手动打平指定模块，或者对某个模块设 `set_ungroup ... false` 不让它被打平。Yosys 的 `synth -flatten` 会在综合前把整个设计打平。
 
 {% hint style="info" %}
 **案例：开源处理器在 OpenROAD 流程里的分层综合开关**
 
-OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yosys。它默认是**打平综合**，但提供了一个变量 `SYNTH_HIERARCHICAL`，打开后改为分层综合，只保留大于 `SYNTH_MINIMUM_KEEP_SIZE` 的模块，小模块照样打平。
+OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yosys。它默认是<strong>打平综合</strong>，但提供了一个变量 `SYNTH_HIERARCHICAL`，打开后改为分层综合，只保留大于 `SYNTH_MINIMUM_KEEP_SIZE` 的模块，小模块照样打平。
 
 在 ORFS 自带的设计里，几个大处理器都打开了这个开关：例如 `nangate45/ariane133`（CVA6/Ariane 处理器，带 133 个 SRAM 宏单元）和 `nangate45/black_parrot`（BlackParrot 处理器）的 `config.mk` 里都写着 `export SYNTH_HIERARCHICAL = 1`；BlackParrot 还设了 `ABC_AREA = 1`，让 ABC 用面积优先策略（默认是速度优先）。这说明：对百万门级的大设计，全打平并不总是最佳选择，保留一部分层次可以换来可控的运行时间，也方便后面的宏单元布局。
 
@@ -325,13 +325,13 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
 
 ### 为什么要时钟门控
 
-一组寄存器只有在使能 `en=1` 时才更新。最直接的综合结果是：每个寄存器前面放一个 MUX，`en=0` 时把自己的输出送回自己。这样功能对了，但**时钟每个周期都在翻转**，寄存器内部的时钟电路每拍都在耗电，哪怕数据根本没变。
+一组寄存器只有在使能 `en=1` 时才更新。最直接的综合结果是：每个寄存器前面放一个 MUX，`en=0` 时把自己的输出送回自己。这样功能对了，但<strong>时钟每个周期都在翻转</strong>，寄存器内部的时钟电路每拍都在耗电，哪怕数据根本没变。
 
-**时钟门控**（clock gating）的思路是：既然 `en=0` 时不需要更新，干脆把这组寄存器的时钟关掉。
+<strong>时钟门控</strong>（clock gating）的思路是：既然 `en=0` 时不需要更新，干脆把这组寄存器的时钟关掉。
 
 ![](assets/s3-01-synthesis-principles-12.svg)
 
-标准单元库里有专门的**集成时钟门控单元**（ICG，integrated clock gating cell），内部由锁存器与门组合构成，保证门控后的时钟无毛刺。
+标准单元库里有专门的<strong>集成时钟门控单元</strong>（ICG，integrated clock gating cell），内部由锁存器与门组合构成，保证门控后的时钟无毛刺。
 
 ### 综合工具怎么插
 
@@ -360,13 +360,13 @@ curryGPU 的 `tensor_slice` RTL 里有一个手写的时钟门控模块 `tensor_
 
 ### 问题在哪
 
-《延迟从哪来，时序违例怎么修》一章说过：延迟 $$\approx R\times C$$，负载电容 = 后面所有门的输入电容 + **导线电容**。在先进工艺里，导线的电阻电容占的比重越来越大。
+《延迟从哪来，时序违例怎么修》一章说过：延迟 $$\approx R\times C$$，负载电容 = 后面所有门的输入电容 + <strong>导线电容</strong>。在先进工艺里，导线的电阻电容占的比重越来越大。
 
-可是综合的时候，单元还没有摆放，**谁离谁多远完全不知道**，导线有多长也就不知道。不算导线，延迟会被严重低估；乱算，又会把工具引向错误的优化方向。
+可是综合的时候，单元还没有摆放，<strong>谁离谁多远完全不知道</strong>，导线有多长也就不知道。不算导线，延迟会被严重低估；乱算，又会把工具引向错误的优化方向。
 
 ### 办法一：线负载模型（WLM）
 
-传统做法是**线负载模型**（wire load model，WLM）：根据统计特性，按扇出数 $$k$$ 给出单根线网的平均线长与寄生电容估算值，本质上是一张查找表：
+传统做法是<strong>线负载模型</strong>（wire load model，WLM）：根据统计特性，按扇出数 $$k$$ 给出单根线网的平均线长与寄生电容估算值，本质上是一张查找表：
 
 | 扇出 | 估计线长（示意） | 估计电容（示意） | 估计电阻（示意） |
 | :-: | :------: | :------: | :------: |
@@ -379,13 +379,13 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 
 ### 办法二：物理感知综合
 
-于是 EDA 厂商推出了**物理感知综合**（physical-aware synthesis）：在综合阶段执行快速粗布局，以基于几何坐标估算的曼哈顿线长替代 WLM 查表。
+于是 EDA 厂商推出了<strong>物理感知综合</strong>（physical-aware synthesis）：在综合阶段执行快速粗布局，以基于几何坐标估算的曼哈顿线长替代 WLM 查表。
 
 ![](assets/s3-01-synthesis-principles-13.svg)
 
 几家工具的叫法：
 
-  - Synopsys DC 的 **topographical 模式**（启动 `dc_shell -topographical_mode`，需要 DC Ultra/Graphical 授权）：Synopsys 官方资料指出，该模式结合布局规划与物理约束替代线负载模型，显著提升与布局后结果的时序相关性；DC Graphical 还能将粗布局结果作为物理指导（physical guidance，`compile_ultra -spg`）传递给下游布局工具。物理感知需要额外提供工艺物理库（如 Milkyway 或 NDM 库、TLU+ 寄生参数文件）与布局规划边界（DEF 或物理约束）。
+  - Synopsys DC 的 <strong>topographical 模式</strong>（启动 `dc_shell -topographical_mode`，需要 DC Ultra/Graphical 授权）：Synopsys 官方资料指出，该模式结合布局规划与物理约束替代线负载模型，显著提升与布局后结果的时序相关性；DC Graphical 还能将粗布局结果作为物理指导（physical guidance，`compile_ultra -spg`）传递给下游布局工具。物理感知需要额外提供工艺物理库（如 Milkyway 或 NDM 库、TLU+ 寄生参数文件）与布局规划边界（DEF 或物理约束）。
 
   - Cadence Genus 的 `syn_opt -physical`（iSpatial）等，思路相同。
 
@@ -394,7 +394,7 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 {% hint style="warning" %}
 **关键点**
 
-看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式。下一章和《读懂综合报告与案例分析》一章会看到 curryGPU 的 tensor\_slice 日志里出现了 `Beginning WLM Backend Optimization` 这一阶段——它跑的是**传统的线负载模型模式**，脚本里也没有设置任何物理信息。
+看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式。下一章和《读懂综合报告与案例分析》一章会看到 curryGPU 的 tensor\_slice 日志里出现了 `Beginning WLM Backend Optimization` 这一阶段——它跑的是<strong>传统的线负载模型模式</strong>，脚本里也没有设置任何物理信息。
 
 {% endhint %}
 
@@ -433,11 +433,11 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 {% hint style="info" %}
 **本章小结**
 
-1.  逻辑综合包含三阶段：**翻译**（RTL $$\to$$ 通用门网表与运算符块）、**工艺无关优化**（布尔化简、常量传播、死逻辑删除）与**工艺映射**（受约束的 DAG 覆盖）。
+1.  逻辑综合包含三阶段：<strong>翻译</strong>（RTL $$\to$$ 通用门网表与运算符块）、<strong>工艺无关优化</strong>（布尔化简、常量传播、死逻辑删除）与<strong>工艺映射</strong>（受约束的 DAG 覆盖）。
 
 2.  同一逻辑具有多种覆盖方案，面积与延迟呈 Pareto 折中；复合门（AOI/OAI）面积小且本征延迟低，但串联管结构使其带载能力较弱。
 
-3.  综合是**时序驱动**的：负 slack 路径升尺寸/重组结构，正 slack 路径降尺寸省功耗；过严约束会导致面积、功耗与编译时间急剧膨胀。
+3.  综合是<strong>时序驱动</strong>的：负 slack 路径升尺寸/重组结构，正 slack 路径降尺寸省功耗；过严约束会导致面积、功耗与编译时间急剧膨胀。
 
 4.  算术数据通路按路径约束选择结构（RCA vs 并行前缀、Booth + Wallace/Dadda 树）；时序优化包含常量删除（OPT-1206）、等价合并（OPT-1215）与 retiming。
 
@@ -473,7 +473,7 @@ $$
 
  于是 $$Y = A B + \overline{A} B = B (A + \overline{A}) = B$$。
 
-答案是 $$Y=B$$，**一个门都不需要**，直接把 B 连到 Y。这个例子说明：RTL 里写得再啰嗦，只要逻辑等价，综合工具会帮你化简到底。但反过来也要小心——若 RTL 编码错误导致逻辑意外冗余，工具也会严格按布尔等价性将其化简消除，因此功能仿真验证必不可少。
+答案是 $$Y=B$$，<strong>一个门都不需要</strong>，直接把 B 连到 Y。这个例子说明：RTL 里写得再啰嗦，只要逻辑等价，综合工具会帮你化简到底。但反过来也要小心——若 RTL 编码错误导致逻辑意外冗余，工具也会严格按布尔等价性将其化简消除，因此功能仿真验证必不可少。
 
 ### 第 2 题：$$AB+CD$$ 的覆盖
 
@@ -485,7 +485,7 @@ $$
 
   - AOI22 + INV：面积 $$4+1=5$$，延迟 $$28+10=38$$ ps。
 
-面积最小的是 **AOI22 + INV（面积 5，延迟 38 ps）**；延迟最小的是**三个 NAND2（面积 6，延迟 30 ps）**。若该路径位于关键路径，工具倾向选择全 NAND2 方案；若时序裕量充裕，则选择 AOI22+INV 以节省面积，这体现了工艺映射中的面积–延迟折中。
+面积最小的是 <strong>AOI22 + INV（面积 5，延迟 38 ps）</strong>；延迟最小的是<strong>三个 NAND2（面积 6，延迟 30 ps）</strong>。若该路径位于关键路径，工具倾向选择全 NAND2 方案；若时序裕量充裕，则选择 AOI22+INV 以节省面积，这体现了工艺映射中的面积–延迟折中。
 
 ### 第 3 题：retiming 的极限
 
@@ -499,25 +499,25 @@ $$
 
 不门控时，64 个寄存器每个时钟有效沿都被触发一次，即使 90% 的时间数据不变，寄存器内部的时钟相关电路也在白白耗电，另外还要 64 个 MUX。插一个 ICG 以后，90% 的时间这 64 个寄存器的时钟都停着，时钟翻转功耗大约降到原来的 10% 左右（再加上 ICG 自己的功耗），MUX 也省掉了。
 
-多出来的检查：`en` 信号到 ICG 的使能端要满足**时钟门控检查**（clock gating setup/hold），保证 `en` 在时钟有效沿之前稳定，否则门控后的时钟会出毛刺或丢拍。此外 ICG 在时钟路径上，CTS 和时钟延迟分析都要把它算进去。
+多出来的检查：`en` 信号到 ICG 的使能端要满足<strong>时钟门控检查</strong>（clock gating setup/hold），保证 `en` 在时钟有效沿之前稳定，否则门控后的时钟会出毛刺或丢拍。此外 ICG 在时钟路径上，CTS 和时钟延迟分析都要把它算进去。
 
 ### 第 5 题：综合 slack 为正不等于没问题
 
 至少三条理由：
 
-1.  **连线是估计的**：WLM 只按扇出查表，物理感知综合也只是粗摆放，布局布线后真实线长、绕线、耦合电容都会让延迟变大；
+1.  <strong>连线是估计的</strong>：WLM 只按扇出查表，物理感知综合也只是粗摆放，布局布线后真实线长、绕线、耦合电容都会让延迟变大；
 
-2.  **时钟是理想的**：综合时一般没有真实时钟树，时钟偏斜（skew）、时钟树带来的不确定性都没算进去；
+2.  <strong>时钟是理想的</strong>：综合时一般没有真实时钟树，时钟偏斜（skew）、时钟树带来的不确定性都没算进去；
 
-3.  **后端还会插入东西**：缓冲器、扫描链（DFT）、保持时间修复等，都会改变路径。
+3.  <strong>后端还会插入东西</strong>：缓冲器、扫描链（DFT）、保持时间修复等，都会改变路径。
 
 \+0.02 ns 的余量非常小，布局布线后几乎一定会变成负的。正确做法是综合时就留出余量（适当加大 clock uncertainty），并在布局布线后用签核 STA 重新确认。
 
 ### 第 6 题：大设计的层次策略
 
-1.  **保留层次 / 分层综合**：用 `compile_ultra -no_autoungroup` 或对大模块 `set_ungroup false`，让工具按模块分开优化。代价：跨模块边界的优化没了，面积和时序可能变差一些。
+1.  <strong>保留层次 / 分层综合</strong>：用 `compile_ultra -no_autoungroup` 或对大模块 `set_ungroup false`，让工具按模块分开优化。代价：跨模块边界的优化没了，面积和时序可能变差一些。
 
-2.  **自底向上（bottom-up）综合**：先单独综合大的子模块，存成网表或 `.ddc`，顶层综合时把它们当作已完成的块（设 `dont_touch` 或用模块时序模型）。代价：需要给每个子模块写约束（时间预算），预算分配不好，子模块各自满足、拼起来却不满足。
+2.  <strong>自底向上（bottom-up）综合</strong>：先单独综合大的子模块，存成网表或 `.ddc`，顶层综合时把它们当作已完成的块（设 `dont_touch` 或用模块时序模型）。代价：需要给每个子模块写约束（时间预算），预算分配不好，子模块各自满足、拼起来却不满足。
 
 这两种做法的核心都是将大规模单一网表分解为多个可控子问题。《读懂综合报告与案例分析》一章的 `tensor_slice` 案例里，DC 日志显示它在 Pass 1 之前打平了 12066 个层次中的 11801 个——这和本题讨论的正是同一问题。
 
@@ -529,8 +529,8 @@ $$
 
   - OpenROAD-flow-scripts 流程变量说明（含 `SYNTH_HIERARCHICAL`、`ABC_AREA` 等变量）：`https://openroad-flow-scripts.readthedocs.io/en/latest/user/FlowVariables.html`
 
-  - P. Sauter, T. Benz 等，*Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?*，arXiv:2405.04257：`https://arxiv.org/abs/2405.04257`
+  - P. Sauter, T. Benz 等，<em>Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?</em>，arXiv:2405.04257：`https://arxiv.org/abs/2405.04257`
 
   - Synopsys Design Compiler Graphical 产品页（topographical 技术与物理指导的官方介绍）：`https://www.synopsys.com/implementation-and-signoff/rtl-synthesis-test/design-compiler-graphical.html`
 
-  - G. De Micheli，*Synthesis and Optimization of Digital Circuits*，McGraw-Hill，1994（逻辑综合经典教材）
+  - G. De Micheli，<em>Synthesis and Optimization of Digital Circuits</em>，McGraw-Hill，1994（逻辑综合经典教材）

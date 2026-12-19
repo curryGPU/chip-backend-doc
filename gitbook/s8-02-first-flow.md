@@ -16,7 +16,7 @@
 {% hint style="danger" %}
 **常见误区**
 
-本章出现的日志和报告片段，格式参照 ORFS/OpenROAD 官方文档和脚本，**其中的数字都是示意**，不是某次真实运行的结果。你自己跑出来的数字会不同，这很正常：工具版本、平台、机器都会影响结果。文件名以 2026 年 12 月 ORFS master 分支的 `flow/Makefile` 为准，老版本的文件名可能略有不同。
+本章出现的日志和报告片段，格式参照 ORFS/OpenROAD 官方文档和脚本，<strong>其中的数字都是示意</strong>，不是某次真实运行的结果。你自己跑出来的数字会不同，这很正常：工具版本、平台、机器都会影响结果。文件名以 2026 年 12 月 ORFS master 分支的 `flow/Makefile` 为准，老版本的文件名可能略有不同。
 
 {% endhint %}
 
@@ -28,7 +28,7 @@
 make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk
 ```
 
-就会从 RTL 一路跑到 GDS。我们选 **nangate45** 平台做主线，原因有三：它是 ORFS 的默认平台；它的 gcd 用标准的 Yosys 综合流程（asap7 的 gcd 配置改用了 OpenROAD 内置的实验性 `syn`，见上一章）；它的时间单位是 ns，读报告不用换算。
+就会从 RTL 一路跑到 GDS。我们选 <strong>nangate45</strong> 平台做主线，原因有三：它是 ORFS 的默认平台；它的 gcd 用标准的 Yosys 综合流程（asap7 的 gcd 配置改用了 OpenROAD 内置的实验性 `syn`，见上一章）；它的时间单位是 ns，读报告不用换算。
 
 这条命令背后，ORFS 按图 28.1 的顺序依次执行六个阶段。每个阶段也可以单独运行，对应的 make 目标就写在图里。
 
@@ -38,7 +38,7 @@ make DESIGN_CONFIG=./designs/nangate45/gcd/config.mk
 
 ### 阶段编号：读文件名的钥匙
 
-ORFS 给每个阶段编了号：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。阶段里的小步骤再编第二个号，例如 `2_1_floorplan`、`2_2_floorplan_macro`。日志、结果、报告的文件名都以这个编号开头，所以**看文件名就知道它属于哪一步**。
+ORFS 给每个阶段编了号：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。阶段里的小步骤再编第二个号，例如 `2_1_floorplan`、`2_2_floorplan_macro`。日志、结果、报告的文件名都以这个编号开头，所以<strong>看文件名就知道它属于哪一步</strong>。
 
 ### Makefile 阶段依赖与断点续跑机制
 
@@ -50,9 +50,9 @@ ORFS 基于 Makefile 文件时间戳依赖驱动构建：目标 `3_place.odb` �
 
 这带来两个好处：
 
-1.  **可以分步跑**。`make synth` 只跑到综合，`make floorplan` 跑到布局规划，依此类推。初次调试建议分步执行并检视每步中间报告。
+1.  <strong>可以分步跑</strong>。`make synth` 只跑到综合，`make floorplan` 跑到布局规划，依此类推。初次调试建议分步执行并检视每步中间报告。
 
-2.  **可以断点续跑**。中途失败，修好以后再敲一次 `make`，前面的成果不会浪费。如果想重做某一步，有对应的清理目标：`clean_synth`、`clean_floorplan`、`clean_place`、`clean_cts`、`clean_route`、`clean_finish`，全部清掉用 `clean_all`。
+2.  <strong>可以断点续跑</strong>。中途失败，修好以后再敲一次 `make`，前面的成果不会浪费。如果想重做某一步，有对应的清理目标：`clean_synth`、`clean_floorplan`、`clean_place`、`clean_cts`、`clean_route`、`clean_finish`，全部清掉用 `clean_all`。
 
 <!-- end list -->
 
@@ -188,12 +188,12 @@ make synth
     
        Chip area for module '\gcd': ...
 
-要看三样东西：**总面积**（下一步算 core 大小要用）、**触发器数量**（gcd 的 A、B 寄存器各 16 位，再加状态机的几位，大约三十几个触发器是合理的；如果是 0 或远多于此，就要怀疑 RTL 或综合出了问题）、**单元种类分布**。
+要看三样东西：<strong>总面积</strong>（下一步算 core 大小要用）、<strong>触发器数量</strong>（gcd 的 A、B 寄存器各 16 位，再加状态机的几位，大约三十几个触发器是合理的；如果是 0 或远多于此，就要怀疑 RTL 或综合出了问题）、<strong>单元种类分布</strong>。
 
 {% hint style="success" %}
 **和后端的联系**
 
-**对应前面的知识**：综合将 RTL 行为级描述转化为门级结构。该阶段报告的面积仅为纯标准单元面积（不含布线开销），且时序仅基于理想或统计线负载模型估计，因此**综合后时序通常偏乐观**，后续布局与布线阶段会引入真实互连 RC 延迟（见《读懂综合报告与案例分析》一章）。
+<strong>对应前面的知识</strong>：综合将 RTL 行为级描述转化为门级结构。该阶段报告的面积仅为纯标准单元面积（不含布线开销），且时序仅基于理想或统计线负载模型估计，因此<strong>综合后时序通常偏乐观</strong>，后续布局与布线阶段会引入真实互连 RC 延迟（见《读懂综合报告与案例分析》一章）。
 
 {% endhint %}
 
@@ -261,7 +261,7 @@ gcd 的配置里 `GPL_PLACE_IOS = 1`，意思是让全局布局把 IO 和单元�
     
       - ：详细布局后。
     
-    重点看 **worst slack 和 tns 在这几步之间怎么变**。布局后线长有了更真实的估计，时序通常会比综合后差一些；Resizer 修完又会好一些。
+    重点看 <strong>worst slack 和 tns 在这几步之间怎么变</strong>。布局后线长有了更真实的估计，时序通常会比综合后差一些；Resizer 修完又会好一些。
 
   - 日志 `3_3_place_gp.log` 里，全局布局每迭代一次会打印一行 overflow（单元重叠度），它应该一路下降到目标值以下。
 
@@ -272,7 +272,7 @@ gcd 的配置里 `GPL_PLACE_IOS = 1`，意思是让全局布局把 IO 和单元�
 {% hint style="success" %}
 **和后端的联系**
 
-**对应前面的知识**：《延迟从哪来，时序违例怎么修》一章所述的单元放大与缓冲器插入，即由 Resizer 在此自动执行。`repair_design` 先修复设计规则违例（转换时间、电容、扇出），再由 `repair_timing` 修复建立/保持时间违例。
+<strong>对应前面的知识</strong>：《延迟从哪来，时序违例怎么修》一章所述的单元放大与缓冲器插入，即由 Resizer 在此自动执行。`repair_design` 先修复设计规则违例（转换时间、电容、扇出），再由 `repair_timing` 修复建立/保持时间违例。
 
 {% endhint %}
 
@@ -282,7 +282,7 @@ gcd 的配置里 `GPL_PLACE_IOS = 1`，意思是让全局布局把 IO 和单元�
 
 在此之前，时钟树尚未物理综合，工具按理想时钟处理：假设时钟零偏斜同时到达所有触发器（SDC 中的 0.07 ns latency 为预估延迟）。CTS 阶段从时钟源端出发插入缓冲器树，平衡时钟到达 gcd 约三十余个触发器的插入延迟。对应《时钟树综合 CTS》一章。
 
-ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree_synthesis` 建树 $$\to$$ 详细布局把新插入的缓冲器摆合法 $$\to$$ 用**实际传播的时钟**重新算时序 $$\to$$ `repair_timing` 修违例（包括 hold 违例）。
+ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree_synthesis` 建树 $$\to$$ 详细布局把新插入的缓冲器摆合法 $$\to$$ 用<strong>实际传播的时钟</strong>重新算时序 $$\to$$ `repair_timing` 修违例（包括 hold 违例）。
 
 ![](assets/s8-02-first-flow-6.svg)
 
@@ -292,7 +292,7 @@ ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree
 
   - 报告 `4_cts_final.rpt`：其中有 `report_clock_skew`（时钟偏斜）的结果，还有 setup 和 hold 两个方向的时序。
 
-  - **特别注意 hold**。理想时钟下几乎不会有 hold 问题，时钟树建好后有了真实的 skew，hold 违例才会冒出来。这正是《STA 基础：时序路径与 setup/hold》一章所述的 hold 检查与时钟频率无关、直接受时钟偏斜（skew）影响的特性。
+  - <strong>特别注意 hold</strong>。理想时钟下几乎不会有 hold 问题，时钟树建好后有了真实的 skew，hold 违例才会冒出来。这正是《STA 基础：时序路径与 setup/hold》一章所述的 hold 检查与时钟频率无关、直接受时钟偏斜（skew）影响的特性。
 
   - 日志 `4_1_cts.log` 里能看到插了多少个时钟缓冲器、树有几级。
 
@@ -304,9 +304,9 @@ ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree
 
 把所有连线真正画到金属层上，对应《布线 Routing 与设计规则》和《寄生参数与信号完整性》两章。ORFS 分三个小步骤：
 
-  - `5_1_grt`：**全局布线**（global route）：把芯片切成小方格（GCell），只决定每根线经过哪些格子、用哪些层，不画具体几何形状。之后根据全局布线的结果估算寄生参数，再修一轮设计规则和时序，最后做天线检查。
+  - `5_1_grt`：<strong>全局布线</strong>（global route）：把芯片切成小方格（GCell），只决定每根线经过哪些格子、用哪些层，不画具体几何形状。之后根据全局布线的结果估算寄生参数，再修一轮设计规则和时序，最后做天线检查。
 
-  - `5_2_route`：**详细布线**（detailed route，TritonRoute）：在每个格子里画出符合设计规则的真实走线和通孔。
+  - `5_2_route`：<strong>详细布线</strong>（detailed route，TritonRoute）：在每个格子里画出符合设计规则的真实走线和通孔。
 
   - `5_3_fillcell`：在单元行的空隙里插填充单元（filler），让每一行连续。
 
@@ -316,13 +316,13 @@ ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree
 
 ### 该看什么
 
-  - 日志 `5_1_grt.log`：有没有 **overflow**（某些格子需要的线比能放的多）。gcd 这么小一般不会有；如果有，说明拥塞了，详细布线可能布不通。
+  - 日志 `5_1_grt.log`：有没有 <strong>overflow</strong>（某些格子需要的线比能放的多）。gcd 这么小一般不会有；如果有，说明拥塞了，详细布线可能布不通。
 
   - 报告 `congestion_post_.rpt`：全局布线阶段在修复设计规则、修复时序之后各写一份拥塞报告。
 
   - 报告 `5_global_route.rpt`：全局布线后的时序。这是首次基于全局拓扑布线提取的近似真实走线 RC 计算出的时序，可信度显著高于布局阶段的估算。
 
-  - 报告 `5_route_drc.rpt`：详细布线后剩下的 DRC 违例。**理想情况是 0 个**。不为 0 的话，GUI 有 DRC Viewer 可以逐个定位。
+  - 报告 `5_route_drc.rpt`：详细布线后剩下的 DRC 违例。<strong>理想情况是 0 个</strong>。不为 0 的话，GUI 有 DRC Viewer 可以逐个定位。
 
   - 日志 `grt_antennas.log`、`drt_antennas.log`：天线检查结果。
 
@@ -334,7 +334,7 @@ ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree
 
   - `6_report`：提取寄生参数、写出最终的网表、DEF、SPEF、SDC，生成最终报告。
 
-  - **合并 GDS**：用 KLayout 把版图和标准单元的 GDS 合并成 `6_final.gds`。
+  - <strong>合并 GDS</strong>：用 KLayout 把版图和标准单元的 GDS 合并成 `6_final.gds`。
 
 ### 最终产物
 
@@ -353,12 +353,12 @@ ORFS 里这一步只有一个小步骤 `4_1_cts`，里面依次做：`clock_tree
 
 </div>
 
-最终报告是 `reports/.../6_finish.rpt`，日志是 `logs/.../6_report.log`。`6_finish.rpt` 里的时序用的是提取出的寄生参数，是整个流程里**最接近签核**的数字。
+最终报告是 `reports/.../6_finish.rpt`，日志是 `logs/.../6_report.log`。`6_finish.rpt` 里的时序用的是提取出的寄生参数，是整个流程里<strong>最接近签核</strong>的数字。
 
 {% hint style="success" %}
 **和后端的联系**
 
-**对应前面的知识**：《签核时序与 ECO》一章已指出，真正的流片签核必须在全量 MCMM 工艺角下由签核级提取与 STA 工具完成。ORFS 的 `6_finish.rpt` 仅针对平台配置的默认角进行分析，属于实现后准签核评估而非完整签核。ORFS 亦提供基于 KLayout 规则的 DRC/LVS Makefile 目标，但并非所有开源平台均配备完整规则文件。
+<strong>对应前面的知识</strong>：《签核时序与 ECO》一章已指出，真正的流片签核必须在全量 MCMM 工艺角下由签核级提取与 STA 工具完成。ORFS 的 `6_finish.rpt` 仅针对平台配置的默认角进行分析，属于实现后准签核评估而非完整签核。ORFS 亦提供基于 KLayout 规则的 DRC/LVS Makefile 目标，但并非所有开源平台均配备完整规则文件。
 
 {% endhint %}
 
@@ -407,7 +407,7 @@ make klayout_6_final.gds
 
 ## 读一份时序报告
 
-在 GUI 的 Timing Report 里，或在 `6_finish.rpt` 中，你会看到 OpenSTA 格式的路径报告。格式如下（**数字为示意**）：
+在 GUI 的 Timing Report 里，或在 `6_finish.rpt` 中，你会看到 OpenSTA 格式的路径报告。格式如下（<strong>数字为示意</strong>）：
 
     Startpoint: _345_ (rising edge-triggered flip-flop clocked by core_clock)
     Endpoint: _350_ (rising edge-triggered flip-flop clocked by core_clock)
@@ -447,11 +447,11 @@ make klayout_6_final.gds
 
 有两个技巧：
 
-1.  **用 `FLOW_VARIANT` 分开存放结果**。它默认是 `base`，改成别的名字，结果就会放到 下，互不覆盖。
+1.  <strong>用 `FLOW_VARIANT` 分开存放结果</strong>。它默认是 `base`，改成别的名字，结果就会放到 下，互不覆盖。
 
-2.  **在命令行覆盖变量**。Make 的规则是命令行上给的变量优先于 Makefile 里的普通赋值。所以不用改官方的 `config.mk`。
+2.  <strong>在命令行覆盖变量</strong>。Make 的规则是命令行上给的变量优先于 Makefile 里的普通赋值。所以不用改官方的 `config.mk`。
 
-**实验一：改时钟周期**。周期写在 SDC 文件里，不是 make 变量。做法是复制一份 SDC，改掉 `clk_period`，再用 `SDC_FILE` 指过去：
+<strong>实验一：改时钟周期</strong>。周期写在 SDC 文件里，不是 make 变量。做法是复制一份 SDC，改掉 `clk_period`，再用 `SDC_FILE` 指过去：
 
 ``` bash
 cd flow
@@ -466,7 +466,7 @@ done
 
 （用 Docker 的 `docker_shell` 时，容器只看得到当前目录，SDC 要放在 `flow/` 下面，比如 `flow/gcd_exp/`。）
 
-**实验二：改利用率**。gcd 的 `CORE_UTILIZATION` 用的是 `?=`，直接在命令行给就行：
+<strong>实验二：改利用率</strong>。gcd 的 `CORE_UTILIZATION` 用的是 `?=`，直接在命令行给就行：
 
 ``` bash
 for u in 20 35 55 70 85; do
@@ -497,13 +497,13 @@ done
 
 ![](assets/s8-02-first-flow-10.svg)
 
-*图 28.10　改时钟周期的典型趋势（**曲线形状是示意**，用来说明方向，不是实测数据）*
+*图 28.10　改时钟周期的典型趋势（<strong>曲线形状是示意</strong>，用来说明方向，不是实测数据）*
 
-  - **周期放宽，slack 变好**。这是最直接的：要求时间 $$=$$ 周期 $$+$$ 时钟延迟 $$-$$ 建立时间，周期每加 0.1 ns，要求时间就晚 0.1 ns。但 slack 的增加**往往不是一比一**，见下一条。
+  - <strong>周期放宽，slack 变好</strong>。这是最直接的：要求时间 $$=$$ 周期 $$+$$ 时钟延迟 $$-$$ 建立时间，周期每加 0.1 ns，要求时间就晚 0.1 ns。但 slack 的增加<strong>往往不是一比一</strong>，见下一条。
 
-  - **周期收紧，面积变大**。周期紧时，综合和 Resizer 会拼命换大单元、插缓冲器、减少逻辑级数（《延迟从哪来，时序违例怎么修》一章的四种方法），这些都要面积。周期松时，工具会用小单元省面积，路径反而可能变慢一点，所以 slack 的增长比周期的增长少。
+  - <strong>周期收紧，面积变大</strong>。周期紧时，综合和 Resizer 会拼命换大单元、插缓冲器、减少逻辑级数（《延迟从哪来，时序违例怎么修》一章的四种方法），这些都要面积。周期松时，工具会用小单元省面积，路径反而可能变慢一点，所以 slack 的增长比周期的增长少。
 
-  - **周期紧到一定程度，再怎么优化也修不好**。曲线左端 slack 一直为负，说明物理可优化空间已耗尽。这时剩下的办法只有改 RTL（加流水线）或者换更快的工艺。
+  - <strong>周期紧到一定程度，再怎么优化也修不好</strong>。曲线左端 slack 一直为负，说明物理可优化空间已耗尽。这时剩下的办法只有改 RTL（加流水线）或者换更快的工艺。
 
   - 功耗也会随频率变化：动态功耗和频率成正比（《功耗、IR/EM 与可靠性签核》一章），周期紧的版本单元更大，功耗更高。可以用 `report_power` 验证。
 
@@ -511,20 +511,20 @@ done
 
 ![](assets/s8-02-first-flow-11.svg)
 
-*图 28.11　改利用率的典型趋势。die 面积按 $$1/\text{利用率}$$ 计算（以 100% 为 1），拥塞和线长曲线是**示意***
+*图 28.11　改利用率的典型趋势。die 面积按 $$1/\text{利用率}$$ 计算（以 100% 为 1），拥塞和线长曲线是<strong>示意</strong>*
 
-  - **die 面积**：最确定的趋势。core 面积 $$=$$ 单元面积 $$\div$$ 利用率，利用率从 20% 提到 55%，core 面积缩小到原来的 $$20/55 \approx 36\%$$。单元面积本身变化不大。
+  - <strong>die 面积</strong>：最确定的趋势。core 面积 $$=$$ 单元面积 $$\div$$ 利用率，利用率从 20% 提到 55%，core 面积缩小到原来的 $$20/55 \approx 36\%$$。单元面积本身变化不大。
 
-  - **线长和时序**：利用率太低，单元摊得太开，线变长，时序反而略差；利用率适中时线长最短。
+  - <strong>线长和时序</strong>：利用率太低，单元摊得太开，线变长，时序反而略差；利用率适中时线长最短。
 
-  - **拥塞**：利用率越高，单位面积里的线越多，全局布线的 overflow 会上升，到某个点后急剧恶化，详细布线出现 DRC 违例甚至失败。
+  - <strong>拥塞</strong>：利用率越高，单位面积里的线越多，全局布线的 overflow 会上升，到某个点后急剧恶化，详细布线出现 DRC 违例甚至失败。
 
-  - **gcd 太小，趋势可能不明显**。它只有几百个单元，边界效应、IO 引脚、电源网格占的比例都很大。想看清趋势，可以换 ORFS 里更大的设计，比如 `ibex` 或 `aes`。
+  - <strong>gcd 太小，趋势可能不明显</strong>。它只有几百个单元，边界效应、IO 引脚、电源网格占的比例都很大。想看清趋势，可以换 ORFS 里更大的设计，比如 `ibex` 或 `aes`。
 
 {% hint style="warning" %}
 **关键点**
 
-实验的原则：**一次只改一个变量**，其余保持不变；每次都用新的 `FLOW_VARIANT`；结果从同一个报告的同一个位置读。否则你看到的变化可能是别的因素造成的。
+实验的原则：<strong>一次只改一个变量</strong>，其余保持不变；每次都用新的 `FLOW_VARIANT`；结果从同一个报告的同一个位置读。否则你看到的变化可能是别的因素造成的。
 
 {% endhint %}
 
@@ -537,35 +537,35 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
 
 教程中展示的结果片段：`report_design_area` 输出 `Design area 191262 u^2 30% utilization.`；时序是 worst slack $$-0.99$$、tns $$-1.29$$、wns $$-0.99$$。
 
-值得注意的是：**官方教程的示例本身就有负 slack**。这说明流程跑通（生成了 GDS）与时序/物理收敛（WNS $$\ge 0$$、DRC 为 0）是两个不同层级的要求。得到 `6_final.gds` 后必须立即核查 `6_finish.rpt` 中的 slack 与 `5_route_drc.rpt` 中的违例数。
+值得注意的是：<strong>官方教程的示例本身就有负 slack</strong>。这说明流程跑通（生成了 GDS）与时序/物理收敛（WNS $$\ge 0$$、DRC 为 0）是两个不同层级的要求。得到 `6_final.gds` 后必须立即核查 `6_finish.rpt` 中的 slack 与 `5_route_drc.rpt` 中的违例数。
 
-来源：ORFS 官方文档 *OpenROAD Flow Scripts Tutorial*（<https://openroad-flow-scripts.readthedocs.io/en/latest/tutorials/FlowTutorial.html>）。
+来源：ORFS 官方文档 <em>OpenROAD Flow Scripts Tutorial</em>（<https://openroad-flow-scripts.readthedocs.io/en/latest/tutorials/FlowTutorial.html>）。
 
 {% endhint %}
 
 {% hint style="info" %}
 **案例：Basilisk 的物理设计改进——利用率不是越低越安全**
 
-上一章提到的 Basilisk（ETH Zürich 用 Yosys + OpenROAD 在 IHP 130 nm 上做的 Linux 级 RISC-V SoC），其论文报告：通过改进 OpenROAD 的布局布线流程（包括电源网格和布局的配合），他们让设计收敛到**零 DRC 违例**，同时把核心区利用率提高了约 10%，die 面积减小了约 12%。
+上一章提到的 Basilisk（ETH Zürich 用 Yosys + OpenROAD 在 IHP 130 nm 上做的 Linux 级 RISC-V SoC），其论文报告：通过改进 OpenROAD 的布局布线流程（包括电源网格和布局的配合），他们让设计收敛到<strong>零 DRC 违例</strong>，同时把核心区利用率提高了约 10%，die 面积减小了约 12%。
 
-这和本章实验二是同一个主题：利用率越高，面积越省，但越难布通。盲目降低利用率虽能缓解拥塞，但在实际流片项目中会直接推高硅片成本。Basilisk 的经验说明，**优化物理实现流程可以在不牺牲可布线性的前提下提高利用率**。
+这和本章实验二是同一个主题：利用率越高，面积越省，但越难布通。盲目降低利用率虽能缓解拥塞，但在实际流片项目中会直接推高硅片成本。Basilisk 的经验说明，<strong>优化物理实现流程可以在不牺牲可布线性的前提下提高利用率</strong>。
 
-来源：P. Sauter 等，*Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC*，arXiv:2405.03523。
+来源：P. Sauter 等，<em>Basilisk: Achieving Competitive Performance with Open EDA Tools on an Open-Source Linux-Capable RISC-V SoC</em>，arXiv:2405.03523。
 
 {% endhint %}
 
 {% hint style="danger" %}
 **常见误区**
 
-  - **误区 1：生成 GDS 即代表实现成功。** 还必须核查时序（`6_finish.rpt`）、DRC（`5_route_drc.rpt`）与天线检查（`*_antennas.log`）。
+  - <strong>误区 1：生成 GDS 即代表实现成功。</strong> 还必须核查时序（`6_finish.rpt`）、DRC（`5_route_drc.rpt`）与天线检查（`*_antennas.log`）。
 
-  - **误区 2：综合后时序为正即无风险。** 综合阶段缺乏真实互连 RC 延迟而偏乐观，须持续跟踪布局后、CTS 后与布线后的时序收敛趋势。
+  - <strong>误区 2：综合后时序为正即无风险。</strong> 综合阶段缺乏真实互连 RC 延迟而偏乐观，须持续跟踪布局后、CTS 后与布线后的时序收敛趋势。
 
-  - **误区 3：CTS 前未现 hold 违例即不存在 hold 风险。** 理想时钟模式下偏斜为零；CTS 插入真实时钟树引入 skew 后，hold 违例才会充分暴露。
+  - <strong>误区 3：CTS 前未现 hold 违例即不存在 hold 风险。</strong> 理想时钟模式下偏斜为零；CTS 插入真实时钟树引入 skew 后，hold 违例才会充分暴露。
 
-  - **误区 4：修改 `config.mk` 后直接重跑即可生效。** 若旧阶段产物时间戳仍新于依赖文件，Make 可能跳过部分阶段；规范做法是切换新 `FLOW_VARIANT` 或先执行 `make clean_all`。
+  - <strong>误区 4：修改 `config.mk` 后直接重跑即可生效。</strong> 若旧阶段产物时间戳仍新于依赖文件，Make 可能跳过部分阶段；规范做法是切换新 `FLOW_VARIANT` 或先执行 `make clean_all`。
 
-  - **误区 5：跨平台直接对比报告原始数值。** asap7 时间单位为 ps，nangate45 与 sky130 为 ns，面积单位亦须先归一化再比较。
+  - <strong>误区 5：跨平台直接对比报告原始数值。</strong> asap7 时间单位为 ps，nangate45 与 sky130 为 ns，面积单位亦须先归一化再比较。
 
 {% endhint %}
 
@@ -598,7 +598,7 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
 
 ## 练习答案与讲解
 
-1.  **答**：先清掉布局规划及之后的结果，再带新值重跑布局规划：
+1.  <strong>答</strong>：先清掉布局规划及之后的结果，再带新值重跑布局规划：
     
     ``` bash
     make clean_floorplan
@@ -607,7 +607,7 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
     
     `clean_floorplan` 只删 `2_` 的结果，`1_synth.odb` 还在，所以不会重跑综合。注意如果已经跑了 place、cts 等后续步骤，它们也要清掉（`clean_place` 等），否则后续步骤用的还是旧的布局规划。更省心的做法是换一个 `FLOW_VARIANT`，但那样综合也会在新变体里重跑一次（gcd 很小，无所谓）。
 
-2.  **答**：
+2.  <strong>答</strong>：
     
       - 全局布局后 $$-0.02$$：单元有了位置，线长有了估计（`estimate_parasitics`），比综合时更真实，暴露出违例。
     
@@ -615,9 +615,9 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
     
       - CTS 后 $$-0.01$$：时钟从理想零偏斜模式转为实际传播模式。如果关键路径的捕获触发器时钟到得早、或发射触发器时钟到得晚（不利的 skew），setup 裕量就会减小。另外 CTS 后的详细布局会挪动一些单元，线长也可能变化。CTS 阶段的 `repair_timing` 会再修一次，最后能否修好要看最终报告。
     
-    这个过程说明：**时序在每一步都在变**，要一路跟踪，不能只看某一步。
+    这个过程说明：<strong>时序在每一步都在变</strong>，要一路跟踪，不能只看某一步。
 
-3.  **答**：输入延迟 $$= 0.25 \times 0.2 = 0.05$$ ns，它是相对虚拟时钟 `vclk_core_clock` 的，而虚拟时钟也设了 0.07 ns 的延迟，所以数据到达端口的时刻是 $$0.07 + 0.05 = 0.12$$ ns。
+3.  <strong>答</strong>：输入延迟 $$= 0.25 \times 0.2 = 0.05$$ ns，它是相对虚拟时钟 `vclk_core_clock` 的，而虚拟时钟也设了 0.07 ns 的延迟，所以数据到达端口的时刻是 $$0.07 + 0.05 = 0.12$$ ns。
     
     要求时间：下一个时钟沿 0.25 ns，加上到触发器的时钟延迟 0.07 ns，减去建立时间 0.04 ns： 
     
@@ -635,7 +635,7 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
 
      也就是说 0.25 ns 的周期里，只有 0.16 ns 留给端口后面的逻辑和连线。这个算例说明 IO 约束会实实在在吃掉内部逻辑的时间。
 
-4.  **答**：多半不是工具缺陷，而是利用率太高，**全局布线需要的布线资源超过了可用资源**（overflow 太大），ORFS 默认在这种情况下报错停止。要看：
+4.  <strong>答</strong>：多半不是工具缺陷，而是利用率太高，<strong>全局布线需要的布线资源超过了可用资源</strong>（overflow 太大），ORFS 默认在这种情况下报错停止。要看：
     
       - `logs/.../5_1_grt.log`：最后几行的错误信息和 overflow 统计；
     
@@ -645,17 +645,17 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
     
     这正是实验想观察的现象：利用率过高会导致布线拥塞失效（本例 85% 即超出可布线极限）。真实项目里则要降低利用率、降低 `PLACE_DENSITY`、或调整布局规划。
 
-5.  **答**：两个原因。第一，直接改 `constraint.sdc` 会**覆盖原来的结果**，你无法同时比较 0.25 ns 和 0.50 ns 两个版本。第二，ORFS 依据文件时间戳触发增量重跑，直接修改 SDC 难以精确控制重跑边界，容易出现前半段沿用旧约束产物、后半段应用新约束的混合状态。用不同的 `FLOW_VARIANT`，每个实验从头到尾独立一套目录，干净可比。另外，不改官方文件，以后 `git pull` 更新 ORFS 时也不会冲突。
+5.  <strong>答</strong>：两个原因。第一，直接改 `constraint.sdc` 会<strong>覆盖原来的结果</strong>，你无法同时比较 0.25 ns 和 0.50 ns 两个版本。第二，ORFS 依据文件时间戳触发增量重跑，直接修改 SDC 难以精确控制重跑边界，容易出现前半段沿用旧约束产物、后半段应用新约束的混合状态。用不同的 `FLOW_VARIANT`，每个实验从头到尾独立一套目录，干净可比。另外，不改官方文件，以后 `git pull` 更新 ORFS 时也不会冲突。
 
-6.  **答**：`6_final.v` 比综合网表多出来的主要有：
+6.  <strong>答</strong>：`6_final.v` 比综合网表多出来的主要有：
     
-      - **缓冲器和改了尺寸的单元**：Resizer 在布局（`3_4_place_resized`）、CTS 后、全局布线后修设计规则和时序时插入/替换；
+      - <strong>缓冲器和改了尺寸的单元</strong>：Resizer 在布局（`3_4_place_resized`）、CTS 后、全局布线后修设计规则和时序时插入/替换；
     
-      - **时钟缓冲器**：CTS（`4_1_cts`）插入；
+      - <strong>时钟缓冲器</strong>：CTS（`4_1_cts`）插入；
     
-      - **tie cell**：把常量 0/1 接到专门的 tie 单元上（布局规划脚本里的 `repair_tie_fanout`）。
+      - <strong>tie cell</strong>：把常量 0/1 接到专门的 tie 单元上（布局规划脚本里的 `repair_tie_fanout`）。
     
-    还有一类单元，版图里有，最终网表里却**看不到**：tap cell、endcap（`2_3_floorplan_tapcell` 插入）和填充单元（`5_3_fillcell` 插入）。它们没有逻辑功能，属于仅具物理属性的辅助单元，ORFS 写网表时用下面这条命令把它们去掉了：
+    还有一类单元，版图里有，最终网表里却<strong>看不到</strong>：tap cell、endcap（`2_3_floorplan_tapcell` 插入）和填充单元（`5_3_fillcell` 插入）。它们没有逻辑功能，属于仅具物理属性的辅助单元，ORFS 写网表时用下面这条命令把它们去掉了：
     
     ``` Tcl
     write_verilog $::env(RESULTS_DIR)/6_final.v -remove_cells [find_physical_only_masters]
@@ -667,7 +667,7 @@ ORFS 官方教程用 sky130hd 上的 `ibex`（一个开源 32 位 RISC-V 核）�
 
 ## 延伸阅读
 
-  - ORFS 官方教程 *OpenROAD Flow Scripts Tutorial*（含 GUI 使用、各阶段命令详解、拥塞调试），在 <https://openroad-flow-scripts.readthedocs.io/> 的 Tutorials 部分
+  - ORFS 官方教程 <em>OpenROAD Flow Scripts Tutorial</em>（含 GUI 使用、各阶段命令详解、拥塞调试），在 <https://openroad-flow-scripts.readthedocs.io/> 的 Tutorials 部分
 
   - ORFS 变量说明：<https://openroad-flow-scripts.readthedocs.io/en/latest/user/FlowVariables.html>
 

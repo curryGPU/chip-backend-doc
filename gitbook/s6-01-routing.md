@@ -11,13 +11,13 @@
 
 {% endhint %}
 
-标准单元布局与时钟树综合完成后，网表各节点之间仍仅为逻辑拓扑连接。**布线**（routing）在满足晶圆厂全部几何与制造约束（DRC）的前提下，将网表中的所有互连关系转化为多层金属导线与层间通孔的精确物理版图。
+标准单元布局与时钟树综合完成后，网表各节点之间仍仅为逻辑拓扑连接。<strong>布线</strong>（routing）在满足晶圆厂全部几何与制造约束（DRC）的前提下，将网表中的所有互连关系转化为多层金属导线与层间通孔的精确物理版图。
 
 ## 多层金属互连结构与布线轨道
 
 ### BEOL 互连叠层剖面
 
-晶圆制造工艺分为构建晶体管的**前道工序**（FEOL，front end of line）与构建多层金属互连的**后道工序**（BEOL，back end of line）。布线阶段仅操作 BEOL 金属与通孔层（图 22.1）。
+晶圆制造工艺分为构建晶体管的<strong>前道工序</strong>（FEOL，front end of line）与构建多层金属互连的<strong>后道工序</strong>（BEOL，back end of line）。布线阶段仅操作 BEOL 金属与通孔层（图 22.1）。
 
 ![](assets/s6-01-routing-1.svg)
 
@@ -25,9 +25,9 @@
 
 工艺描述中的 `1P8M` 表示 1 层多晶硅（poly）加 8 层金属（M1 $$\sim$$ M8）。金属层的物理尺寸呈显著分级特征：
 
-  - **下层金属（M1、M2）**：最小线宽与最小间距极小，单位面积轨道密度最高，但方块电阻 $$R_\square$$ 大，适合单元引脚接入（pin access）与短距离局部互连；
+  - <strong>下层金属（M1、M2）</strong>：最小线宽与最小间距极小，单位面积轨道密度最高，但方块电阻 $$R_\square$$ 大，适合单元引脚接入（pin access）与短距离局部互连；
 
-  - **中上层金属**：线厚与线宽逐层倍增，电阻成倍下降但轨道总数减少，适合全局信号、时钟树主干及电源网格（PDN）。
+  - <strong>中上层金属</strong>：线厚与线宽逐层倍增，电阻成倍下降但轨道总数减少，适合全局信号、时钟树主干及电源网格（PDN）。
 
 {% hint style="warning" %}
 **关键点**
@@ -38,7 +38,7 @@
 
 ### 正交优选方向与多层布线网格
 
-为防止同层连线交叉短路并提升光刻图形规整度，BEOL 相邻金属层被赋予相互正交的**优选布线方向**（preferred direction）：例如奇数层（M1、M3、M5）沿水平方向（H），偶数层（M2、M4、M6）沿垂直方向（V）。同层导线严格平行排布，任意平面转弯通过交叉处的层间**通孔**（via）完成换层。图 22.2 展示了在单一 GCell 区域内 M1（H）、M2（V）、M3（H）与 V1/V2 通孔构成的多层正交网格及各层轨道容量。
+为防止同层连线交叉短路并提升光刻图形规整度，BEOL 相邻金属层被赋予相互正交的<strong>优选布线方向</strong>（preferred direction）：例如奇数层（M1、M3、M5）沿水平方向（H），偶数层（M2、M4、M6）沿垂直方向（V）。同层导线严格平行排布，任意平面转弯通过交叉处的层间<strong>通孔</strong>（via）完成换层。图 22.2 展示了在单一 GCell 区域内 M1（H）、M2（V）、M3（H）与 V1/V2 通孔构成的多层正交网格及各层轨道容量。
 
 ![](assets/s6-01-routing-2.svg)
 
@@ -48,7 +48,7 @@
 
 ### 布线轨道（Routing Track）
 
-每层金属沿其优选方向预先定义等距平行参考网格线，称为**布线轨道**（routing track），相邻轨道中心距称为**轨道间距**（pitch，图 22.3）。通常设定 $$\text{pitch} \ge w_{\min} + s_{\min}$$（甚至计入线对通孔包围的半宽余量），使位于相邻轨道的两根最小线宽导线自动满足最小间距规则，无需详细布线器逐对几何求距。
+每层金属沿其优选方向预先定义等距平行参考网格线，称为<strong>布线轨道</strong>（routing track），相邻轨道中心距称为<strong>轨道间距</strong>（pitch，图 22.3）。通常设定 $$\text{pitch} \ge w_{\min} + s_{\min}$$（甚至计入线对通孔包围的半宽余量），使位于相邻轨道的两根最小线宽导线自动满足最小间距规则，无需详细布线器逐对几何求距。
 
 ![](assets/s6-01-routing-3.svg)
 
@@ -82,7 +82,7 @@ make_tracks met5 -x_offset 1.70 -x_pitch 3.40 -y_offset 1.70 -y_pitch 3.40
 
 ### 第一步：全局布线
 
-全局布线将芯片版图划分为二维 GCell 网格（OpenROAD 默认 GCell 边长为 15 倍 M3 pitch）。每条 GCell 边界的可用轨道总数构成其**容量**（capacity，已扣除宏单元与电源网占用），全局布线器为每根线网构造最小斯坦纳树（Steiner tree）路径穿过各 GCell，并统计穿边界线网数作为**需求**（demand，图 22.5）。
+全局布线将芯片版图划分为二维 GCell 网格（OpenROAD 默认 GCell 边长为 15 倍 M3 pitch）。每条 GCell 边界的可用轨道总数构成其<strong>容量</strong>（capacity，已扣除宏单元与电源网占用），全局布线器为每根线网构造最小斯坦纳树（Steiner tree）路径穿过各 GCell，并统计穿边界线网数作为<strong>需求</strong>（demand，图 22.5）。
 
 {% hint style="warning" %}
 **关键点**
@@ -99,7 +99,7 @@ $$
 
 *图 22.5　全局布线 GCell 网格、边界容量/需求比与拥塞溢出*
 
-全局布线输出每根线网的**布线指引**（route guide），包含所经 GCell 序列与金属层分配。若全局布线残留大面积 overflow，详细布线阶段几乎必然无法收敛 DRC。OpenROAD 中全局布线模块 `grt`（基于 FastRoute）典型配置如下：
+全局布线输出每根线网的<strong>布线指引</strong>（route guide），包含所经 GCell 序列与金属层分配。若全局布线残留大面积 overflow，详细布线阶段几乎必然无法收敛 DRC。OpenROAD 中全局布线模块 `grt`（基于 FastRoute）典型配置如下：
 
 ``` Tcl
 # 设定信号线与时钟线允许使用的金属层范围
@@ -115,11 +115,11 @@ global_route -guide_file route.guide -congestion_iterations 50 -verbose
 
 ### 第二步：轨道分配
 
-在全局布线确定的 GCell 走廊内，**轨道分配**（track assignment）为长直走线段指派具体轨道编号，使互连尽量连续对齐以减少 jog 与通孔数，并隔开长并行强耦合线网。部分详细布线器将其直接内嵌执行。
+在全局布线确定的 GCell 走廊内，<strong>轨道分配</strong>（track assignment）为长直走线段指派具体轨道编号，使互连尽量连续对齐以减少 jog 与通孔数，并隔开长并行强耦合线网。部分详细布线器将其直接内嵌执行。
 
 ### 第三步：详细布线
 
-**详细布线**（detail routing）在 route guide 约束内生成满足全部 PDK/LEF 设计规则的精确金属多边形与通孔坐标，通过多轮布线—DRC 检测—拆线重布（rip-up and reroute）迭代直至违例归零（图 22.6）。OpenROAD 的 TritonRoute 调用命令为：
+<strong>详细布线</strong>（detail routing）在 route guide 约束内生成满足全部 PDK/LEF 设计规则的精确金属多边形与通孔坐标，通过多轮布线—DRC 检测—拆线重布（rip-up and reroute）迭代直至违例归零（图 22.6）。OpenROAD 的 TritonRoute 调用命令为：
 
 ``` Tcl
 detailed_route -output_drc route_drc.rpt -verbose 1
@@ -131,13 +131,13 @@ detailed_route -output_drc route_drc.rpt -verbose 1
 
 ## 通孔（Via）与层间互连
 
-相邻金属层通过垂直填充的金属柱**通孔**（via）电气连通（M1–M2 间称 V1，M2–M3 间称 V2；硅表面有源区/多晶硅至 M1 称接触孔 contact）。通孔设计需关注三项物理与可靠性规则（图 22.7）：
+相邻金属层通过垂直填充的金属柱<strong>通孔</strong>（via）电气连通（M1–M2 间称 V1，M2–M3 间称 V2；硅表面有源区/多晶硅至 M1 称接触孔 contact）。通孔设计需关注三项物理与可靠性规则（图 22.7）：
 
-1.  **通孔寄生电阻**：先进工艺中单个通孔电阻可达数欧姆至数十欧姆（相当于数微米导线电阻），频繁换层会显著增大 RC 延迟；
+1.  <strong>通孔寄生电阻</strong>：先进工艺中单个通孔电阻可达数欧姆至数十欧姆（相当于数微米导线电阻），频繁换层会显著增大 RC 延迟；
 
-2.  **制造良率与冗余通孔**：单通孔若发生刻蚀未穿（open）或空洞将导致整条线网失效或电迁移退化，签核前通常执行**冗余通孔插入**（redundant/double via），在空间允许处并联双孔以提升良率并电阻减半；
+2.  <strong>制造良率与冗余通孔</strong>：单通孔若发生刻蚀未穿（open）或空洞将导致整条线网失效或电迁移退化，签核前通常执行<strong>冗余通孔插入</strong>（redundant/double via），在空间允许处并联双孔以提升良率并电阻减半；
 
-3.  **通孔包围与叠孔规则**：上下金属层必须沿通孔四周外延一定余量（enclosure），垂直连续跨越多层的**叠孔**（stacked via）虽节省平面面积，但串联电阻累加且受部分工艺最大连续叠孔层数限制。
+3.  <strong>通孔包围与叠孔规则</strong>：上下金属层必须沿通孔四周外延一定余量（enclosure），垂直连续跨越多层的<strong>叠孔</strong>（stacked via）虽节省平面面积，但串联电阻累加且受部分工艺最大连续叠孔层数限制。
 
 ![](assets/s6-01-routing-7.svg)
 
@@ -145,17 +145,17 @@ detailed_route -output_drc route_drc.rpt -verbose 1
 
 ## 设计规则（Design Rule）与 DRC
 
-**设计规则**是晶圆厂基于光刻分辨率、刻蚀偏差与套刻对准容差在 PDK 中定义的版图几何约束集合。违反任何规则即产生一条 **DRC 违例**（design rule check violation）。
+<strong>设计规则</strong>是晶圆厂基于光刻分辨率、刻蚀偏差与套刻对准容差在 PDK 中定义的版图几何约束集合。违反任何规则即产生一条 <strong>DRC 违例</strong>（design rule check violation）。
 
 ### 四类基础几何规则
 
-1.  **最小宽度（minimum width）**：防止光刻与刻蚀线宽缩减导致导线断裂开路；
+1.  <strong>最小宽度（minimum width）</strong>：防止光刻与刻蚀线宽缩减导致导线断裂开路；
 
-2.  **最小间距（minimum spacing）**：防止相邻图形光学桥连或介质击穿引发短路；
+2.  <strong>最小间距（minimum spacing）</strong>：防止相邻图形光学桥连或介质击穿引发短路；
 
-3.  **最小面积（minimum area）**：防止孤立微小金属片在显影/CMP 抛光过程中剥落或无法成像；
+3.  <strong>最小面积（minimum area）</strong>：防止孤立微小金属片在显影/CMP 抛光过程中剥落或无法成像；
 
-4.  **通孔包围（via enclosure）**：补偿上下层光刻掩模套刻对准偏差（overlay error），确保错位后通孔仍完全落于上下金属覆盖区内。
+4.  <strong>通孔包围（via enclosure）</strong>：补偿上下层光刻掩模套刻对准偏差（overlay error），确保错位后通孔仍完全落于上下金属覆盖区内。
 
 ![](assets/s6-01-routing-8.svg)
 
@@ -182,15 +182,15 @@ $$
 
 ### 进阶规则与规则来源分工
 
-实际 PDK 还包含**宽线间距**（wide metal spacing，大面积金属旁需更大间距抑制刻蚀负载效应与耦合）、**线端间距**（end-of-line，EOL，线端二维衍射退化最严重）、**最小台阶/凹口**（min step / notch）、**同网络/异网络通孔间距**以及**金属密度规则**（见物理验证一章）。工程上，布线工具读取精简版 **LEF** 技术文件进行高速几何合法化，而签核验证工具（如 Calibre/ICV/KLayout）执行晶圆厂完整版 DRC **rule deck** 验收。
+实际 PDK 还包含<strong>宽线间距</strong>（wide metal spacing，大面积金属旁需更大间距抑制刻蚀负载效应与耦合）、<strong>线端间距</strong>（end-of-line，EOL，线端二维衍射退化最严重）、<strong>最小台阶/凹口</strong>（min step / notch）、<strong>同网络/异网络通孔间距</strong>以及<strong>金属密度规则</strong>（见物理验证一章）。工程上，布线工具读取精简版 <strong>LEF</strong> 技术文件进行高速几何合法化，而签核验证工具（如 Calibre/ICV/KLayout）执行晶圆厂完整版 DRC <strong>rule deck</strong> 验收。
 
 ## 天线效应（Antenna Effect）
 
 ### 等离子体充电物理机制
 
-**天线效应**（又称等离子体诱导栅氧损伤，PID）发生在 BEOL 逐层制造过程中：每层金属刻蚀（plasma etching）与光刻胶剥离均处于等离子体环境中，自由电子与正离子会在裸露未接地金属导体上累积电荷（图 22.9）。
+<strong>天线效应</strong>（又称等离子体诱导栅氧损伤，PID）发生在 BEOL 逐层制造过程中：每层金属刻蚀（plasma etching）与光刻胶剥离均处于等离子体环境中，自由电子与正离子会在裸露未接地金属导体上累积电荷（图 22.9）。
 
-  - 在下层金属（如 M1）刻蚀阶段，上层金属（如 M2）尚未制造，某段长 M1 线可能仅连接接收端晶体管的**栅极**（下方为绝缘薄栅氧 $$\text{SiO}_2$$ / High-$$k$$），而尚未通过 M2 连通至驱动单元的**源/漏扩散区**（具备 p-n 结衬底泄放通路）；
+  - 在下层金属（如 M1）刻蚀阶段，上层金属（如 M2）尚未制造，某段长 M1 线可能仅连接接收端晶体管的<strong>栅极</strong>（下方为绝缘薄栅氧 $$\text{SiO}_2$$ / High-$$k$$），而尚未通过 M2 连通至驱动单元的<strong>源/漏扩散区</strong>（具备 p-n 结衬底泄放通路）；
 
   - 该悬浮 M1 导体的面积越大，收集的等离子体净电荷 $$Q$$ 越多，栅极电位 $$V_{\text{gate}}$$ 迅速升高，在极薄栅氧两侧建立强电场 $$E_{\text{ox}} = V_{\text{gate}} / t_{\text{ox}}$$；
 
@@ -202,7 +202,7 @@ $$
 
 ### 天线比定量判据
 
-晶圆厂以**天线比**（antenna ratio）评估工艺损伤风险： 
+晶圆厂以<strong>天线比</strong>（antenna ratio）评估工艺损伤风险： 
 
 $$
 \text{天线比} = \frac{\text{悬浮金属总面积（顶面或侧壁有效面积）}}{\text{所连接的栅极总面积}}
@@ -210,7 +210,7 @@ $$
 
  PDK 对每层金属规定单层局部天线比上限（PAR，partial area ratio）及自底向上累加天线比上限（CAR，cumulative area ratio）。OpenROAD 通过 `check_antennas` 报告全芯片 PAR 与 CAR 违例。
 
-**算例（示意）**：设某层允许最大天线比 400。一条长 $$300\ \mu\text{m}$$、宽 $$0.14\ \mu\text{m}$$ 的 M1 悬浮线段仅连接面积 $$0.05\ \mu\text{m}^2$$ 的单个栅极： 
+<strong>算例（示意）</strong>：设某层允许最大天线比 400。一条长 $$300\ \mu\text{m}$$、宽 $$0.14\ \mu\text{m}$$ 的 M1 悬浮线段仅连接面积 $$0.05\ \mu\text{m}^2$$ 的单个栅极： 
 
 $$
 \text{AR} = \frac{0.14 \times 300}{0.05} = \frac{42}{0.05} = 840 > 400 \quad\Longrightarrow\quad \text{触发天线违例}
@@ -222,9 +222,9 @@ $$
 
 天线违例可通过以下两种物理结构修复（图 22.10）：
 
-1.  **金属跳线（jumper / layer hopping）**：在靠近接收端栅极处断开下层金属，通过通孔跳线至更高层（如 M2/M3）走长距离后再跳回连接驱动端。制造 M1 时，与栅极相连的悬浮 M1 仅剩极短一截，PAR 远低于上限；待制造上层金属时，该线已同时与驱动端扩散区连通而获得电荷泄放路径。跳线不增加器件面积与额外结电容，为**首选方案**。
+1.  <strong>金属跳线（jumper / layer hopping）</strong>：在靠近接收端栅极处断开下层金属，通过通孔跳线至更高层（如 M2/M3）走长距离后再跳回连接驱动端。制造 M1 时，与栅极相连的悬浮 M1 仅剩极短一截，PAR 远低于上限；待制造上层金属时，该线已同时与驱动端扩散区连通而获得电荷泄放路径。跳线不增加器件面积与额外结电容，为<strong>首选方案</strong>。
 
-2.  **天线二极管（antenna diode）**：在违例栅极旁并联一个反偏小面积 p-n 结二极管接至衬底。芯片正常工作电压下二极管处于反偏截止状态（仅引入微小的结电容）；制造等离子体高压累积时，二极管发生可控反向雪崩/齐纳击穿或正向导通，将电荷安全泄放至衬底。OpenROAD `repair_antennas` 可自动在违例栅极旁插入二极管（亦支持仅跳线模式）。
+2.  <strong>天线二极管（antenna diode）</strong>：在违例栅极旁并联一个反偏小面积 p-n 结二极管接至衬底。芯片正常工作电压下二极管处于反偏截止状态（仅引入微小的结电容）；制造等离子体高压累积时，二极管发生可控反向雪崩/齐纳击穿或正向导通，将电荷安全泄放至衬底。OpenROAD `repair_antennas` 可自动在违例栅极旁插入二极管（亦支持仅跳线模式）。
 
 ![](assets/s6-01-routing-10.svg)
 
@@ -236,7 +236,7 @@ $$
 
 光刻系统遵循瑞利衍射极限 $$R = k_1 \lambda / \text{NA}$$。采用 $$193\ \text{nm}$$ 浸没式光刻机时，单次曝光可分辨的最小金属间距极限约为 $$\text{pitch} \approx 80\ \text{nm}$$。先进工艺节点 M1/M2 pitch 缩至 $$40\ \text{nm}$$ 以下，单次曝光图形将产生光学混叠桥连。
 
-**双重图形**（double patterning，如光刻—刻蚀—光刻—刻蚀 LELE 工艺）将同一金属层的密集图形分配至两张掩模版分别曝光再叠加成型，使每张掩模上的有效间距加倍。EDA 工具将此掩模分配抽象为图着色问题（**着色** coloring）：间距小于单次曝光最小值的任意两个多边形间连一条冲突边，必须分配不同颜色（掩模 A/B）。若三个图形两两间距均小于曝光极限，则构成**奇数环冲突**（odd-cycle conflict，图 22.11），无法二着色，必须通过详细布线拉大其中一对间距。更密集节点则需采用自对准双重/四重图形（SADP/SAQP）或 $$13.5\ \text{nm}$$ 极紫外（EUV）光刻。
+<strong>双重图形</strong>（double patterning，如光刻—刻蚀—光刻—刻蚀 LELE 工艺）将同一金属层的密集图形分配至两张掩模版分别曝光再叠加成型，使每张掩模上的有效间距加倍。EDA 工具将此掩模分配抽象为图着色问题（<strong>着色</strong> coloring）：间距小于单次曝光最小值的任意两个多边形间连一条冲突边，必须分配不同颜色（掩模 A/B）。若三个图形两两间距均小于曝光极限，则构成<strong>奇数环冲突</strong>（odd-cycle conflict，图 22.11），无法二着色，必须通过详细布线拉大其中一对间距。更密集节点则需采用自对准双重/四重图形（SADP/SAQP）或 $$13.5\ \text{nm}$$ 极紫外（EUV）光刻。
 
 ![](assets/s6-01-routing-11.svg)
 
@@ -245,9 +245,9 @@ $$
 {% hint style="info" %}
 **案例：先进工艺的高密度底层金属**
 
-**ASAP7**（ASU 与 Arm 联合发布的 7nm FinFET 预测性 PDK，本书 `asap7_liberty.py` 脚本亦采用其单元库）定义了 M1 $$\sim$$ M9 共九层严格正交布线金属，pitch 分级递增：M1–M3 为 $$36\ \text{nm}$$，M4–M5 为 $$48\ \text{nm}$$，M6–M7 为 $$64\ \text{nm}$$，M8–M9 为 $$80\ \text{nm}$$。$$36\ \text{nm}$$ pitch 必须依赖 EUV 或多重图形实现。
+<strong>ASAP7</strong>（ASU 与 Arm 联合发布的 7nm FinFET 预测性 PDK，本书 `asap7_liberty.py` 脚本亦采用其单元库）定义了 M1 $$\sim$$ M9 共九层严格正交布线金属，pitch 分级递增：M1–M3 为 $$36\ \text{nm}$$，M4–M5 为 $$48\ \text{nm}$$，M6–M7 为 $$64\ \text{nm}$$，M8–M9 为 $$80\ \text{nm}$$。$$36\ \text{nm}$$ pitch 必须依赖 EUV 或多重图形实现。
 
-**Intel 10nm**（IEDM 2017）的 M0 与 M1 pitch 分别低至 $$40\ \text{nm}$$ 和 $$36\ \text{nm}$$，采用 SAQP 工艺制造，并将这两层导体材料由铜切换为钴（Co），以减小极细尺寸下的阻挡层占比、降低电阻并大幅提高抗电迁移寿命。 来源：Clark 等，*Microelectronics Journal*，2016；WikiChip Fuse（Intel IEDM 2017）。
+<strong>Intel 10nm</strong>（IEDM 2017）的 M0 与 M1 pitch 分别低至 $$40\ \text{nm}$$ 和 $$36\ \text{nm}$$，采用 SAQP 工艺制造，并将这两层导体材料由铜切换为钴（Co），以减小极细尺寸下的阻挡层占比、降低电阻并大幅提高抗电迁移寿命。 来源：Clark 等，<em>Microelectronics Journal</em>，2016；WikiChip Fuse（Intel IEDM 2017）。
 
 {% endhint %}
 
@@ -255,7 +255,7 @@ $$
 
 ### 拥塞的几何与时序后果
 
-当局部线网需求超出 GCell 轨道容量时，轻度拥塞迫使布线器**绕线**（detour，图 22.12），直接拉长导线并增大 RC 延迟与串扰；重度拥塞则导致大量开路、短路和最小间距 DRC 违例无法消除。
+当局部线网需求超出 GCell 轨道容量时，轻度拥塞迫使布线器<strong>绕线</strong>（detour，图 22.12），直接拉长导线并增大 RC 延迟与串扰；重度拥塞则导致大量开路、短路和最小间距 DRC 违例无法消除。
 
 ![](assets/s6-01-routing-12.svg)
 
@@ -317,13 +317,13 @@ ETH Zürich 的 RV64GC Linux SoC（Basilisk，IHP 130nm 工艺，Yosys + OpenROA
 {% hint style="danger" %}
 **常见误区**
 
-  - **误将布线工具结束视作 DRC 收敛**：详细布线可能在达到最大迭代次数后保留数百个残余违例退出，必须核查 DRC 报告总数归零。
+  - <strong>误将布线工具结束视作 DRC 收敛</strong>：详细布线可能在达到最大迭代次数后保留数百个残余违例退出，必须核查 DRC 报告总数归零。
 
-  - **仅追求 DRC 归零而忽视绕线时序恶化**：长距离绕线大幅增大寄生 RC，布线后必须基于真实寄生重跑 STA。
+  - <strong>仅追求 DRC 归零而忽视绕线时序恶化</strong>：长距离绕线大幅增大寄生 RC，布线后必须基于真实寄生重跑 STA。
 
-  - **滥用天线二极管**：二极管占用标准单元空间且增大负载电容，应优先采用高层金属跳线修复。
+  - <strong>滥用天线二极管</strong>：二极管占用标准单元空间且增大负载电容，应优先采用高层金属跳线修复。
 
-  - **混淆 LEF 简版规则与签核 rule deck**：详细布线通过 LEF 检查并不保证通过晶圆厂完整签核 DRC。
+  - <strong>混淆 LEF 简版规则与签核 rule deck</strong>：详细布线通过 LEF 检查并不保证通过晶圆厂完整签核 DRC。
 
 {% endhint %}
 
@@ -358,11 +358,11 @@ ETH Zürich 的 RV64GC Linux SoC（Basilisk，IHP 130nm 工艺，Yosys + OpenROA
 
 ## 练习答案与讲解
 
-**第 1 题。** 同层导线禁止相交以免短路，单一优选方向确保同层导线相互平行、天然不交叉；相邻层正交（H/V）使平面内任意两点均可通过水平段 + 通孔 + 垂直段连通。若所有层均沿横向，不仅垂直方向连接受阻（被迫采用高代价非优选方向走线并截断大量轨道），且上下层金属将大面积平行重叠，显著增大层间耦合电容与串扰。
+<strong>第 1 题。</strong> 同层导线禁止相交以免短路，单一优选方向确保同层导线相互平行、天然不交叉；相邻层正交（H/V）使平面内任意两点均可通过水平段 + 通孔 + 垂直段连通。若所有层均沿横向，不仅垂直方向连接受阻（被迫采用高代价非优选方向走线并截断大量轨道），且上下层金属将大面积平行重叠，显著增大层间耦合电容与串扰。
 
-**第 2 题。** $$\text{overflow} = \max(0,\; 15 - 12) = 3$$，表示该边界超出可用轨道容量 3 根线。 容量下调 $$25\%$$ 后变为 $$12 \times (1 - 0.25) = 9$$ 条轨道，全局布线器将提前把超额线网分流至邻近空闲通道。 主动下调容量的原因：全局布线仅计入理论轨道数，未精确扣除通孔占位、标准单元引脚阻挡及 EOL 线端间距造成的有效轨道折损；预先保留余量能显著提升详细布线收敛率（如 Basilisk 将底层下调 $$30\%$$）。
+<strong>第 2 题。</strong> $$\text{overflow} = \max(0,\; 15 - 12) = 3$$，表示该边界超出可用轨道容量 3 根线。 容量下调 $$25\%$$ 后变为 $$12 \times (1 - 0.25) = 9$$ 条轨道，全局布线器将提前把超额线网分流至邻近空闲通道。 主动下调容量的原因：全局布线仅计入理论轨道数，未精确扣除通孔占位、标准单元引脚阻挡及 EOL 线端间距造成的有效轨道折损；预先保留余量能显著提升详细布线收敛率（如 Basilisk 将底层下调 $$30\%$$）。
 
-**第 3 题。** 面积 $$= 0.17 \times 0.45 = 0.0765\ \mu\text{m}^2 < 0.083\ \mu\text{m}^2$$，不满足 m1.6 最小面积规则，构成 DRC 违例。 保持宽度 $$0.17\ \mu\text{m}$$ 不变，所需最小长度为： 
+<strong>第 3 题。</strong> 面积 $$= 0.17 \times 0.45 = 0.0765\ \mu\text{m}^2 < 0.083\ \mu\text{m}^2$$，不满足 m1.6 最小面积规则，构成 DRC 违例。 保持宽度 $$0.17\ \mu\text{m}$$ 不变，所需最小长度为： 
 
 $$
 L \ge \frac{0.083}{0.17} \approx 0.488\ \mu\text{m}
@@ -370,11 +370,11 @@ $$
 
  实际版图需向上对齐制造网格（如取 $$0.49\ \mu\text{m}$$ 或以上）。注意该图形宽度满足 m1.1（$$0.17 > 0.14$$），但 DRC 对每条几何约束独立判定。
 
-**第 4 题。** 金属面积 $$= 500 \times 0.1 = 50\ \mu\text{m}^2$$，天线比 $$= 50 / 0.08 = 625 > 500$$，触发天线违例。 修复办法：(1) **金属跳线**：在靠近栅极处通过通孔跳转至 M2/M3 走主干线段，使 M1 刻蚀期挂接于栅极的局部 M1 线段大幅缩短（如缩至 $$20\ \mu\text{m}$$，PAR 降至 $$25$$）；(2) **天线二极管**：在栅极旁并联反偏二极管泄放制造电荷。 优先选择跳线，因其不占用标准单元位置且不增加接收端结电容负载（仅当上层轨道极度拥挤或额外通孔电阻影响关键时序时才选用二极管）。
+<strong>第 4 题。</strong> 金属面积 $$= 500 \times 0.1 = 50\ \mu\text{m}^2$$，天线比 $$= 50 / 0.08 = 625 > 500$$，触发天线违例。 修复办法：(1) <strong>金属跳线</strong>：在靠近栅极处通过通孔跳转至 M2/M3 走主干线段，使 M1 刻蚀期挂接于栅极的局部 M1 线段大幅缩短（如缩至 $$20\ \mu\text{m}$$，PAR 降至 $$25$$）；(2) <strong>天线二极管</strong>：在栅极旁并联反偏二极管泄放制造电荷。 优先选择跳线，因其不占用标准单元位置且不增加接收端结电容负载（仅当上层轨道极度拥挤或额外通孔电阻影响关键时序时才选用二极管）。
 
-**第 5 题。** A–B–C–D 冲突关系构成链状图，可交替二着色（A 红、B 蓝、C 红、D 蓝），合法通过。加入同时邻近 A 和 B 的图形 E 后，A、B、E 两两冲突形成奇数环（三角形），二着色必产生同色相邻冲突，必须调整版图增大 E 与 A 或 B 的间距。
+<strong>第 5 题。</strong> A–B–C–D 冲突关系构成链状图，可交替二着色（A 红、B 蓝、C 红、D 蓝），合法通过。加入同时邻近 A 和 B 的图形 E 后，A、B、E 两两冲突形成奇数环（三角形），二着色必产生同色相邻冲突，必须调整版图增大 E 与 A 或 B 的间距。
 
-**第 6 题。** 应回溯至**布局规划（floorplan）层面**修复。违例高度聚集于 SRAM 集群周边且伴随显著全局 overflow，表明该区域可用物理通道与金属层资源存在根本性缺口，单纯增加详细布线迭代无法凭空产生轨道。具体措施包括：加宽 SRAM 宏单元间通道、旋转 SRAM 朝向优化引脚出线空间、局部稀疏化上方 PDN 电源条带、在宏间窄通道设置布局阻挡避免标准单元占用通道布线区域。
+<strong>第 6 题。</strong> 应回溯至<strong>布局规划（floorplan）层面</strong>修复。违例高度聚集于 SRAM 集群周边且伴随显著全局 overflow，表明该区域可用物理通道与金属层资源存在根本性缺口，单纯增加详细布线迭代无法凭空产生轨道。具体措施包括：加宽 SRAM 宏单元间通道、旋转 SRAM 朝向优化引脚出线空间、局部稀疏化上方 PDN 电源条带、在宏间窄通道设置布局阻挡避免标准单元占用通道布线区域。
 
 ## 延伸阅读
 
@@ -382,8 +382,8 @@ $$
 
   - OpenROAD 文档（grt、drt、ant 模块）：<https://openroad.readthedocs.io>
 
-  - Andrew B. Kahng, Jens Lienig, Igor L. Markov, Jin Hu，*VLSI Physical Design: From Graph Partitioning to Timing Closure*，Springer，2011（第 5、6 章全局布线与详细布线）
+  - Andrew B. Kahng, Jens Lienig, Igor L. Markov, Jin Hu，<em>VLSI Physical Design: From Graph Partitioning to Timing Closure</em>，Springer，2011（第 5、6 章全局布线与详细布线）
 
-  - L. T. Clark 等，*ASAP7: A 7-nm FinFET Predictive Process Design Kit*，*Microelectronics Journal*，vol. 53，2016
+  - L. T. Clark 等，<em>ASAP7: A 7-nm FinFET Predictive Process Design Kit</em>，<em>Microelectronics Journal</em>，vol. 53，2016
 
-  - P. Sauter 等，*Insights from Basilisk*，arXiv:2405.04257
+  - P. Sauter 等，<em>Insights from Basilisk</em>，arXiv:2405.04257

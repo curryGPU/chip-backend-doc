@@ -16,7 +16,7 @@
 {% hint style="warning" %}
 **关键点**
 
-本章内容基于对 curryGPU 仓库的**只读**核查（2026 年 12 月 18 日）。凡直接出自仓库的事实均标明对应文件路径；工程推断均明确标注为推测。随仓库持续演进，实际脚本与数值请**以仓库最新文件为准**。
+本章内容基于对 curryGPU 仓库的<strong>只读</strong>核查（2026 年 12 月 18 日）。凡直接出自仓库的事实均标明对应文件路径；工程推断均明确标注为推测。随仓库持续演进，实际脚本与数值请<strong>以仓库最新文件为准</strong>。
 
 {% endhint %}
 
@@ -30,11 +30,11 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 *图 29.1　curryGPU 项目里和 ASIC 相关的三条路线（根据 `rtl/Makefile`、`ci/stage.sh`、`impl/asic/` 和 `.eda_staging/` 归纳）*
 
-  - **路线 A**：项目自研的分模块综合与分模块 STA 流程，使用 Yosys 综合与 OpenSTA 时序分析，默认单元库为 Free45（FreePDK45 开放单元库）。CI 的 synth 阶段每次均执行该流程，并以 GATE 判据决定该阶段通过与否。
+  - <strong>路线 A</strong>：项目自研的分模块综合与分模块 STA 流程，使用 Yosys 综合与 OpenSTA 时序分析，默认单元库为 Free45（FreePDK45 开放单元库）。CI 的 synth 阶段每次均执行该流程，并以 GATE 判据决定该阶段通过与否。
 
-  - **路线 B**：沿用同一套调度脚本切换至 ASAP7 单元库。`make asap7-synth` 帮助文档明确其仅作趋势观测，GATE 未通过不判定流程失败。
+  - <strong>路线 B</strong>：沿用同一套调度脚本切换至 ASAP7 单元库。`make asap7-synth` 帮助文档明确其仅作趋势观测，GATE 未通过不判定流程失败。
 
-  - **路线 C**：`.eda_staging/` 目录记录的一次外部 EDA 作业：采用 Synopsys Design Compiler 将 `tensor_slice` 综合至 SMIC 28 nm 单元库，该作业运行超时未完成。
+  - <strong>路线 C</strong>：`.eda_staging/` 目录记录的一次外部 EDA 作业：采用 Synopsys Design Compiler 将 `tensor_slice` 综合至 SMIC 28 nm 单元库，该作业运行超时未完成。
 
 {% hint style="success" %}
 **和后端的联系**
@@ -65,9 +65,9 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 两个细节值得注意：
 
-1.  **逻辑级数上限的两个默认值**。Makefile 中 `SYNTH_MAX_LEVELS ?= 20`，而 `sta_modules.py` 参数默认值读取环境变量 `SYNTH_MAX_LEVELS`（未设置时默认为 40）。CI 直接调用 `run.py` 且未传入该参数，故实际采用 40。项目待办页面（）亦注明 1.25 ns 与 40 级门限尚缺推导记录，待补充文档。
+1.  <strong>逻辑级数上限的两个默认值</strong>。Makefile 中 `SYNTH_MAX_LEVELS ?= 20`，而 `sta_modules.py` 参数默认值读取环境变量 `SYNTH_MAX_LEVELS`（未设置时默认为 40）。CI 直接调用 `run.py` 且未传入该参数，故实际采用 40。项目待办页面（）亦注明 1.25 ns 与 40 级门限尚缺推导记录，待补充文档。
 
-2.  **CI 的 1.25 ns（即 800 MHz）**与路线 C 中 `tensor_slice` 的 DC 约束周期一致，但两者工艺库不同（Free45 对比 SMIC 28 nm），绝对时序数值不可直接横向比较。待办页面同样记录了 Free45 周期与级数门限向目标工艺换算关系的推导缺失问题。
+2.  <strong>CI 的 1.25 ns（即 800 MHz）</strong>与路线 C 中 `tensor_slice` 的 DC 约束周期一致，但两者工艺库不同（Free45 对比 SMIC 28 nm），绝对时序数值不可直接横向比较。待办页面同样记录了 Free45 周期与级数门限向目标工艺换算关系的推导缺失问题。
 
 ## 路线 A 的总调度：run.py
 
@@ -103,7 +103,7 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 ### 展开：elab\_split.py
 
-展开（elaboration）指 Yosys 读入 RTL、确定模块层次、展开参数与 generate 循环并生成内部网表格式 RTLIL。对 `gpu_top` 这类超大规模设计，单进程串行展开耗时过长，因此 `elab_split.py` 将 `–elab-split` 指定的子模块标记为黑盒（源码中注入 `(* blackbox *)` 属性），主层次与黑盒模块分配至多个进程**并行**展开后再进行拼接。
+展开（elaboration）指 Yosys 读入 RTL、确定模块层次、展开参数与 generate 循环并生成内部网表格式 RTLIL。对 `gpu_top` 这类超大规模设计，单进程串行展开耗时过长，因此 `elab_split.py` 将 `–elab-split` 指定的子模块标记为黑盒（源码中注入 `(* blackbox *)` 属性），主层次与黑盒模块分配至多个进程<strong>并行</strong>展开后再进行拼接。
 
 在本机 （2026-12-18 的一次 CI synth 阶段运行）里能看到：主层次展开花了 214 s、5.1 GB；四个不同 `SLICE_INDEX` 参数的 `tensor_slice` 各花 103–110 s、1.6 GB；到第 365 s 所有进程展开完毕；主层次随后被拆成 2715 个模块。
 
@@ -137,7 +137,7 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 ### 分模块 STA：sta\_modules.py、boundary\_model 与 sta\_endpoints.tcl
 
-几亿个单元的网表，OpenSTA 一次读不进来（至少很慢、很耗内存）。项目的办法是**分模块做 STA，用边界时序模型代替子模块**，见图 29.3。
+几亿个单元的网表，OpenSTA 一次读不进来（至少很慢、很耗内存）。项目的办法是<strong>分模块做 STA，用边界时序模型代替子模块</strong>，见图 29.3。
 
 ![](assets/s8-03-currygpu-case-3.svg)
 
@@ -164,7 +164,7 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 ### 时钟门控的特殊处理
 
-`check_clock_gate.md` 记录了另一类隐蔽故障：项目的时钟门控模块 `tensor_clk_gate`（`asap7_liberty.py` 说明其内部为 latch 加 AND 结构）若按普通子模块提取边界模型，会沦为阻断时钟传播的时序边界单元，导致下游寄存器丢失时钟定义，后续数据路径的 setup 检查会**静默退化为 INF**（不受约束）。因此 `sta_modules.py` 将 `tensor_clk_gate` 列入 `CLOCK_GATE_MODULES`，在父模块中内联展开而不建边界模型。配套回归测试基于真实映射后的 `tensor_dot_core` 验证：移除内联规则时 `a_i`、`b_i`、`d_i` 的 setup 路径必须全报 INF；恢复规则后必须全部恢复为有限数值。
+`check_clock_gate.md` 记录了另一类隐蔽故障：项目的时钟门控模块 `tensor_clk_gate`（`asap7_liberty.py` 说明其内部为 latch 加 AND 结构）若按普通子模块提取边界模型，会沦为阻断时钟传播的时序边界单元，导致下游寄存器丢失时钟定义，后续数据路径的 setup 检查会<strong>静默退化为 INF</strong>（不受约束）。因此 `sta_modules.py` 将 `tensor_clk_gate` 列入 `CLOCK_GATE_MODULES`，在父模块中内联展开而不建边界模型。配套回归测试基于真实映射后的 `tensor_dot_core` 验证：移除内联规则时 `a_i`、`b_i`、`d_i` 的 setup 路径必须全报 INF；恢复规则后必须全部恢复为有限数值。
 
 {% hint style="success" %}
 **和后端的联系**
@@ -175,7 +175,7 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
 
 ### 逻辑级数：levels.py
 
-除 slack 外，项目还将**逻辑级数**作为门控指标，统计每个端点前向最深路径经过的组合逻辑单元数。`SYNTH_LEVEL_COUNT` 默认模式为 `genus`（Makefile 帮助文档定义为发射触发器加组合单元），备选 `comb` 模式仅统计组合单元。`check_levels.md` 列举了需防范的统计缺陷：遗漏缓冲器、反相器或子模块边界模型下游单元；将延迟最差路径误作拓扑级数最深路径；以及 SRAM 宏单元透传级数而非将其截断等。
+除 slack 外，项目还将<strong>逻辑级数</strong>作为门控指标，统计每个端点前向最深路径经过的组合逻辑单元数。`SYNTH_LEVEL_COUNT` 默认模式为 `genus`（Makefile 帮助文档定义为发射触发器加组合单元），备选 `comb` 模式仅统计组合单元。`check_levels.md` 列举了需防范的统计缺陷：遗漏缓冲器、反相器或子模块边界模型下游单元；将延迟最差路径误作拓扑级数最深路径；以及 SRAM 宏单元透传级数而非将其截断等。
 
 统计逻辑级数的工程动因在于：Free45 并非最终目标工艺，其绝对 slack 仅反映相对时序紧迫度；而逻辑级数是与工艺库无关的拓扑结构指标，可用于粗略预判迁移至目标工艺后的时序风险（根据待办页面关于 Free45 周期与级数门限向目标工艺换算待推导的说明推断）。
 
@@ -230,12 +230,12 @@ curryGPU 是一个 GPU 项目，硬件部分在 `rtl/` 仓库里。按 的说法
     SRAM macros: 179,268,352 bits = 21,883.3 KiB
     Legacy SRAM area unavailable. Totals include only logic.
 
-怎么读：curry8 配置的 `gpu_top` 映射到 Free45 后，纯逻辑面积约 849 mm$$^2$$，约 6.9 亿个单元、3188 万个触发器；SRAM 共约 21.4 MiB，但因为 Free45 走的是 legacy 模式，**SRAM 面积没有计入**（表里每个 SRAM 的面积都是 0，来源标为 `legacy-unmodeled`）。
+怎么读：curry8 配置的 `gpu_top` 映射到 Free45 后，纯逻辑面积约 849 mm$$^2$$，约 6.9 亿个单元、3188 万个触发器；SRAM 共约 21.4 MiB，但因为 Free45 走的是 legacy 模式，<strong>SRAM 面积没有计入</strong>（表里每个 SRAM 的面积都是 0，来源标为 `legacy-unmodeled`）。
 
 {% hint style="danger" %}
 **常见误区**
 
-849 mm$$^2$$ 为 **45 nm 开放单元库**上的纯逻辑面积，并非该 GPU 在先进目标工艺下的最终芯片面积。工艺微缩后标准单元面积大致按特征尺寸平方比例缩放（仅为粗略量级估算），再叠加 SRAM 宏单元、布线通道余量与 IO 开销方为实际 die 面积，切勿直接与商用量产 GPU die 面积对比。
+849 mm$$^2$$ 为 <strong>45 nm 开放单元库</strong>上的纯逻辑面积，并非该 GPU 在先进目标工艺下的最终芯片面积。工艺微缩后标准单元面积大致按特征尺寸平方比例缩放（仅为粗略量级估算），再叠加 SRAM 宏单元、布线通道余量与 IO 开销方为实际 die 面积，切勿直接与商用量产 GPU die 面积对比。
 
 {% endhint %}
 
@@ -276,7 +276,7 @@ GATE 的四项判据（读 `sta_modules.py`）：`timed`（每个该跑的模块
 
 *图 29.6　2026-12-18 运行中纯逻辑 WNS 为负的模块统计（取自 `sta.txt` 的 without macro paths 小节原始数据；同名不同参数模块仅列一项）*
 
-和张量单元直接相关的是 `tensor_dot_group`：纯逻辑 WNS $$-0.033$$ ns、TNS $$-2.668$$ ns；它也是**逻辑级数超限的主角**：16226 个端点里有 296 个超过 40 级，最深 43 级，超限路径都从一条 lane 内部到同一条 lane 内部，报告举的例子是 `LANE_GEN[0].u_tensor_dot_lane/r2_dual` $$\to$$ `p4_c[8]/D`。图 29.7 是 `sta.txt` 给出的该模块端点级数分布。
+和张量单元直接相关的是 `tensor_dot_group`：纯逻辑 WNS $$-0.033$$ ns、TNS $$-2.668$$ ns；它也是<strong>逻辑级数超限的主角</strong>：16226 个端点里有 296 个超过 40 级，最深 43 级，超限路径都从一条 lane 内部到同一条 lane 内部，报告举的例子是 `LANE_GEN[0].u_tensor_dot_lane/r2_dual` $$\to$$ `p4_c[8]/D`。图 29.7 是 `sta.txt` 给出的该模块端点级数分布。
 
 ![](assets/s8-03-currygpu-case-7.svg)
 
@@ -301,7 +301,7 @@ ASAP7 的标准单元库按单元类别分成好几个 `.lib` 文件。`asap7_li
 
   - 同名的表格模板如果内容不同，后面那个改名为 `<table_name>_<lib_name>`；
 
-  - **去掉 ORFS 的 `platforms/asap7/config.mk` 不使用的单元**：`*x1p*_ASAP7*`、`*xp*_ASAP7*`、`SDF*`、`ICG*`。脚本说明指出：该流程不采用标准单元库自带的 ICG 单元，时钟门控由 `tensor_clk_gate` 的锁存器与与门实现。
+  - <strong>去掉 ORFS 的 `platforms/asap7/config.mk` 不使用的单元</strong>：`*x1p*_ASAP7*`、`*xp*_ASAP7*`、`SDF*`、`ICG*`。脚本说明指出：该流程不采用标准单元库自带的 ICG 单元，时钟门控由 `tensor_clk_gate` 的锁存器与与门实现。
 
 ![](assets/s8-03-currygpu-case-8.svg)
 
@@ -328,7 +328,7 @@ ASAP7 的标准单元库按单元类别分成好几个 `.lib` 文件。`asap7_li
     corners = ["tt_v0p9_25c"]
     flows = ["dc"]
 
-`rtl/` 里是 86 个文件，`.v` 和 `.vh` 平铺在一个目录里，是 `tensor_slice` 及其子模块、头文件的一份快照（抽查 `tensor_dot_lane.v`，与 下的同名文件内容相同）。仓库里没有找到生成这些文件或提交作业的脚本；`tensor_slice_dc_resp.json` 的内容是一个作业服务的回应（`"state": "queued"`，带一个作业号和 `/v1/jobs/...` 形式的状态地址）。所以**推测**这是提交给某个外部 EDA 作业服务的综合任务。
+`rtl/` 里是 86 个文件，`.v` 和 `.vh` 平铺在一个目录里，是 `tensor_slice` 及其子模块、头文件的一份快照（抽查 `tensor_dot_lane.v`，与 下的同名文件内容相同）。仓库里没有找到生成这些文件或提交作业的脚本；`tensor_slice_dc_resp.json` 的内容是一个作业服务的回应（`"state": "queued"`，带一个作业号和 `/v1/jobs/...` 形式的状态地址）。所以<strong>推测</strong>这是提交给某个外部 EDA 作业服务的综合任务。
 
 ![](assets/s8-03-currygpu-case-9.svg)
 
@@ -362,7 +362,7 @@ compile_ultra
            "errors": [], "area_um2": null, "cells": null, "sequential_cells": null,
            "latches": null, "wns_ns": null, "power_mw": null}
 
-也就是说：作业跑了 17400.9 s（约 4 小时 50 分）后被判定超时，DC 没有正常退出（`exit_code` 为 null），**没有产生任何面积、单元数、时序、功耗结果**。
+也就是说：作业跑了 17400.9 s（约 4 小时 50 分）后被判定超时，DC 没有正常退出（`exit_code` 为 null），<strong>没有产生任何面积、单元数、时序、功耗结果</strong>。
 
 ### 超时前 DC 在做什么
 
@@ -370,7 +370,7 @@ compile_ultra
 
 ![](assets/s8-03-currygpu-case-10.svg)
 
-*图 29.10　`tensor_slice` DC 作业的面积进度（数据取自 `dc.log` 进度表，按约 4 分钟间隔抽样；单位按库的面积单位，**推测**为 $$\mu$$m$$^2$$）*
+*图 29.10　`tensor_slice` DC 作业的面积进度（数据取自 `dc.log` 进度表，按约 4 分钟间隔抽样；单位按库的面积单位，<strong>推测</strong>为 $$\mu$$m$$^2$$）*
 
 从日志能读出的事实：
 
@@ -385,7 +385,7 @@ compile_ultra
 {% hint style="danger" %}
 **常见误区**
 
-别把进度表里的数字当结果。进度表是 `compile_ultra` 优化过程中的**中间状态**，面积和 WORST NEG SLACK 都在来回变化（WNS 列有时为 0、有时为上千，单位取决于库的时间单位，本书没有读到库的单位定义，不作解读）。只有 DC 正常结束、执行了 `report_area`、`report_timing` 之后的数字才算数。
+别把进度表里的数字当结果。进度表是 `compile_ultra` 优化过程中的<strong>中间状态</strong>，面积和 WORST NEG SLACK 都在来回变化（WNS 列有时为 0、有时为上千，单位取决于库的时间单位，本书没有读到库的单位定义，不作解读）。只有 DC 正常结束、执行了 `report_area`、`report_timing` 之后的数字才算数。
 
 {% endhint %}
 
@@ -393,26 +393,26 @@ compile_ultra
 
 下面是作者的推测，供读者自己去验证：
 
-1.  **设计大**：一个 `tensor_slice` 里有 64 条点积 lane、1024 个乘法器（按上节的层次推算）。路线 A 在 Free45 上测得每条 lane 自身逻辑约 $$49\,000\,\mu$$m$$^2$$。
+1.  <strong>设计大</strong>：一个 `tensor_slice` 里有 64 条点积 lane、1024 个乘法器（按上节的层次推算）。路线 A 在 Free45 上测得每条 lane 自身逻辑约 $$49\,000\,\mu$$m$$^2$$。
 
-2.  **扁平的 `compile_ultra`**：脚本没有分层次综合，也没有 `set_dont_touch`、分块编译之类的设置，`compile_ultra` 默认会做跨层次的优化（日志里的寄存器合并就跨越了 lane 的边界：`LANE_GEN[6]` 的寄存器被合并到 `GROUP_GEN[1]` 下 `LANE_GEN[0]` 的寄存器）。
+2.  <strong>扁平的 `compile_ultra`</strong>：脚本没有分层次综合，也没有 `set_dont_touch`、分块编译之类的设置，`compile_ultra` 默认会做跨层次的优化（日志里的寄存器合并就跨越了 lane 的边界：`LANE_GEN[6]` 的寄存器被合并到 `GROUP_GEN[1]` 下 `LANE_GEN[0]` 的寄存器）。
 
-3.  **功耗优化**：日志显示开启了功耗优化，最后停在漏电优化阶段。
+3.  <strong>功耗优化</strong>：日志显示开启了功耗优化，最后停在漏电优化阶段。
 
-**一个粗略的交叉检查（推测）**：Free45 上和张量相关的几个模块类型（表 29.4）的自身逻辑加起来，除以 32 个 slice，约为 7.9 mm$$^2$$（这是下限，因为表只列了前 30 种模块类型）。45 nm 到 28 nm，按线宽平方粗估面积缩小约 $$(45/28)^2 \approx 2.6$$ 倍，得到约 3 mm$$^2$$。DC 进度表最后的 AREA 约 $$2.0 \times 10^6$$，若单位是 $$\mu$$m$$^2$$ 就是 2.0 mm$$^2$$。两者处于同一数量级，表明 DC 优化中途的面积数据量级合理，但仍不可替代正常收敛后的最终面积报告。
+<strong>一个粗略的交叉检查（推测）</strong>：Free45 上和张量相关的几个模块类型（表 29.4）的自身逻辑加起来，除以 32 个 slice，约为 7.9 mm$$^2$$（这是下限，因为表只列了前 30 种模块类型）。45 nm 到 28 nm，按线宽平方粗估面积缩小约 $$(45/28)^2 \approx 2.6$$ 倍，得到约 3 mm$$^2$$。DC 进度表最后的 AREA 约 $$2.0 \times 10^6$$，若单位是 $$\mu$$m$$^2$$ 就是 2.0 mm$$^2$$。两者处于同一数量级，表明 DC 优化中途的面积数据量级合理，但仍不可替代正常收敛后的最终面积报告。
 
-这次超时给出的经验是：对大模块，**先在小模块上把流程调通、量出时间，再逐级放大**。这正是下一节练习路线的思路。
+这次超时给出的经验是：对大模块，<strong>先在小模块上把流程调通、量出时间，再逐级放大</strong>。这正是下一节练习路线的思路。
 
 ## 真实案例
 
 {% hint style="info" %}
 **案例：Vortex 开源 GPU——先综合一个小配置**
 
-Vortex 是佐治亚理工学院等团队开发的开源 RISC-V GPGPU，在 MICRO 2021 发表（*Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics*）。它主要实现在 FPGA 上，但论文提到：在开发早期，他们用一个 15 nm 的教学单元库综合了一个单核、8 个 wavefront、每波前 4 个线程的小配置，得到一个 300 MHz、46.8 mW 的设计。
+Vortex 是佐治亚理工学院等团队开发的开源 RISC-V GPGPU，在 MICRO 2021 发表（<em>Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics</em>）。它主要实现在 FPGA 上，但论文提到：在开发早期，他们用一个 15 nm 的教学单元库综合了一个单核、8 个 wavefront、每波前 4 个线程的小配置，得到一个 300 MHz、46.8 mW 的设计。
 
-对 curryGPU 的启示：GPU 架构高度依赖同构计算单元的大规模复制。评估后端可行性时，**应优先选取最小可复制基元**（如 Vortex 的单核小配置或 curryGPU 的单条 `tensor_dot_lane`）摸清综合耗时、时序与面积特征，再向全模块外推；若直接对整个 `tensor_slice` 或整芯执行扁平综合，极易如路线 C 般长时间阻塞并超时。
+对 curryGPU 的启示：GPU 架构高度依赖同构计算单元的大规模复制。评估后端可行性时，<strong>应优先选取最小可复制基元</strong>（如 Vortex 的单核小配置或 curryGPU 的单条 `tensor_dot_lane`）摸清综合耗时、时序与面积特征，再向全模块外推；若直接对整个 `tensor_slice` 或整芯执行扁平综合，极易如路线 C 般长时间阻塞并超时。
 
-来源：B. Tine 等，*Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics*，MICRO 2021（arXiv:2110.10857；论文 PDF 亦见 <https://vortex.cc.gatech.edu/>）。
+来源：B. Tine 等，<em>Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics</em>，MICRO 2021（arXiv:2110.10857；论文 PDF 亦见 <https://vortex.cc.gatech.edu/>）。
 
 {% endhint %}
 
@@ -421,7 +421,7 @@ Vortex 是佐治亚理工学院等团队开发的开源 RISC-V GPGPU，在 MICRO
 
 香山是中国科学院计算技术研究所等单位开发的开源高性能 RISC-V 处理器。第一代雁栖湖面向 28 nm 工艺，2021 年 7 月流片，单核 1.3 GHz；第二代南湖面向 14 nm 工艺，双核，目标频率 2 GHz。团队在 MICRO 2022 发表了《Towards Developing High Performance RISC-V Processors Using Agile Methodology》，介绍他们的敏捷开发方法，并保持大约六个月一轮（含流片）的微架构迭代节奏。
 
-对 curryGPU 的启示：RTL 处于高频演进阶段时，后端评估必须**全自动化、高频执行并设置明确的回归门禁**。curryGPU 将 Free45 综合与分模块 STA 接入 CI 的 synth 阶段，并以 GATE 判据严格卡控 WNS 与逻辑级数，正是这一工程实践的体现——如前文 11 月通过而 12 月触发失败的回归检测，能够第一时间暴露 RTL 改动引起的时序退化。
+对 curryGPU 的启示：RTL 处于高频演进阶段时，后端评估必须<strong>全自动化、高频执行并设置明确的回归门禁</strong>。curryGPU 将 Free45 综合与分模块 STA 接入 CI 的 synth 阶段，并以 GATE 判据严格卡控 WNS 与逻辑级数，正是这一工程实践的体现——如前文 11 月通过而 12 月触发失败的回归检测，能够第一时间暴露 RTL 改动引起的时序退化。
 
 来源：香山官方文档 <https://xiangshan-doc.readthedocs.io>；The Register 2021 年 7 月、12 月的相关报道；Hot Chips 2024 香山报告。
 
@@ -508,11 +508,11 @@ make DESIGN_CONFIG=./designs/asap7/tensor_dot_lane/config.mk
 
 几个预先要想到的问题：
 
-  - **IO 太多**：数一下端口宽度，输入 3622 位、输出 35 位，一共 3657 个 IO 位。单元面积不大、IO 很多的模块，die 周长可能放不下这么多引脚（引脚受限）。如果引脚摆放（`3_2_place_iop`）报错，可以降低 `CORE_UTILIZATION`，或者用 `DIE_AREA`/`CORE_AREA` 直接指定一个更大的 die。真实芯片里 lane 不会单独有引脚，这只是单独练习时的人为问题。
+  - <strong>IO 太多</strong>：数一下端口宽度，输入 3622 位、输出 35 位，一共 3657 个 IO 位。单元面积不大、IO 很多的模块，die 周长可能放不下这么多引脚（引脚受限）。如果引脚摆放（`3_2_place_iop`）报错，可以降低 `CORE_UTILIZATION`，或者用 `DIE_AREA`/`CORE_AREA` 直接指定一个更大的 die。真实芯片里 lane 不会单独有引脚，这只是单独练习时的人为问题。
 
-  - **和项目结果对照**：先只跑到 `synth`，看 `synth_stat.txt` 的面积和单元数，再和项目路线 B（`make asap7-synth`，如果你能跑的话）的结果比。两者都用 Yosys、都去掉了相同的 dont-use 单元，但综合脚本不同，数字不会完全一样。
+  - <strong>和项目结果对照</strong>：先只跑到 `synth`，看 `synth_stat.txt` 的面积和单元数，再和项目路线 B（`make asap7-synth`，如果你能跑的话）的结果比。两者都用 Yosys、都去掉了相同的 dont-use 单元，但综合脚本不同，数字不会完全一样。
 
-  - **时序**：项目在 Free45、1.25 ns 下发现 lane 内部有 40 级以上的路径。asap7 快得多，1250 ps 下可能轻松满足；那就把周期逐步收紧到项目 ASAP7 路线的默认值 500 ps，看看哪里先违例、违例路径是不是同一条（`r2_dual` $$\to$$ `p4_c`）。
+  - <strong>时序</strong>：项目在 Free45、1.25 ns 下发现 lane 内部有 40 级以上的路径。asap7 快得多，1250 ps 下可能轻松满足；那就把周期逐步收紧到项目 ASAP7 路线的默认值 500 ps，看看哪里先违例、违例路径是不是同一条（`r2_dual` $$\to$$ `p4_c`）。
 
 ### 第 3 级：tensor\_dot\_group
 
@@ -524,27 +524,27 @@ make DESIGN_CONFIG=./designs/asap7/tensor_dot_lane/config.mk
 
 ### 第 5 级：tensor\_slice
 
-到这一级，先**只做综合**，记录 Yosys 的时间和内存；如果综合本身就要很久，考虑 ORFS 的层次化选项（`SYNTH_HIERARCHICAL`）或者把 `tensor_dot_core` 先做成一个硬宏（hard macro）再在上层摆放——这是大芯片常用的层次化物理设计方法。无论用哪个工具，都应该给每一级设一个超时，并在超时前保存中间结果。
+到这一级，先<strong>只做综合</strong>，记录 Yosys 的时间和内存；如果综合本身就要很久，考虑 ORFS 的层次化选项（`SYNTH_HIERARCHICAL`）或者把 `tensor_dot_core` 先做成一个硬宏（hard macro）再在上层摆放——这是大芯片常用的层次化物理设计方法。无论用哪个工具，都应该给每一级设一个超时，并在超时前保存中间结果。
 
 {% hint style="warning" %}
 **关键点**
 
-该分级练习路线的核心目标并非单纯跑通 `tensor_slice`，而是**逐级采集关键基准数据**（单元数、运行时间、峰值内存与 WNS），从而在启动大规模模块前精准外推耗时与瓶颈。若路线 C 的 DC 作业预先具备 lane 与 group 的规模标定数据，即可提前预判 1.25 ns 约束下扁平 `compile_ultra` 的计算复杂度风险。
+该分级练习路线的核心目标并非单纯跑通 `tensor_slice`，而是<strong>逐级采集关键基准数据</strong>（单元数、运行时间、峰值内存与 WNS），从而在启动大规模模块前精准外推耗时与瓶颈。若路线 C 的 DC 作业预先具备 lane 与 group 的规模标定数据，即可提前预判 1.25 ns 约束下扁平 `compile_ultra` 的计算复杂度风险。
 
 {% endhint %}
 
 {% hint style="danger" %}
 **常见误区**
 
-  - **误区 1：Free45 上 WNS 为负，说明 800 MHz 在 28 nm 上也做不到。** Free45 为 45 nm 开放单元库，速度慢于 28 nm 商用库；且项目自身亦尚未标定 Free45 门限与目标工艺的换算关系。
+  - <strong>误区 1：Free45 上 WNS 为负，说明 800 MHz 在 28 nm 上也做不到。</strong> Free45 为 45 nm 开放单元库，速度慢于 28 nm 商用库；且项目自身亦尚未标定 Free45 门限与目标工艺的换算关系。
 
-  - **误区 2：849 mm$$^2$$ 即最终芯片面积。** 该数值仅为 Free45 下不含 SRAM 的纯逻辑单元面积。
+  - <strong>误区 2：849 mm$$^2$$ 即最终芯片面积。</strong> 该数值仅为 Free45 下不含 SRAM 的纯逻辑单元面积。
 
-  - **误区 3：DC 超时等同于 RTL 功能错误。** 超时仅反映当前规模、扁平综合选项与算力配置超出时间上限，日志中并无语法或综合报错（`errors` 为空）。
+  - <strong>误区 3：DC 超时等同于 RTL 功能错误。</strong> 超时仅反映当前规模、扁平综合选项与算力配置超出时间上限，日志中并无语法或综合报错（`errors` 为空）。
 
-  - **误区 4：进度表中的面积数值即最终结果。** 进度表仅记录优化过程中的中间瞬态值。
+  - <strong>误区 4：进度表中的面积数值即最终结果。</strong> 进度表仅记录优化过程中的中间瞬态值。
 
-  - **误区 5：项目流程与 ORFS 相互孤立，无法交叉验证。** 两者同源基于 Yosys 与 OpenSTA，且 ASAP7 的 dont-use 单元清单完全一致，可在小模块上直接交叉比对。
+  - <strong>误区 5：项目流程与 ORFS 相互孤立，无法交叉验证。</strong> 两者同源基于 Yosys 与 OpenSTA，且 ASAP7 的 dont-use 单元清单完全一致，可在小模块上直接交叉比对。
 
 {% endhint %}
 
@@ -579,17 +579,17 @@ make DESIGN_CONFIG=./designs/asap7/tensor_dot_lane/config.mk
 
 ## 练习答案与讲解
 
-1.  **答**：
+1.  <strong>答</strong>：
     
-      - **好处**：每个模块单独分析时，不需要知道它在上层的环境，约束简单统一，可以全自动地对几千个模块批量跑。端口延迟为 0 相当于把整个周期都给模块内部，模块内部的寄存器到寄存器路径检查不受影响。
+      - <strong>好处</strong>：每个模块单独分析时，不需要知道它在上层的环境，约束简单统一，可以全自动地对几千个模块批量跑。端口延迟为 0 相当于把整个周期都给模块内部，模块内部的寄存器到寄存器路径检查不受影响。
     
-      - **风险**：跨模块的路径（从一个模块的寄存器出发，经过本模块的输出端口，到另一个模块的寄存器）在单个模块里只算了一部分，单看任何一个模块都可能显得没问题，合起来却超时。
+      - <strong>风险</strong>：跨模块的路径（从一个模块的寄存器出发，经过本模块的输出端口，到另一个模块的寄存器）在单个模块里只算了一部分，单看任何一个模块都可能显得没问题，合起来却超时。
     
-      - **弥补**：父模块那一级的运行把子模块替换成边界时序模型，模型包含端口到内部寄存器与内部寄存器到端口的时序弧，跨模块路径即在父模块层级被完整计算。`sta.txt` 中 `sm_top` 的违例路径 `u_smem_bank_top/... -> u_lsu_top/...` 即由此检出。此外，层次化缓冲步骤专门消除了子模块内部负载对父模块不可见的盲区。
+      - <strong>弥补</strong>：父模块那一级的运行把子模块替换成边界时序模型，模型包含端口到内部寄存器与内部寄存器到端口的时序弧，跨模块路径即在父模块层级被完整计算。`sta.txt` 中 `sm_top` 的违例路径 `u_smem_bank_top/... -> u_lsu_top/...` 即由此检出。此外，层次化缓冲步骤专门消除了子模块内部负载对父模块不可见的盲区。
 
-2.  **答**：need $$=$$ 周期 $$-$$ WNS $$= 1.25 - (-0.131) = 1.381$$ ns。含义是：仅针对本次运行的最差路径，时钟周期至少须放宽至 1.381 ns 方可消除违例，对应最高频率约 $$1/1.381 \approx 724$$ MHz。表中 WNS 为正的行，其所需最小周期小于 1.25 ns，表明尚有正裕量。按所需周期排序可直接量化各模块距离目标频率的差距。
+2.  <strong>答</strong>：need $$=$$ 周期 $$-$$ WNS $$= 1.25 - (-0.131) = 1.381$$ ns。含义是：仅针对本次运行的最差路径，时钟周期至少须放宽至 1.381 ns 方可消除违例，对应最高频率约 $$1/1.381 \approx 724$$ MHz。表中 WNS 为正的行，其所需最小周期小于 1.25 ns，表明尚有正裕量。按所需周期排序可直接量化各模块距离目标频率的差距。
 
-3.  **答**：每个 slice 的乘法器数：$$32768 / 32 = 1024$$ 个；每个的自身逻辑约 $$44.218\,\text{mm}^2 / 32768 \approx 1349\,\mu\text{m}^2$$。所以一个 slice 里乘法器自身逻辑约 
+3.  <strong>答</strong>：每个 slice 的乘法器数：$$32768 / 32 = 1024$$ 个；每个的自身逻辑约 $$44.218\,\text{mm}^2 / 32768 \approx 1349\,\mu\text{m}^2$$。所以一个 slice 里乘法器自身逻辑约 
     
     $$
     1024 \times 1349\,\mu\text{m}^2 \approx 1.38\,\text{mm}^2
@@ -598,23 +598,23 @@ make DESIGN_CONFIG=./designs/asap7/tensor_dot_lane/config.mk
 
      （等价算法：$$44.218 / 32 \approx 1.38\,\text{mm}^2$$。）
     
-    同一 slice 里 lane 的**自身**逻辑：$$100.393 / 32 \approx 3.14\,\text{mm}^2$$。比例约 $$1.38 / 3.14 \approx 44\%$$。
+    同一 slice 里 lane 的<strong>自身</strong>逻辑：$$100.393 / 32 \approx 3.14\,\text{mm}^2$$。比例约 $$1.38 / 3.14 \approx 44\%$$。
     
     注意自身逻辑面积口径不含子模块，故 lane 的 3.14 mm$$^2$$ 未计入乘法器；若需统计 lane 含乘法器与加法树在内的总面积，须累加各子模块面积。阅读面积报告时务必区分自身面积（self）与含层次总面积（inclusive）两种口径。
 
-4.  **答**：分模块 STA 对 `rst_ni` 设了 `set_false_path -from [get_ports rst_ni]`，复位端口出发的路径不检查；DC 脚本里没有这句，`rst_ni` 被当成普通数据输入，带 0.2 ns 的输入延迟，到所有寄存器复位端的路径都要在 1.25 ns 内满足。
+4.  <strong>答</strong>：分模块 STA 对 `rst_ni` 设了 `set_false_path -from [get_ports rst_ni]`，复位端口出发的路径不检查；DC 脚本里没有这句，`rst_ni` 被当成普通数据输入，带 0.2 ns 的输入延迟，到所有寄存器复位端的路径都要在 1.25 ns 内满足。
     
     可能的影响（推测）：复位通常扇出极大，在设计里连到成千上万个触发器。DC 会把它当成时序关键路径，插大量缓冲器去满足时序，增加面积和运行时间。复位的时序一般由专门的复位同步和复位树来处理（《签核时序与 ECO》一章提到的复位相关检查），不应该在普通数据路径约束里顺带检查。这是否是这次超时的原因之一，需要对比实验才能确认，本书不下结论。
 
-5.  **答**：
+5.  <strong>答</strong>：
     
-    1.  **降低 `CORE_UTILIZATION`**，比如从 40 降到 15。core 面积按 $$1/\text{利用率}$$ 变大，周长按 $$1/\sqrt{\text{利用率}}$$ 变长，能放的引脚就多了。代价是 die 变大、单元摊得更开（可配合调 `PLACE_DENSITY`）。
+    1.  <strong>降低 `CORE_UTILIZATION`</strong>，比如从 40 降到 15。core 面积按 $$1/\text{利用率}$$ 变大，周长按 $$1/\sqrt{\text{利用率}}$$ 变长，能放的引脚就多了。代价是 die 变大、单元摊得更开（可配合调 `PLACE_DENSITY`）。
     
-    2.  **直接指定 `DIE_AREA` 和 `CORE_AREA`**（左下角和右上角坐标，单位 $$\mu$$m），例如做一个又宽又扁的 die，让周长足够放下 3657 个引脚。这样 die 的大小由引脚决定，而不是由单元面积决定。
+    2.  <strong>直接指定 `DIE_AREA` 和 `CORE_AREA`</strong>（左下角和右上角坐标，单位 $$\mu$$m），例如做一个又宽又扁的 die，让周长足够放下 3657 个引脚。这样 die 的大小由引脚决定，而不是由单元面积决定。
     
     两种方法都只是为了单独练习这个模块；在真实芯片里，lane 埋在 group 里面，没有自己的引脚，不存在这个问题。
 
-6.  **答**：从 lane 到 group，单元数 $$\times 8$$，时间 $$\times 10$$，说明运行时间增长比单元数略快。设时间 $$\propto (\text{单元数})^k$$，则 $$8^k = 10$$，$$k = \ln 10 / \ln 8 \approx 1.11$$。core 是 group 的 8 倍，估计时间 $$\approx 30 \times 8^{1.11} \approx 30 \times 10 = 300$$ 分钟，约 5 小时。
+6.  <strong>答</strong>：从 lane 到 group，单元数 $$\times 8$$，时间 $$\times 10$$，说明运行时间增长比单元数略快。设时间 $$\propto (\text{单元数})^k$$，则 $$8^k = 10$$，$$k = \ln 10 / \ln 8 \approx 1.11$$。core 是 group 的 8 倍，估计时间 $$\approx 30 \times 8^{1.11} \approx 30 \times 10 = 300$$ 分钟，约 5 小时。
     
     局限：(1) 只有两个数据点，拟合的指数很不可靠；(2) core 里不只是 lane 的复制，还有解码器、时钟门控、控制逻辑，单元构成不同；(3) 内存可能先成为瓶颈，一旦用到交换分区时间会陡增；(4) 不同工具（Yosys、DC）、不同选项（扁平还是层次化）的增长规律完全不同。因此该外推值仅用于战略决策——5 小时量级已表明应切换为层次化综合，而不应用于精确工期排期。
 
@@ -624,7 +624,7 @@ make DESIGN_CONFIG=./designs/asap7/tensor_dot_lane/config.mk
 
   - ORFS 的层次化流程和大设计技巧：ORFS 文档中的 Tips on Building Large Designs 页面（<https://openroad-flow-scripts.readthedocs.io/>）。
 
-  - B. Tine 等，*Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics*，MICRO 2021，arXiv:2110.10857。
+  - B. Tine 等，<em>Vortex: Extending the RISC-V ISA for GPGPU and 3D-Graphics</em>，MICRO 2021，arXiv:2110.10857。
 
   - 香山处理器文档：<https://xiangshan-doc.readthedocs.io>。
 

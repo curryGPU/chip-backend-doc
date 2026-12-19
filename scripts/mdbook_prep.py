@@ -16,7 +16,9 @@ language = "zh-CN"
 src = "src"
 
 [output.html]
-additional-css = ["hint.css"]
+default-theme = "light"
+preferred-dark-theme = "coal"
+additional-css = ["custom.css"]
 additional-js = ["katex-init.js"]
 git-repository-url = "https://github.com/curryGPU/chip-backend-doc"
 """
@@ -29,7 +31,11 @@ KATEX_INIT = """window.addEventListener('load', () => {
   });
 });
 """
-HINT_CSS = """.hint { border-left: 4px solid; border-radius: 4px; padding: 0.2em 1em; margin: 1em 0; }
+CUSTOM_CSS = """/* 主题只保留亮/暗两种 */
+#rust, #navy, #ayu { display: none; }
+/* 暗色主题：线稿 SVG 反色（保持色相），照片不动 */
+.coal img[src$=".svg"] { filter: invert(0.88) hue-rotate(180deg); }
+.hint { border-left: 4px solid; border-radius: 4px; padding: 0.2em 1em; margin: 1em 0; }
 .hint-info { border-color: #3884ff; background: rgba(56,132,255,.08); }
 .hint-success { border-color: #26cb7c; background: rgba(38,203,124,.08); }
 .hint-warning { border-color: #f7a000; background: rgba(247,160,0,.08); }
@@ -75,7 +81,7 @@ def main(src, dst):
     (dst / "theme").mkdir()
     (dst / "theme" / "head.hbs").write_text(HEAD)
     (dst / "katex-init.js").write_text(KATEX_INIT)
-    (dst / "hint.css").write_text(HINT_CSS)
+    (dst / "custom.css").write_text(CUSTOM_CSS)
 
 
 if __name__ == "__main__":

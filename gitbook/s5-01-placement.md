@@ -11,17 +11,17 @@
 
 {% endhint %}
 
-floorplan 完成后，芯片宏单元位置、电源网络（PDN）、标准单元行（row）与井接触单元（tap cell）均已确定。core 区域剩余的标准单元行需容纳 $$10^4 \sim 10^7$$ 个标准单元。**标准单元布局**（placement）在满足面积密度、电源轨对齐及可布线性约束的前提下，为每个标准单元分配精确的物理坐标与朝向，同时优化线长、时序、拥塞与功耗。
+floorplan 完成后，芯片宏单元位置、电源网络（PDN）、标准单元行（row）与井接触单元（tap cell）均已确定。core 区域剩余的标准单元行需容纳 $$10^4 \sim 10^7$$ 个标准单元。<strong>标准单元布局</strong>（placement）在满足面积密度、电源轨对齐及可布线性约束的前提下，为每个标准单元分配精确的物理坐标与朝向，同时优化线长、时序、拥塞与功耗。
 
 ## 标准单元布局的三阶段流程
 
 大规模布局问题无法通过单步离散搜索求解，主流 EDA 工具将其拆分为连续近似、离散约束投影与局部组合优化三个阶段：
 
-1.  **全局布局（global placement）**：将标准单元视作连续平面上的矩形块，坐标 $$(x_i, y_i) \in \mathbb{R}^2$$ 连续可调，允许单元之间暂时重叠且不必对齐单元行，通过数值优化最小化总线长并控制局部面积密度。
+1.  <strong>全局布局（global placement）</strong>：将标准单元视作连续平面上的矩形块，坐标 $$(x_i, y_i) \in \mathbb{R}^2$$ 连续可调，允许单元之间暂时重叠且不必对齐单元行，通过数值优化最小化总线长并控制局部面积密度。
 
-2.  **合法化（legalization）**：将全局布局结果投影至离散合法位置，强制每个单元与标准单元行对齐、满足电源轨方向匹配、对齐制造网格 site，并消除所有单元与宏单元/阻挡区之间的重叠，同时最小化总位移 $$\sum_i (|x_i - x_i'| + |y_i - y_i'|)$$。
+2.  <strong>合法化（legalization）</strong>：将全局布局结果投影至离散合法位置，强制每个单元与标准单元行对齐、满足电源轨方向匹配、对齐制造网格 site，并消除所有单元与宏单元/阻挡区之间的重叠，同时最小化总位移 $$\sum_i (|x_i - x_i'| + |y_i - y_i'|)$$。
 
-3.  **详细布局（detailed placement）**：在合法化基础上保持零重叠，通过局部窗口内相邻单元互换、行内平移和镜像翻转进一步压缩线长并改善引脚接入条件（pin access）。
+3.  <strong>详细布局（detailed placement）</strong>：在合法化基础上保持零重叠，通过局部窗口内相邻单元互换、行内平移和镜像翻转进一步压缩线长并改善引脚接入条件（pin access）。
 
 ![](assets/s5-01-placement-1.svg)
 
@@ -31,17 +31,17 @@ floorplan 完成后，芯片宏单元位置、电源网络（PDN）、标准单�
 
 ### 线长作为基础目标的物理依据
 
-在时序、拥塞与功耗的多目标协同优化中，**最小化总互连线长**是布局阶段最基础的代理目标，原因有三：
+在时序、拥塞与功耗的多目标协同优化中，<strong>最小化总互连线长</strong>是布局阶段最基础的代理目标，原因有三：
 
-  - **RC 延迟**：导线电阻 $$R$$ 与对地/耦合电容 $$C$$ 均随线长增长，短线直接降低互连延迟与信号转换时间（slew）；
+  - <strong>RC 延迟</strong>：导线电阻 $$R$$ 与对地/耦合电容 $$C$$ 均随线长增长，短线直接降低互连延迟与信号转换时间（slew）；
 
-  - **布线资源**：单根线网占用轨道更少，降低全局布线需求与拥塞风险；
+  - <strong>布线资源</strong>：单根线网占用轨道更少，降低全局布线需求与拥塞风险；
 
-  - **动态功耗**：导线电容越小，信号翻转时的充放电功耗 $$P = \alpha C V^2 f$$ 越低。
+  - <strong>动态功耗</strong>：导线电容越小，信号翻转时的充放电功耗 $$P = \alpha C V^2 f$$ 越低。
 
 ### 半周长线长 HPWL
 
-布局阶段尚无真实布线几何形状，工具采用**半周长线长**（half-perimeter wirelength，HPWL）估算线网 $$e$$ 的长度：取包含该线网所有引脚的最小轴对齐外接矩形，其宽与高之和即为 HPWL： 
+布局阶段尚无真实布线几何形状，工具采用<strong>半周长线长</strong>（half-perimeter wirelength，HPWL）估算线网 $$e$$ 的长度：取包含该线网所有引脚的最小轴对齐外接矩形，其宽与高之和即为 HPWL： 
 
 $$
 \text{HPWL}(e) = \left(\max_{p \in e} x_p - \min_{p \in e} x_p\right) + \left(\max_{p \in e} y_p - \min_{p \in e} y_p\right)
@@ -62,9 +62,9 @@ $$
 | 方案 1 | (0,0) | (8,0) | (4,3) |
 | 方案 2 | (0,0) | (4,0) | (8,0) |
 
-  - **方案 1**：$$\text{HPWL}(\text{net1}) = 8$$，$$\text{HPWL}(\text{net2}) = |8-4| + |0-3| = 7$$，$$\text{HPWL}(\text{net3}) = 8 + 3 = 11$$，总 $$\text{HPWL} = 26$$。
+  - <strong>方案 1</strong>：$$\text{HPWL}(\text{net1}) = 8$$，$$\text{HPWL}(\text{net2}) = |8-4| + |0-3| = 7$$，$$\text{HPWL}(\text{net3}) = 8 + 3 = 11$$，总 $$\text{HPWL} = 26$$。
 
-  - **方案 2**：$$\text{HPWL}(\text{net1}) = 4$$，$$\text{HPWL}(\text{net2}) = 4$$，$$\text{HPWL}(\text{net3}) = 8$$，总 $$\text{HPWL} = 16$$。
+  - <strong>方案 2</strong>：$$\text{HPWL}(\text{net1}) = 4$$，$$\text{HPWL}(\text{net2}) = 4$$，$$\text{HPWL}(\text{net3}) = 8$$，总 $$\text{HPWL} = 16$$。
 
 将连接度最高的中间节点 B 置于 A、C 之间，总 HPWL 下降了 $$38.5\%$$。
 
@@ -78,7 +78,7 @@ $$
 \min_{\mathbf{x}, \mathbf{y}} \; \sum_{e \in E} w_e \, W_{\text{WA}}(e; \mathbf{x}, \mathbf{y}) \;+\; \lambda \sum_{i} q_i \, \phi(x_i, y_i)
 $$
 
- 其中第一项是加权光滑线长，其负梯度 $$\mathbf{F}_{\text{wire}} = -\nabla W_{\text{WA}}$$ 产生将互连引脚拉近的**线长吸引力**；第二项来自 OpenROAD `gpl` 所采用的 **ePlace / RePlAce 静电学模型**：将每个单元的面积视作带电量 $$q_i$$，根据局部面积密度分布 $$\rho(x,y)$$ 求解二维泊松方程 $$\nabla^2 \phi(x,y) = -\rho(x,y)$$（通过快速傅里叶变换 FFT 高效求解），电势梯度产生的**密度排斥力** $$\mathbf{F}_{\text{dens}} = -q_i \nabla \phi$$ 将单元从高密度区域推向低密度空白区。通过 Nesterov 加速梯度法逐步增大密度惩罚系数 $$\lambda$$ 并迭代更新坐标，系统在力平衡下收敛至线长较短且局部密度达标的分布。
+ 其中第一项是加权光滑线长，其负梯度 $$\mathbf{F}_{\text{wire}} = -\nabla W_{\text{WA}}$$ 产生将互连引脚拉近的<strong>线长吸引力</strong>；第二项来自 OpenROAD `gpl` 所采用的 <strong>ePlace / RePlAce 静电学模型</strong>：将每个单元的面积视作带电量 $$q_i$$，根据局部面积密度分布 $$\rho(x,y)$$ 求解二维泊松方程 $$\nabla^2 \phi(x,y) = -\rho(x,y)$$（通过快速傅里叶变换 FFT 高效求解），电势梯度产生的<strong>密度排斥力</strong> $$\mathbf{F}_{\text{dens}} = -q_i \nabla \phi$$ 将单元从高密度区域推向低密度空白区。通过 Nesterov 加速梯度法逐步增大密度惩罚系数 $$\lambda$$ 并迭代更新坐标，系统在力平衡下收敛至线长较短且局部密度达标的分布。
 
 ![](assets/s5-01-placement-3.svg)
 
@@ -86,7 +86,7 @@ $$
 
 ### 箱子密度与溢出率
 
-为量化局部拥挤度，工具将 core 区域划分为均匀网格**箱子**（bin），定义箱子 $$b$$ 的面积密度与设计目标密度 $$\rho_t$$： 
+为量化局部拥挤度，工具将 core 区域划分为均匀网格<strong>箱子</strong>（bin），定义箱子 $$b$$ 的面积密度与设计目标密度 $$\rho_t$$： 
 
 $$
 \rho_b = \frac{A_{\text{cell}, b}}{A_{\text{bin}, b}}, \qquad
@@ -95,7 +95,7 @@ $$
 
  当全局溢出率降至停止阈值以下时，全局布局结束。OpenROAD `global_placement` 默认目标密度 `-density 0.7`、停止条件 `-overflow 0.1`。
 
-**例 1**：某区域含 4 个面积均为 $$100\ \text{µm}^2$$ 的箱子，$$\rho_t = 0.7$$（单箱面积上限 $$70\ \text{µm}^2$$）。各箱当前单元面积如图所示：
+<strong>例 1</strong>：某区域含 4 个面积均为 $$100\ \text{µm}^2$$ 的箱子，$$\rho_t = 0.7$$（单箱面积上限 $$70\ \text{µm}^2$$）。各箱当前单元面积如图所示：
 
 ![](assets/s5-01-placement-4.svg)
 
@@ -104,7 +104,7 @@ $$
 {% hint style="warning" %}
 **关键点**
 
-目标密度 $$\rho_t$$ 权衡线长与可布线性：$$\rho_t$$ 越低，单元分散、布线宽松但线长增加；$$\rho_t$$ 越高，线长越短但易拥塞且缺乏缓冲器插入空间（ORFS sky130hd 默认 `PLACE_DENSITY = 0.60`）。注意 $$\rho_t$$ 为**局部上限**，floorplan 的 core 利用率 $$U_{\text{core}}$$ 为**全局均值**，必须满足 $$\rho_t \ge U_{\text{core}}$$，否则无解。
+目标密度 $$\rho_t$$ 权衡线长与可布线性：$$\rho_t$$ 越低，单元分散、布线宽松但线长增加；$$\rho_t$$ 越高，线长越短但易拥塞且缺乏缓冲器插入空间（ORFS sky130hd 默认 `PLACE_DENSITY = 0.60`）。注意 $$\rho_t$$ 为<strong>局部上限</strong>，floorplan 的 core 利用率 $$U_{\text{core}}$$ 为<strong>全局均值</strong>，必须满足 $$\rho_t \ge U_{\text{core}}$$，否则无解。
 
 {% endhint %}
 
@@ -112,27 +112,27 @@ $$
 
 合法化将连续坐标投影到制造约束集合上，必须满足以下硬约束：
 
-  - **行与电源轨对齐**：单元下边界紧贴标准单元行，且方向（N/FN/S/FS）与该行一致，保证 VDD/VSS 电源轨及 N-well/P-well 连续；
+  - <strong>行与电源轨对齐</strong>：单元下边界紧贴标准单元行，且方向（N/FN/S/FS）与该行一致，保证 VDD/VSS 电源轨及 N-well/P-well 连续；
 
-  - **site 对齐**：单元左边界落在标准单元行的离散 site 网格上；
+  - <strong>site 对齐</strong>：单元左边界落在标准单元行的离散 site 网格上；
 
-  - **零重叠**：不得与其它标准单元、宏单元 halo 或硬布局阻挡区（placement blockage）重叠。
+  - <strong>零重叠</strong>：不得与其它标准单元、宏单元 halo 或硬布局阻挡区（placement blockage）重叠。
 
 合法化须最小化单元位移以保持全局布局的线长与时序解质量，OpenROAD `detailed_placement` 通过参数 `-max_displacement` 限制单单元最大允许位移。
 
-随后的**详细布局**在合法位置空间内执行局部优化：同/邻行单元交换、行内平移、单元水平镜像翻转（使引脚朝向高扇出或关键连接端），在不破坏合法性的前提下再降低数个百分点的线长。OpenROAD 中对应 `improve_placement`（局部优化）与 `optimize_mirroring`（镜像翻转），最终由 `check_placement` 验证零重叠与全部合法性规则。
+随后的<strong>详细布局</strong>在合法位置空间内执行局部优化：同/邻行单元交换、行内平移、单元水平镜像翻转（使引脚朝向高扇出或关键连接端），在不破坏合法性的前提下再降低数个百分点的线长。OpenROAD 中对应 `improve_placement`（局部优化）与 `optimize_mirroring`（镜像翻转），最终由 `check_placement` 验证零重叠与全部合法性规则。
 
 ## 密度与布线拥塞
 
 ### GCell 容量与拥塞热力图
 
-芯片布线资源按网格划分为**全局布线单元**（GCell）。每条 GCell 边界在各金属层上的可用布线轨道数构成**容量**（capacity），穿过该边界的连线数为**需求**（demand）： 
+芯片布线资源按网格划分为<strong>全局布线单元</strong>（GCell）。每条 GCell 边界在各金属层上的可用布线轨道数构成<strong>容量</strong>（capacity），穿过该边界的连线数为<strong>需求</strong>（demand）： 
 
 $$
 \text{拥塞率} = \frac{\text{需求}}{\text{容量}}
 $$
 
- 比值大于 1 即发生**溢出**（overflow），迫使布线器绕远路甚至产生短路/开路 DRC 违例。布局阶段通过快速全局布线估算生成**拥塞热力图**（congestion map，图 20.4）。
+ 比值大于 1 即发生<strong>溢出</strong>（overflow），迫使布线器绕远路甚至产生短路/开路 DRC 违例。布局阶段通过快速全局布线估算生成<strong>拥塞热力图</strong>（congestion map，图 20.4）。
 
 ![](assets/s5-01-congestion.svg)
 
@@ -140,7 +140,7 @@ $$
 
 ### 低密度仍发生拥塞的机理
 
-局部面积密度低并不保证不拥塞，拥塞主要由**局部互连需求与引脚接入密度**决定：
+局部面积密度低并不保证不拥塞，拥塞主要由<strong>局部互连需求与引脚接入密度</strong>决定：
 
   - 大位宽多路选择器阵列（如 32:1 MUX）：单元总面积不大，但扇入多、跨位交叉连线密集；
 
@@ -152,15 +152,15 @@ $$
 
   - 降低全局目标密度 `-density`，或在热点区域添加部分布局阻挡（partial blockage）限制局部密度上限；
 
-  - **单元膨胀（cell inflation）**：开启 OpenROAD `global_placement -routability_driven` 后，工具周期性评估 GCell 拥塞并按比例放大拥塞区单元的等效面积权重，迫使密度斥力自动将其推开；
+  - <strong>单元膨胀（cell inflation）</strong>：开启 OpenROAD `global_placement -routability_driven` 后，工具周期性评估 GCell 拥塞并按比例放大拥塞区单元的等效面积权重，迫使密度斥力自动将其推开；
 
-  - **单元填充（padding）**：通过 `set_placement_padding` 在高引脚密度单元左右预留若干 site 的空白隔离带；
+  - <strong>单元填充（padding）</strong>：通过 `set_placement_padding` 在高引脚密度单元左右预留若干 site 的空白隔离带；
 
   - 回溯 floorplan 调整宏单元朝向、加宽宏间通道，或回溯综合改写高交叉密度逻辑结构。
 
 ## 时序驱动布局
 
-纯线长优化对所有线网等权处理，但芯片性能取决于负余量（negative slack）的关键路径。**时序驱动布局**（timing-driven placement）为关键线网分配大于 1 的权重 $$w_e > 1$$，增大其在目标函数中的线长吸引梯度，优先拉直并缩短关键路径（图 20.5）。
+纯线长优化对所有线网等权处理，但芯片性能取决于负余量（negative slack）的关键路径。<strong>时序驱动布局</strong>（timing-driven placement）为关键线网分配大于 1 的权重 $$w_e > 1$$，增大其在目标函数中的线长吸引梯度，优先拉直并缩短关键路径（图 20.5）。
 
 ![](assets/s5-01-placement-5.svg)
 
@@ -188,7 +188,7 @@ $$
 
  从而将平方律 $$O(L^2)$$ 改善为线性律 $$O(L)$$，最优分段间隔约为 $$L_{\text{opt}} \approx \sqrt{2\, t_{\text{buf}} / (r c)}$$（忽略驱动器内阻与输入电容修正时）。OpenROAD `repair_design` 的 `-max_wire_length` 默认按 `set_wire_rc` 参数自动计算最优分段长度。
 
-**例 2**：设导线长 $$2\ \text{mm}$$，单位参数 $$r = 1\ \Omega/\text{µm}$$，$$c = 0.2\ \text{fF/µm}$$，缓冲器自身延时 $$20\ \text{ps}$$（示意）：
+<strong>例 2</strong>：设导线长 $$2\ \text{mm}$$，单位参数 $$r = 1\ \Omega/\text{µm}$$，$$c = 0.2\ \text{fF/µm}$$，缓冲器自身延时 $$20\ \text{ps}$$（示意）：
 
   - 不插缓冲器：$$t = 0.5 \times 2000\ \Omega \times 400\ \text{fF} = 400\ \text{ps}$$。
 
@@ -204,13 +204,13 @@ $$
 
 ### 设计规则修复：slew、电容与扇出
 
-标准单元库与 SDC 对输出引脚规定了**最大负载电容**（max capacitance）、**最大转换时间**（max transition / slew）和**最大扇出**（max fanout）约束，统称电气设计规则（DRV）。布局确定线长后，`repair_design` 通过提升驱动尺寸和插入缓冲器消除全部 DRV 违例。
+标准单元库与 SDC 对输出引脚规定了<strong>最大负载电容</strong>（max capacitance）、<strong>最大转换时间</strong>（max transition / slew）和<strong>最大扇出</strong>（max fanout）约束，统称电气设计规则（DRV）。布局确定线长后，`repair_design` 通过提升驱动尺寸和插入缓冲器消除全部 DRV 违例。
 
 ### 高扇出网络综合
 
-复位、全局使能、扫描使能等高扇出网络（HFN）需驱动数千至上万个触发器。单级单元直接驱动会产生过大的 RC 负载与长转换时间，工具需构建按物理位置聚类的**多级缓冲器树**。
+复位、全局使能、扫描使能等高扇出网络（HFN）需驱动数千至上万个触发器。单级单元直接驱动会产生过大的 RC 负载与长转换时间，工具需构建按物理位置聚类的<strong>多级缓冲器树</strong>。
 
-**例 3**：某复位网络驱动 2000 个触发器，最大扇出限制为 20：
+<strong>例 3</strong>：某复位网络驱动 2000 个触发器，最大扇出限制为 20：
 
   - 第 2 级（末级）：$$\lceil 2000 / 20 \rceil = 100$$ 个缓冲器，每个就近驱动 20 个物理相邻的触发器簇；
 
@@ -230,23 +230,23 @@ $$
 
 ### 基于物理坐标的重排
 
-**扫描链重排**（scan chain reordering）在保持每条链长度及起止端口不变的前提下，依据布局后的物理坐标求解近邻连接序列（近似最短哈密顿路径问题），并同步更新 SCANDEF 文件供 ATPG 工具生成测试向量。OpenROAD 提供 `scan_opt` 命令执行单链重排，添加 `-rebalance_chains` 可在同时钟、同有效沿的多条链间交换触发器，使各链覆盖紧凑的局部区域。
+<strong>扫描链重排</strong>（scan chain reordering）在保持每条链长度及起止端口不变的前提下，依据布局后的物理坐标求解近邻连接序列（近似最短哈密顿路径问题），并同步更新 SCANDEF 文件供 ATPG 工具生成测试向量。OpenROAD 提供 `scan_opt` 命令执行单链重排，添加 `-rebalance_chains` 可在同时钟、同有效沿的多条链间交换触发器，使各链覆盖紧凑的局部区域。
 
 ![](assets/s5-01-placement-8.svg)
 
 *图 20.8　扫描链重排：保持触发器集合不变，按物理邻近关系重组移位顺序以缩短总扫描线长*
 
-需注意重排的副作用：相邻扫描触发器物理间距极近且测试路径无组合逻辑，极易在时钟树综合后引发测试模式下的 **hold 违例**，须在 CTS 后插入扫描路径延迟缓冲器修复。
+需注意重排的副作用：相邻扫描触发器物理间距极近且测试路径无组合逻辑，极易在时钟树综合后引发测试模式下的 <strong>hold 违例</strong>，须在 CTS 后插入扫描路径延迟缓冲器修复。
 
 ## 布局阻挡与区域约束
 
-除 floorplan 阶段的硬/软/部分布局阻挡外，布局阶段常用**区域约束**将特定逻辑模块限制在指定矩形域内，按约束强度分为三类（图 20.9）：
+除 floorplan 阶段的硬/软/部分布局阻挡外，布局阶段常用<strong>区域约束</strong>将特定逻辑模块限制在指定矩形域内，按约束强度分为三类（图 20.9）：
 
-  - **引导（guide）**：软约束，优化器优先将目标模块单元拉入指定域，允许部分单元溢出或域外单元进入；
+  - <strong>引导（guide）</strong>：软约束，优化器优先将目标模块单元拉入指定域，允许部分单元溢出或域外单元进入；
 
-  - **区域（region）**：单向硬约束，模块 A 所有单元必须置于域内，但允许其他模块单元进入共享行空间；
+  - <strong>区域（region）</strong>：单向硬约束，模块 A 所有单元必须置于域内，但允许其他模块单元进入共享行空间；
 
-  - **围栏（fence）**：双向排他硬约束，模块 A 必须在域内且域外单元严禁进入（OpenROAD 多电源域使用 `set_domain_area` 施加此类约束）。
+  - <strong>围栏（fence）</strong>：双向排他硬约束，模块 A 必须在域内且域外单元严禁进入（OpenROAD 多电源域使用 `set_domain_area` 施加此类约束）。
 
 ![](assets/s5-01-placement-9.svg)
 
@@ -315,7 +315,7 @@ ETH Zürich 采用开源工具流实现的 $$34\ \text{mm}^2$$ Linux SoC（Basil
 {% hint style="info" %}
 **案例：DREAMPlace 基于 GPU 的数值加速**
 
-几百万规模标准单元的全局布局在每次梯度迭代中均需计算平滑线长梯度与二维 FFT 密度场梯度。DREAMPlace（UT Austin 与 NVIDIA 合作，DAC 2019 最佳论文）指出，解析布局的目标函数定义—梯度反向传播—参数迭代更新计算模式与深度学习训练框架在计算图结构上同构。作者基于 PyTorch 将线长与静电密度梯度封装为定制 GPU 算子，在 ISPD 2005 基准上使用单块 NVIDIA Tesla V100 完成全局布局与合法化，相比多线程 CPU 版本的 RePlAce 取得超过 $$30\times$$ 的加速比且无质量损失。 来源：Y. Lin 等，*DREAMPlace: Deep Learning Toolkit-Enabled GPU Acceleration for Modern VLSI Placement*，DAC 2019。
+几百万规模标准单元的全局布局在每次梯度迭代中均需计算平滑线长梯度与二维 FFT 密度场梯度。DREAMPlace（UT Austin 与 NVIDIA 合作，DAC 2019 最佳论文）指出，解析布局的目标函数定义—梯度反向传播—参数迭代更新计算模式与深度学习训练框架在计算图结构上同构。作者基于 PyTorch 将线长与静电密度梯度封装为定制 GPU 算子，在 ISPD 2005 基准上使用单块 NVIDIA Tesla V100 完成全局布局与合法化，相比多线程 CPU 版本的 RePlAce 取得超过 $$30\times$$ 的加速比且无质量损失。 来源：Y. Lin 等，<em>DREAMPlace: Deep Learning Toolkit-Enabled GPU Acceleration for Modern VLSI Placement</em>，DAC 2019。
 
 {% endhint %}
 
@@ -330,7 +330,7 @@ ETH Zürich 采用开源工具流实现的 $$34\ \text{mm}^2$$ Linux SoC（Basil
 | `balanced_adj` | 66.8% | 14 328 |        165 524         |        195 932        |   8 686    | 5 轮归零 |
 | `dense_noadj`  | 83.3% | 13 954 |        146 015         |        178 373        |   20 871   | 9 轮归零 |
 
-实测现象直接印证了本章的密度权衡原则：(1) **紧凑布局缩短互连**：当最终利用率由 35.7% 提高至 66.8% 再至 83.3% 时，单元间距缩小使布局 HPWL 从 $$193\,529\,\mu\text{m}$$ 降至 $$146\,015\,\mu\text{m}$$（缩短 24.5%），由于互连电容减小，工具在综合/布局阶段需要插入的缓冲器更少，标准单元总数反而由 14 801 降至 13 954。(2) **高密度推高局部布线冲突**：83.3% 利用率虽然线长最短、Core 面积比 `base` 缩小 58.8%，但 TritonRoute 第 0 轮初始 DRC 违例骤增至 20 871 个（为 `base` 的 2.87 倍），需消耗 9 轮高代价迭代才能清零，单次总运行时间从 `base` 的 215 秒翻倍至 515 秒。相比之下，66.8% 利用率的 `balanced_adj` 兼顾了面积、线长与 5 轮快速收敛。
+实测现象直接印证了本章的密度权衡原则：(1) <strong>紧凑布局缩短互连</strong>：当最终利用率由 35.7% 提高至 66.8% 再至 83.3% 时，单元间距缩小使布局 HPWL 从 $$193\,529\,\mu\text{m}$$ 降至 $$146\,015\,\mu\text{m}$$（缩短 24.5%），由于互连电容减小，工具在综合/布局阶段需要插入的缓冲器更少，标准单元总数反而由 14 801 降至 13 954。(2) <strong>高密度推高局部布线冲突</strong>：83.3% 利用率虽然线长最短、Core 面积比 `base` 缩小 58.8%，但 TritonRoute 第 0 轮初始 DRC 违例骤增至 20 871 个（为 `base` 的 2.87 倍），需消耗 9 轮高代价迭代才能清零，单次总运行时间从 `base` 的 215 秒翻倍至 515 秒。相比之下，66.8% 利用率的 `balanced_adj` 兼顾了面积、线长与 5 轮快速收敛。
 
 {% endhint %}
 
@@ -348,13 +348,13 @@ ETH Zürich 采用开源工具流实现的 $$34\ \text{mm}^2$$ Linux SoC（Basil
 {% hint style="danger" %}
 **常见误区**
 
-  - **认为布局后时序应与综合一致**：综合采用统计线负载模型，布局后引入物理距离与扇出拓扑信息，时序恶化属正常现象，必须依赖布局后 `repair_design` 修复。
+  - <strong>认为布局后时序应与综合一致</strong>：综合采用统计线负载模型，布局后引入物理距离与扇出拓扑信息，时序恶化属正常现象，必须依赖布局后 `repair_design` 修复。
 
-  - **盲目提高目标密度以缩短线长**：过高 $$\rho_t$$ 会引发局部布线拥塞，并耗尽后续 CTS 与时序修复所需空白 site。
+  - <strong>盲目提高目标密度以缩短线长</strong>：过高 $$\rho_t$$ 会引发局部布线拥塞，并耗尽后续 CTS 与时序修复所需空白 site。
 
-  - **将 HPWL 等同于真实布线长度**：多引脚线网真实 Steiner 树长于 HPWL，且拥塞绕线会进一步拉长物理走线。
+  - <strong>将 HPWL 等同于真实布线长度</strong>：多引脚线网真实 Steiner 树长于 HPWL，且拥塞绕线会进一步拉长物理走线。
 
-  - **认为低面积密度必然无拥塞**：交叉开关、MUX 阵列及高引脚密度单元即便在低利用率下仍会占满局部布线轨道。
+  - <strong>认为低面积密度必然无拥塞</strong>：交叉开关、MUX 阵列及高引脚密度单元即便在低利用率下仍会占满局部布线轨道。
 
 {% endhint %}
 
@@ -389,17 +389,17 @@ ETH Zürich 采用开源工具流实现的 $$34\ \text{mm}^2$$ Linux SoC（Basil
 
 ## 练习答案与讲解
 
-**第 1 题。** $$x$$ 坐标：10、35、18、30、22，最小 10、最大 35，差 25；$$y$$ 坐标：20、12、40、33、15，最小 12、最大 40，差 28。HPWL $$= 25 + 28 = 53$$ µm。 讲解：HPWL 仅取决于外接矩形的四个极值点坐标，对内部引脚数量与分布不敏感。多引脚线网真实 Steiner 树长于 HPWL，商用布局器常对高扇出线网施加修正系数。
+<strong>第 1 题。</strong> $$x$$ 坐标：10、35、18、30、22，最小 10、最大 35，差 25；$$y$$ 坐标：20、12、40、33、15，最小 12、最大 40，差 28。HPWL $$= 25 + 28 = 53$$ µm。 讲解：HPWL 仅取决于外接矩形的四个极值点坐标，对内部引脚数量与分布不敏感。多引脚线网真实 Steiner 树长于 HPWL，商用布局器常对高扇出线网施加修正系数。
 
-**第 2 题。** 顺序 A B C D（A=0，B=1，C=2，D=3）：A–B $$=1$$，B–C $$=1$$，C–D $$=1$$，A–D $$=3$$，共 6。 顺序 A B D C（A=0，B=1，D=2，C=3）：A–B $$=1$$，B–C $$=2$$，C–D $$=1$$，A–D $$=2$$，共 6。 两种一样。这四根线构成环形拓扑（A–B–C–D–A），一维排列下总有至少一条跨距边，总 HPWL 下界为 6。 讲解：(1) 同一线长下界存在多个等价解，需由时序或拥塞指标决胜；(2) 若允许二维布局，将四单元摆成 $$2 \times 2$$ 网格可使每条边长为 1，总 HPWL 降至 4，这说明二维跨行聚类能有效缩短环形互连线长。
+<strong>第 2 题。</strong> 顺序 A B C D（A=0，B=1，C=2，D=3）：A–B $$=1$$，B–C $$=1$$，C–D $$=1$$，A–D $$=3$$，共 6。 顺序 A B D C（A=0，B=1，D=2，C=3）：A–B $$=1$$，B–C $$=2$$，C–D $$=1$$，A–D $$=2$$，共 6。 两种一样。这四根线构成环形拓扑（A–B–C–D–A），一维排列下总有至少一条跨距边，总 HPWL 下界为 6。 讲解：(1) 同一线长下界存在多个等价解，需由时序或拥塞指标决胜；(2) 若允许二维布局，将四单元摆成 $$2 \times 2$$ 网格可使每条边长为 1，总 HPWL 降至 4，这说明二维跨行聚类能有效缩短环形互连线长。
 
-**第 3 题。** 上限 $$= 50 \times 0.8 = 40$$ µm$$^2$$。超出：$$45-40=5$$，$$42-40=2$$，$$48-40=8$$，其余不超。溢出量 $$= 5+2+8 = 15$$ µm$$^2$$。总单元面积 $$= 45+30+42+20+48+25 = 210$$ µm$$^2$$。溢出率 $$= 15 / 210 \approx 7.1\%$$，小于 10%，可以停止全局布局。 讲解：剩余 $$7.1\%$$ 溢出由合法化阶段通过邻近移位消除。阈值过大将导致合法化位移剧增并破坏全局优化结果，过小则显著增加全局布局迭代次数。
+<strong>第 3 题。</strong> 上限 $$= 50 \times 0.8 = 40$$ µm$$^2$$。超出：$$45-40=5$$，$$42-40=2$$，$$48-40=8$$，其余不超。溢出量 $$= 5+2+8 = 15$$ µm$$^2$$。总单元面积 $$= 45+30+42+20+48+25 = 210$$ µm$$^2$$。溢出率 $$= 15 / 210 \approx 7.1\%$$，小于 10%，可以停止全局布局。 讲解：剩余 $$7.1\%$$ 溢出由合法化阶段通过邻近移位消除。阈值过大将导致合法化位移剧增并破坏全局优化结果，过小则显著增加全局布局迭代次数。
 
-**第 4 题。** 总电阻 $$R = 0.8 \times 3000 = 2400$$ Ω，总电容 $$C = 0.2 \times 3000 = 600$$ fF。 不插：$$0.5 \times 2400\ \Omega \times 600\ \text{fF} = 720$$ ps。 3 段：每段 1000 µm，$$R=800$$ Ω，$$C=200$$ fF，每段 $$0.5 \times 800\ \Omega \times 200\ \text{fF} = 80$$ ps；总计 $$3 \times 80 + 2 \times 25 = 290$$ ps。 6 段：每段 500 µm，$$R=400$$ Ω，$$C=100$$ fF，每段 20 ps；总计 $$6 \times 20 + 5 \times 25 = 245$$ ps。 6 段最好。再试 8 段：每段 375 µm，每段 $$0.5 \times 300\ \Omega \times 75\ \text{fF} = 11.25$$ ps，总计 $$8 \times 11.25 + 7 \times 25 = 265$$ ps，延时回升。 讲解：总延时 $$720/k + 25(k-1)$$ 在 $$k = \sqrt{720/25} \approx 5.4$$（即 5 或 6 段）附近取最小值。实际工具还需计入驱动器内阻与缓冲器输入电容对最佳间距的修正。
+<strong>第 4 题。</strong> 总电阻 $$R = 0.8 \times 3000 = 2400$$ Ω，总电容 $$C = 0.2 \times 3000 = 600$$ fF。 不插：$$0.5 \times 2400\ \Omega \times 600\ \text{fF} = 720$$ ps。 3 段：每段 1000 µm，$$R=800$$ Ω，$$C=200$$ fF，每段 $$0.5 \times 800\ \Omega \times 200\ \text{fF} = 80$$ ps；总计 $$3 \times 80 + 2 \times 25 = 290$$ ps。 6 段：每段 500 µm，$$R=400$$ Ω，$$C=100$$ fF，每段 20 ps；总计 $$6 \times 20 + 5 \times 25 = 245$$ ps。 6 段最好。再试 8 段：每段 375 µm，每段 $$0.5 \times 300\ \Omega \times 75\ \text{fF} = 11.25$$ ps，总计 $$8 \times 11.25 + 7 \times 25 = 265$$ ps，延时回升。 讲解：总延时 $$720/k + 25(k-1)$$ 在 $$k = \sqrt{720/25} \approx 5.4$$（即 5 或 6 段）附近取最小值。实际工具还需计入驱动器内阻与缓冲器输入电容对最佳间距的修正。
 
-**第 5 题。** 最后一级：$$4000 / 16 = 250$$ 个缓冲器；上一级：$$250 / 16 = 15.6$$，取 16 个；再上一级：$$16 / 16 = 1$$ 个（若信号源驱动能力足够可直接驱动这 16 个）。因此至少两级（$$16 + 250 = 266$$ 个缓冲器），若源端驱动不足则需三级（267 个）。 讲解：逐级向上取整，树深度约为 $$\lceil \log_{16} 4000 \rceil = 3$$。实际综合按物理聚类分簇，并非所有末级缓冲器均满载 16 个负载，缓冲器总数通常略高于理论下界。
+<strong>第 5 题。</strong> 最后一级：$$4000 / 16 = 250$$ 个缓冲器；上一级：$$250 / 16 = 15.6$$，取 16 个；再上一级：$$16 / 16 = 1$$ 个（若信号源驱动能力足够可直接驱动这 16 个）。因此至少两级（$$16 + 250 = 266$$ 个缓冲器），若源端驱动不足则需三级（267 个）。 讲解：逐级向上取整，树深度约为 $$\lceil \log_{16} 4000 \rceil = 3$$。实际综合按物理聚类分簇，并非所有末级缓冲器均满载 16 个负载，缓冲器总数通常略高于理论下界。
 
-**第 6 题。** 可能原因：乘法器部分积生成与压缩树结构内部连线极其密集且跨位交叉多，同时复杂全加器单元引脚密度高，低层金属轨道被引脚接入占满；若邻近宏单元拐角或窄通道则会进一步恶化。$$55\%$$ 的面积利用率并不等价于低布线需求。 处理办法：(1) 在乘法器区域设置部分布局阻挡降低局部密度上限；(2) 启用可布线性驱动布局（单元膨胀）或施加 `set_placement_padding`；(3) 降低全局 `-density`；(4) 优化 floorplan 中周边宏单元通道与朝向；(5) 综合阶段改写乘法器架构（如 Booth 编码或流水线切分）；(6) 通过 `set_global_routing_layer_adjustment` 为低层金属预留容量余量。
+<strong>第 6 题。</strong> 可能原因：乘法器部分积生成与压缩树结构内部连线极其密集且跨位交叉多，同时复杂全加器单元引脚密度高，低层金属轨道被引脚接入占满；若邻近宏单元拐角或窄通道则会进一步恶化。$$55\%$$ 的面积利用率并不等价于低布线需求。 处理办法：(1) 在乘法器区域设置部分布局阻挡降低局部密度上限；(2) 启用可布线性驱动布局（单元膨胀）或施加 `set_placement_padding`；(3) 降低全局 `-density`；(4) 优化 floorplan 中周边宏单元通道与朝向；(5) 综合阶段改写乘法器架构（如 Booth 编码或流水线切分）；(6) 通过 `set_global_routing_layer_adjustment` 为低层金属预留容量余量。
 
 ## 延伸阅读
 
@@ -407,10 +407,10 @@ ETH Zürich 采用开源工具流实现的 $$34\ \text{mm}^2$$ Linux SoC（Basil
 
   - OpenROAD-flow-scripts：<https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts>，`flow/scripts/` 下的布局脚本与 `variables.yaml`
 
-  - C.-K. Cheng 等，*RePlAce: Advancing Solution Quality and Routability Validation in Global Placement*，IEEE TCAD, 2019
+  - C.-K. Cheng 等，<em>RePlAce: Advancing Solution Quality and Routability Validation in Global Placement</em>，IEEE TCAD, 2019
 
-  - J. Lu 等，*ePlace: Electrostatics-Based Placement Using Fast Fourier Transform and Nesterov’s Method*，ACM TODAES, 2015
+  - J. Lu 等，<em>ePlace: Electrostatics-Based Placement Using Fast Fourier Transform and Nesterov’s Method</em>，ACM TODAES, 2015
 
-  - Y. Lin 等，*DREAMPlace*，DAC 2019；源码 <https://github.com/limbo018/DREAMPlace>
+  - Y. Lin 等，<em>DREAMPlace</em>，DAC 2019；源码 <https://github.com/limbo018/DREAMPlace>
 
-  - P. Sauter 等，*Insights from Basilisk*，arXiv:2405.04257
+  - P. Sauter 等，<em>Insights from Basilisk</em>，arXiv:2405.04257

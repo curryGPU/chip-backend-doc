@@ -11,12 +11,12 @@
 
 {% endhint %}
 
-商业 EDA 工具链（如 Design Compiler/Genus、Innovus/ICC2、PrimeTime、Calibre）受商业授权限制，在教学与个人实验中通常难以直接调用。开源生态中，**Yosys**、**OpenROAD** 与 **KLayout** 分别承担逻辑综合、物理实现（含集成的 OpenSTA 时序引擎）与版图合并验证任务，而 **OpenROAD-flow-scripts（ORFS）** 通过 Makefile 与标准化 Tcl 脚本将各工具及开源 PDK 编排为可重复执行的 RTL-to-GDS 自动化流程。
+商业 EDA 工具链（如 Design Compiler/Genus、Innovus/ICC2、PrimeTime、Calibre）受商业授权限制，在教学与个人实验中通常难以直接调用。开源生态中，<strong>Yosys</strong>、<strong>OpenROAD</strong> 与 <strong>KLayout</strong> 分别承担逻辑综合、物理实现（含集成的 OpenSTA 时序引擎）与版图合并验证任务，而 <strong>OpenROAD-flow-scripts（ORFS）</strong> 通过 Makefile 与标准化 Tcl 脚本将各工具及开源 PDK 编排为可重复执行的 RTL-to-GDS 自动化流程。
 
 {% hint style="danger" %}
 **常见误区**
 
-本章的所有命令都是**给读者自己执行的指南**。命令格式以 2026 年 12 月 ORFS 官方文档和仓库 master 分支为准（见章末延伸阅读）。开源项目变化很快，如果你看到的官方文档和本书不一样，**以官方文档为准**。
+本章的所有命令都是<strong>给读者自己执行的指南</strong>。命令格式以 2026 年 12 月 ORFS 官方文档和仓库 master 分支为准（见章末延伸阅读）。开源项目变化很快，如果你看到的官方文档和本书不一样，<strong>以官方文档为准</strong>。
 
 {% endhint %}
 
@@ -24,7 +24,7 @@
 
 ### 一段简短的历史
 
-OpenROAD 项目于 2018 年 6 月在美国 DARPA 的 IDEA 计划下启动，由加州大学圣地亚哥分校（UCSD）的 Andrew Kahng 教授团队牵头。其核心工程目标为**24 小时内无需人工介入（no human in the loop）**地从 RTL 自动生成可制造的物理版图。
+OpenROAD 项目于 2018 年 6 月在美国 DARPA 的 IDEA 计划下启动，由加州大学圣地亚哥分校（UCSD）的 Andrew Kahng 教授团队牵头。其核心工程目标为<strong>24 小时内无需人工介入（no human in the loop）</strong>地从 RTL 自动生成可制造的物理版图。
 
 这一工程目标决定了 OpenROAD 的架构定位：面向全自动批处理实现，减少人工交互调参，使单条 `make` 命令即可贯穿逻辑综合至 GDS 生成。
 
@@ -36,17 +36,17 @@ OpenROAD 项目于 2018 年 6 月在美国 DARPA 的 IDEA 计划下启动，由�
 
 *图 27.1　开源后端环境的分层：ORFS 调度工具，工具读取工艺平台文件*
 
-  - **Yosys**：开源的逻辑综合工具。它读入 Verilog/SystemVerilog，做《逻辑综合原理》一章讲的那些事：翻译、优化、映射到标准单元，输出门级网表。ORFS 默认用 Yosys 做综合（其中的工艺映射交给内嵌的 ABC）。另外，OpenROAD 新近内置了一个实验性的综合工具 `syn`，ORFS 用变量 `SYNTH_USE_SYN=1` 切换过去，后面讲 asap7 的 gcd 配置时会碰到它。
+  - <strong>Yosys</strong>：开源的逻辑综合工具。它读入 Verilog/SystemVerilog，做《逻辑综合原理》一章讲的那些事：翻译、优化、映射到标准单元，输出门级网表。ORFS 默认用 Yosys 做综合（其中的工艺映射交给内嵌的 ABC）。另外，OpenROAD 新近内置了一个实验性的综合工具 `syn`，ORFS 用变量 `SYNTH_USE_SYN=1` 切换过去，后面讲 asap7 的 gcd 配置时会碰到它。
 
-  - **OpenROAD**：一个可执行程序，里面装了布局规划、布局、时钟树、布线、时序分析等几乎全部物理实现步骤。它的时序分析引擎就是开源的 **OpenSTA**。
+  - <strong>OpenROAD</strong>：一个可执行程序，里面装了布局规划、布局、时钟树、布线、时序分析等几乎全部物理实现步骤。它的时序分析引擎就是开源的 <strong>OpenSTA</strong>。
 
-  - **KLayout**：开源的版图查看与编辑工具。ORFS 用它把各单元的 GDS 合并成最终的 `6_final.gds`，也可以用它跑 DRC/LVS 规则，读者可以用它打开 GDS 看版图。
+  - <strong>KLayout</strong>：开源的版图查看与编辑工具。ORFS 用它把各单元的 GDS 合并成最终的 `6_final.gds`，也可以用它跑 DRC/LVS 规则，读者可以用它打开 GDS 看版图。
 
-  - **ORFS**：串接上述工具链的自动化流程框架：由顶层 Makefile、分阶段 Tcl 脚本、各工艺平台配置与基准测试设计组成。
+  - <strong>ORFS</strong>：串接上述工具链的自动化流程框架：由顶层 Makefile、分阶段 Tcl 脚本、各工艺平台配置与基准测试设计组成。
 
 ### OpenROAD 内部：一个数据库，很多模块
 
-OpenROAD 与传统多独立可执行程序串联架构的最大差异在于：所有核心模块**共享同一个内存中的数据库 OpenDB**。布局模块把单元摆好，时钟树模块直接在同一个数据库上插缓冲器，不需要来回写文件、读文件。见图 27.2。
+OpenROAD 与传统多独立可执行程序串联架构的最大差异在于：所有核心模块<strong>共享同一个内存中的数据库 OpenDB</strong>。布局模块把单元摆好，时钟树模块直接在同一个数据库上插缓冲器，不需要来回写文件、读文件。见图 27.2。
 
 ![](assets/s8-01-openroad-setup-2.svg)
 
@@ -103,7 +103,7 @@ ORFS 官方文档目前给出几种安装方式：Docker、预编译包（pre-bu
 
 Docker 通过操作系统级容器虚拟化封装完整的运行时环境。官方镜像 `openroad/orfs` 已预编译并集成特定版本的 Ubuntu 基础系统、Yosys、OpenROAD、KLayout 及 Python 依赖环境；通过绑定挂载（bind mount，`-v` 参数）将宿主机的设计目录映射至容器内部路径，实现工具环境隔离与宿主机文件持久化。
 
-图 27.4 展示了绑定挂载机制：宿主机上的一个目录在容器内部映射为指定路径，两者访问的是**同一份底层文件**。因此容器内生成的产物在容器退出后仍持久保留于宿主机。
+图 27.4 展示了绑定挂载机制：宿主机上的一个目录在容器内部映射为指定路径，两者访问的是<strong>同一份底层文件</strong>。因此容器内生成的产物在容器退出后仍持久保留于宿主机。
 
 ![](assets/s8-01-openroad-setup-4.svg)
 
@@ -151,7 +151,7 @@ util/docker_shell make gui_final       # 打开最终版图的 GUI
 util/docker_shell bash                 # 进入容器的交互 shell
 ```
 
-`docker_shell` 默认用的镜像是 `openroad/orfs:latest`，可以用环境变量 `OR_IMAGE` 换成别的标签。它把当前目录挂到容器的 `/work`，所以**要在包含你的设计文件的目录下执行**，容器看不到这个目录以外的文件。
+`docker_shell` 默认用的镜像是 `openroad/orfs:latest`，可以用环境变量 `OR_IMAGE` 换成别的标签。它把当前目录挂到容器的 `/work`，所以<strong>要在包含你的设计文件的目录下执行</strong>，容器看不到这个目录以外的文件。
 
 ### 第 3 步（可选）：从源码构建镜像
 
@@ -186,17 +186,17 @@ docker run --rm -it \
 
 如果你的系统正好是官方支持的 Ubuntu 版本，又不想用 Docker，可以装预编译好的二进制包，这样 OpenROAD 原生运行，省掉容器那一层。官方文档的步骤是：
 
-1.  **OpenROAD**：到官方文档指向的下载站（Precision Innovations 的 VaultLink，<https://vaultlink.precisioninno.com/>）下载与你 Ubuntu 版本匹配的 `.deb` 包（文档写明支持 26.04 和 24.04），然后安装：
+1.  <strong>OpenROAD</strong>：到官方文档指向的下载站（Precision Innovations 的 VaultLink，<https://vaultlink.precisioninno.com/>）下载与你 Ubuntu 版本匹配的 `.deb` 包（文档写明支持 26.04 和 24.04），然后安装：
     
     ``` bash
     sudo apt install ./openroad_<版本>_amd64-ubuntu-26.04.deb
     ```
 
-2.  **Yosys**：文档要求 Yosys 0.58 或更新，建议从 YosysHQ 的 `oss-cad-suite-build` 发布页下载。
+2.  <strong>Yosys</strong>：文档要求 Yosys 0.58 或更新，建议从 YosysHQ 的 `oss-cad-suite-build` 发布页下载。
 
-3.  **KLayout**：用 `pip install klayout` 安装它的 Python 模块（ORFS 用它写 GDS）。
+3.  <strong>KLayout</strong>：用 `pip install klayout` 安装它的 Python 模块（ORFS 用它写 GDS）。
 
-4.  **ORFS 本身**：克隆仓库，并告诉 Makefile 工具在哪：
+4.  <strong>ORFS 本身</strong>：克隆仓库，并告诉 Makefile 工具在哪：
     
     ``` bash
     git clone https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts.git
@@ -212,7 +212,7 @@ docker run --rm -it \
 
 ## 方式三：源码构建
 
-源码构建最灵活：你可以改 OpenROAD 源码、加调试信息、跟进最新提交。代价是编译时间长，依赖多。官方文档写明本地构建支持 **Ubuntu 26.04 和 Ubuntu 24.04**。
+源码构建最灵活：你可以改 OpenROAD 源码、加调试信息、跟进最新提交。代价是编译时间长，依赖多。官方文档写明本地构建支持 <strong>Ubuntu 26.04 和 Ubuntu 24.04</strong>。
 
 ``` bash
 git clone --recursive https://github.com/The-OpenROAD-Project/OpenROAD-flow-scripts
@@ -232,11 +232,11 @@ make gui_final
 
   - `–recursive` 不能漏。Yosys 和 OpenROAD 的源码是以 git 子模块（submodule）的形式放在 `tools/` 下面的，不加这个选项，`tools/` 是空的。
 
-  - `setup.sh` 会把 ORFS 用的 Python 包（包括写 GDS 用的 `klayout` 模块）装进仓库里的虚拟环境 `.venv`，`env.sh` 会把它放到 `PATH` 最前面。**这些包要求 Python 3.12 或更新**。如果已有的 `.venv` 是旧版 Python 建的，官方建议把它挪开再重跑 `setup.sh`。
+  - `setup.sh` 会把 ORFS 用的 Python 包（包括写 GDS 用的 `klayout` 模块）装进仓库里的虚拟环境 `.venv`，`env.sh` 会把它放到 `PATH` 最前面。<strong>这些包要求 Python 3.12 或更新</strong>。如果已有的 `.venv` 是旧版 Python 建的，官方建议把它挪开再重跑 `setup.sh`。
 
   - 每次构建都会在仓库根目录生成 `build_openroad.log`。构建失败时先看它，向官方提 issue 时也要附上它。
 
-  - **每开一个新终端都要重新 `source ./env.sh`**，否则找不到 `yosys` 和 `openroad`。
+  - <strong>每开一个新终端都要重新 `source ./env.sh`</strong>，否则找不到 `yosys` 和 `openroad`。
 
 以后要更新 ORFS，官方 FAQ 的做法是：`git checkout master && git pull`，然后本地安装执行 `./build_openroad.sh –local –clean`，Docker 安装执行 `./build_openroad.sh –clean`，预编译包方式 `git pull` 完就能直接用。
 
@@ -261,7 +261,7 @@ ORFS 仓库顶层包含两个核心目录：
 
   - `tools/`：Yosys 和 OpenROAD 的源码（git 子模块），以及 AutoTuner 等辅助工具。
 
-  - `flow/`：Makefile、每一步的脚本、平台文件、示例设计。**日常工作几乎都在这里**。
+  - `flow/`：Makefile、每一步的脚本、平台文件、示例设计。<strong>日常工作几乎都在这里</strong>。
 
 ![](assets/s8-01-openroad-setup-5.svg)
 
@@ -307,14 +307,14 @@ ORFS 仓库顶层包含两个核心目录：
 {% hint style="success" %}
 **和后端的联系**
 
-本书后续实验推荐用 **asap7**：它最接近先进工艺（FinFET、多层金属），跑得也快；curryGPU 项目自己的综合流程也支持 ASAP7（见《案例：curryGPU 项目的后端流程》一章）。但要记住它**不能流片**，结果只用于学习和比较。如果你想做一颗真的芯片，就用 sky130、gf180 或 ihp-sg13g2。
+本书后续实验推荐用 <strong>asap7</strong>：它最接近先进工艺（FinFET、多层金属），跑得也快；curryGPU 项目自己的综合流程也支持 ASAP7（见《案例：curryGPU 项目的后端流程》一章）。但要记住它<strong>不能流片</strong>，结果只用于学习和比较。如果你想做一颗真的芯片，就用 sky130、gf180 或 ihp-sg13g2。
 
 {% endhint %}
 
 {% hint style="danger" %}
 **常见误区**
 
-不同平台的时间单位不一样！asap7 的单元库以 **ps** 为单位，所以它的 gcd 约束里写的是 `set clk_period 310`，意思是 310 ps；而 sky130hd 的 gcd 约束写的是 `set clk_period 1.1`，意思是 1.1 ns。把一个平台的 SDC 照搬到另一个平台，周期可能差 1000 倍。
+不同平台的时间单位不一样！asap7 的单元库以 <strong>ps</strong> 为单位，所以它的 gcd 约束里写的是 `set clk_period 310`，意思是 310 ps；而 sky130hd 的 gcd 约束写的是 `set clk_period 1.1`，意思是 1.1 ns。把一个平台的 SDC 照搬到另一个平台，周期可能差 1000 倍。
 
 {% endhint %}
 
@@ -381,7 +381,7 @@ set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_cl
 set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_outputs]
 ```
 
-用前面学过的知识翻译一下：时钟周期 310 ps（约 3.2 GHz）；另建一个同周期的**虚拟时钟** `vclk_core_clock` 给输入输出用；两个时钟都设了 36.225 ps 的时钟延迟（latency）；输入、输出延迟各占周期的 20%，即 $$310 \times 0.2 = 62$$ ps。也就是说，从输入端口进来的信号，只剩 $$310 - 62 = 248$$ ps 留给芯片内部的逻辑（还没算建立时间和不确定度）。
+用前面学过的知识翻译一下：时钟周期 310 ps（约 3.2 GHz）；另建一个同周期的<strong>虚拟时钟</strong> `vclk_core_clock` 给输入输出用；两个时钟都设了 36.225 ps 的时钟延迟（latency）；输入、输出延迟各占周期的 20%，即 $$310 \times 0.2 = 62$$ ps。也就是说，从输入端口进来的信号，只剩 $$310 - 62 = 248$$ ps 留给芯片内部的逻辑（还没算建立时间和不确定度）。
 
 ### 第二组：芯片多大——布局规划
 
@@ -397,7 +397,7 @@ set_output_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name [all_o
 
   - `CORE_MARGIN = 0.5`：core 边界到 die 边界的距离，单位 m。可指定单一数值（四边等距），或按底、顶、左、右顺序分别指定四个数值。
 
-**算例**：假设综合后 gcd 的单元总面积是 $$A_\text{cell} = 52\,\mu\text{m}^2$$（示意数字），利用率 65%，高宽比 1，边距 0.5 m。那么： 
+<strong>算例</strong>：假设综合后 gcd 的单元总面积是 $$A_\text{cell} = 52\,\mu\text{m}^2$$（示意数字），利用率 65%，高宽比 1，边距 0.5 m。那么： 
 
 $$
 A_\text{core} = \frac{52}{0.65} = 80\,\mu\text{m}^2,\qquad
@@ -437,7 +437,7 @@ $$
 {% hint style="warning" %}
 **关键点**
 
-未在 `config.mk` 中显式声明的变量，ORFS 按以下优先级解析：**命令行 $$>$$ 设计的 config.mk $$>$$ 平台的 config.mk $$>$$ 默认值**。默认值与说明均定义于 `flow/scripts/variables.yaml`，官方文档的 Flow Variables 页面亦由其自动生成。见图 27.10。
+未在 `config.mk` 中显式声明的变量，ORFS 按以下优先级解析：<strong>命令行 $$>$$ 设计的 config.mk $$>$$ 平台的 config.mk $$>$$ 默认值</strong>。默认值与说明均定义于 `flow/scripts/variables.yaml`，官方文档的 Flow Variables 页面亦由其自动生成。见图 27.10。
 
 {% endhint %}
 
@@ -447,7 +447,7 @@ $$
 
 ### 对照：其他平台的 gcd
 
-同一个 gcd，不同平台的配置不一样。比如 sky130hd 的 gcd 设 `CORE_UTILIZATION = 38`，时钟周期 1.1 ns；nangate45 的 gcd 设 `CORE_UTILIZATION ?= 55`，并且 `ABC_AREA = 1`（让 ABC 以面积为优先目标）。这说明：**这些数字不是物理定律，而是官方为每个平台调出来的、能稳定跑通的经验值**。你换一个设计，就得自己重新摸索。
+同一个 gcd，不同平台的配置不一样。比如 sky130hd 的 gcd 设 `CORE_UTILIZATION = 38`，时钟周期 1.1 ns；nangate45 的 gcd 设 `CORE_UTILIZATION ?= 55`，并且 `ABC_AREA = 1`（让 ABC 以面积为优先目标）。这说明：<strong>这些数字不是物理定律，而是官方为每个平台调出来的、能稳定跑通的经验值</strong>。你换一个设计，就得自己重新摸索。
 
 ## 验证安装：跑一次默认设计
 
@@ -483,20 +483,20 @@ make DESIGN_CONFIG=./designs/asap7/gcd/config.mk
 
 </div>
 
-还有一个好习惯：遇到问题先看 `build_openroad.log`（构建问题）或 `logs/` 下对应步骤的日志（运行问题），把**第一条** `ERROR` 找出来。后面的错误往往只是第一条错误的连锁反应。
+还有一个好习惯：遇到问题先看 `build_openroad.log`（构建问题）或 `logs/` 下对应步骤的日志（运行问题），把<strong>第一条</strong> `ERROR` 找出来。后面的错误往往只是第一条错误的连锁反应。
 
 ## 真实案例
 
 {% hint style="info" %}
 **案例：Basilisk——用 Yosys + OpenROAD 做出的 Linux 级 SoC**
 
-苏黎世联邦理工学院（ETH Zürich）的 PULP 团队做了一颗叫 **Basilisk** 的芯片：一个能启动 Linux 的 64 位 RISC-V（RV64GC）SoC，在 IHP 的开源 130 nm 工艺上流片，从 RTL 到版图**全部用开源 EDA 工具**（Yosys + OpenROAD）完成。
+苏黎世联邦理工学院（ETH Zürich）的 PULP 团队做了一颗叫 <strong>Basilisk</strong> 的芯片：一个能启动 Linux 的 64 位 RISC-V（RV64GC）SoC，在 IHP 的开源 130 nm 工艺上流片，从 RTL 到版图<strong>全部用开源 EDA 工具</strong>（Yosys + OpenROAD）完成。
 
 他们在 IWLS 2024 的论文《Insights from Basilisk》里报告：通过改进综合脚本、工具间接口和物理设计流程，Basilisk 在典型条件下达到 77 MHz（51 级逻辑），比基线开源流程快 2.3 倍，逻辑面积减小 1.6 倍，工具运行时间缩短 2.5 倍，峰值内存降低 2.9 倍。后续论文称其设计面积 34 mm$$^2$$，实测芯片在 1.2 V 下达到 62 MHz，提高电压到 1.64 V 可到 102 MHz。
 
-对我们的启示：开源工具链已具备处理数百万门级真实芯片的能力；但**默认脚本参数远非全局最优**，深入理解底层物理与时序原理并针对性调优，可将 PPA 与运行效率提升数倍。这正是前面那么多章原理课的意义。
+对我们的启示：开源工具链已具备处理数百万门级真实芯片的能力；但<strong>默认脚本参数远非全局最优</strong>，深入理解底层物理与时序原理并针对性调优，可将 PPA 与运行效率提升数倍。这正是前面那么多章原理课的意义。
 
-来源：P. Sauter 等，*Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?*，arXiv:2405.04257；*Basilisk: A 34 mm$$^2$$ End-to-End Open-Source 64-bit Linux-Capable RISC-V SoC in 130nm BiCMOS*，arXiv:2505.10060。
+来源：P. Sauter 等，<em>Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?</em>，arXiv:2405.04257；<em>Basilisk: A 34 mm$$^2$$ End-to-End Open-Source 64-bit Linux-Capable RISC-V SoC in 130nm BiCMOS</em>，arXiv:2505.10060。
 
 {% endhint %}
 
@@ -507,7 +507,7 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
 
 这个生态也经历过波折：长期为开源流片提供服务的公司 Efabless 在 2025 年初突然停止运营，Tiny Tapeout 随后公开表示会继续，并转向其他代工渠道，比如 IHP 的开源工艺、以及 wafer.space 等新的合作方。
 
-对我们的启示：**EDA 工具与 PDK 可以开源，但物理流片仍依赖真实晶圆代工厂与 MPW 聚合服务商**。这也是本书建议练习时使用 asap7（运行快且贴近先进 FinFET 架构）、真实流片时切换为 sky130、gf180 或 ihp-sg13g2 的原因。
+对我们的启示：<strong>EDA 工具与 PDK 可以开源，但物理流片仍依赖真实晶圆代工厂与 MPW 聚合服务商</strong>。这也是本书建议练习时使用 asap7（运行快且贴近先进 FinFET 架构）、真实流片时切换为 sky130、gf180 或 ihp-sg13g2 的原因。
 
 来源：Tiny Tapeout 官网新闻《Efabless shuts down – Tiny Tapeout will continue》（[tinytapeout.com/news/efabless-shutsdown/](tinytapeout.com/news/efabless-shutsdown/)）及其关于 wafer.space 合作的新闻；Tom’s Hardware 2025 年关于 Efabless 关闭的报道。
 
@@ -516,15 +516,15 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
 {% hint style="danger" %}
 **常见误区**
 
-  - **误区 1：仅安装 OpenROAD 可执行程序即可完成 RTL-to-GDS。** OpenROAD 仅负责物理实现与 STA，还需搭配 Yosys（综合）、KLayout（GDS 合并）、PDK 平台文件与 ORFS 脚本。
+  - <strong>误区 1：仅安装 OpenROAD 可执行程序即可完成 RTL-to-GDS。</strong> OpenROAD 仅负责物理实现与 STA，还需搭配 Yosys（综合）、KLayout（GDS 合并）、PDK 平台文件与 ORFS 脚本。
 
-  - **误区 2：asap7 的面积与频率代表真实 7 nm 量产工艺水平。** asap7 是预测性学术 PDK，不对应任何代工厂量产线，仅用于架构与流程相对比较。
+  - <strong>误区 2：asap7 的面积与频率代表真实 7 nm 量产工艺水平。</strong> asap7 是预测性学术 PDK，不对应任何代工厂量产线，仅用于架构与流程相对比较。
 
-  - **误区 3：示例设计的 `config.mk` 参数可直接套用于任意设计。** 利用率、布局密度与时钟周期取决于具体设计的逻辑深度、宏单元比例与布线密度，需针对性调优。
+  - <strong>误区 3：示例设计的 `config.mk` 参数可直接套用于任意设计。</strong> 利用率、布局密度与时钟周期取决于具体设计的逻辑深度、宏单元比例与布线密度，需针对性调优。
 
-  - **误区 4：排查报错从日志末尾看起。** 后续报错多为连锁反应，应定位日志中出现的第一条 `ERROR`。
+  - <strong>误区 4：排查报错从日志末尾看起。</strong> 后续报错多为连锁反应，应定位日志中出现的第一条 `ERROR`。
 
-  - **误区 5：Docker 容器退出后产物全部丢失。** 通过 `-v` 绑定挂载至宿主机的目录文件会持久保留，仅未挂载容器内部路径的数据随容器销毁。
+  - <strong>误区 5：Docker 容器退出后产物全部丢失。</strong> 通过 `-v` 绑定挂载至宿主机的目录文件会持久保留，仅未挂载容器内部路径的数据随容器销毁。
 
 {% endhint %}
 
@@ -557,11 +557,11 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
 
 ## 练习答案与讲解
 
-1.  **答**：Yosys 做逻辑综合（RTL $$\to$$ 门级网表）；OpenROAD 做布局规划、布局、时钟树、布线和时序分析；KLayout 负责合并和查看 GDS，也能跑 DRC/LVS；ORFS 是把它们按顺序串起来的 Makefile 和脚本，外加平台配置和示例设计。
+1.  <strong>答</strong>：Yosys 做逻辑综合（RTL $$\to$$ 门级网表）；OpenROAD 做布局规划、布局、时钟树、布线和时序分析；KLayout 负责合并和查看 GDS，也能跑 DRC/LVS；ORFS 是把它们按顺序串起来的 Makefile 和脚本，外加平台配置和示例设计。
     
-    只装 OpenROAD **不能**直接从 RTL 跑到 GDS：OpenROAD 的输入是门级网表，前面还缺综合（Yosys，或者 OpenROAD 新近内置的实验性 `syn`）；最终合并 GDS 在 ORFS 里由 KLayout 完成；而且你还得自己写每一步的 Tcl 脚本。这正是 ORFS 存在的意义。
+    只装 OpenROAD <strong>不能</strong>直接从 RTL 跑到 GDS：OpenROAD 的输入是门级网表，前面还缺综合（Yosys，或者 OpenROAD 新近内置的实验性 `syn`）；最终合并 GDS 在 ORFS 里由 KLayout 完成；而且你还得自己写每一步的 Tcl 脚本。这正是 ORFS 存在的意义。
 
-2.  **答**：`docker_shell` 把当前目录（`flow/`）挂到容器的 `/work`，并把输出根目录设在那里，所以输出就在宿主机的 `flow/` 下。按 `<dir>/<platform>/<design>/<variant>/` 的目录规则，变体默认是 `base`：
+2.  <strong>答</strong>：`docker_shell` 把当前目录（`flow/`）挂到容器的 `/work`，并把输出根目录设在那里，所以输出就在宿主机的 `flow/` 下。按 `<dir>/<platform>/<design>/<variant>/` 的目录规则，变体默认是 `base`：
     
       - GDS：
     
@@ -569,7 +569,7 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
     
     记住编号规则：1 综合、2 布局规划、3 布局、4 时钟树、5 布线、6 收尾。具体文件名随版本可能有变化，用 `ls` 看一眼最可靠。
 
-3.  **答**： 
+3.  <strong>答</strong>： 
     
     $$
     A_\text{core} = \frac{2000}{0.50} = 4000\,\mu\text{m}^2
@@ -580,15 +580,15 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
     
     四边各留 2 m 边距：die 宽 $$\approx 44.7 + 4 = 48.7\,\mu\text{m}$$，die 高 $$\approx 89.4 + 4 = 93.4\,\mu\text{m}$$。
     
-    实际工具会把尺寸对齐到行高和网格，略有出入。这个算例的重点是：**利用率决定面积，高宽比决定形状，边距决定 die 比 core 大多少**。
+    实际工具会把尺寸对齐到行高和网格，略有出入。这个算例的重点是：<strong>利用率决定面积，高宽比决定形状，边距决定 die 比 core 大多少</strong>。
 
-4.  **答**：asap7 的时间单位是 ps。`set clk_period 1.1` 在 sky130hd 里是 1.1 ns，搬到 asap7 里就变成了 1.1 ps，比 asap7 gcd 默认的 310 ps 还紧几百倍，按理时序应该一塌糊涂才对。
+4.  <strong>答</strong>：asap7 的时间单位是 ps。`set clk_period 1.1` 在 sky130hd 里是 1.1 ns，搬到 asap7 里就变成了 1.1 ps，比 asap7 gcd 默认的 310 ps 还紧几百倍，按理时序应该一塌糊涂才对。
     
-    若实际运行后反而未见任何违例，最可能的原因是**SDC 约束根本未生效**：例如端口名或时钟名不匹配导致 `create_clock` 未能绑定目标端口，设计内部缺乏有效时钟定义，所有路径退化为未受约束路径（unconstrained），报告自然不报违例。这在《读懂时序报告》一章讲过：没有违例不等于时序好，要先确认路径被约束了。检查方法：核查综合与 STA 日志中的端口匹配警告，并执行 `report_checks -unconstrained` 或 `check_timing` 确认约束覆盖率。
+    若实际运行后反而未见任何违例，最可能的原因是<strong>SDC 约束根本未生效</strong>：例如端口名或时钟名不匹配导致 `create_clock` 未能绑定目标端口，设计内部缺乏有效时钟定义，所有路径退化为未受约束路径（unconstrained），报告自然不报违例。这在《读懂时序报告》一章讲过：没有违例不等于时序好，要先确认路径被约束了。检查方法：核查综合与 STA 日志中的端口匹配警告，并执行 `report_checks -unconstrained` 或 `check_timing` 确认约束覆盖率。
     
-    结论：换平台时一定要**先确认时间单位**，再重写 SDC。
+    结论：换平台时一定要<strong>先确认时间单位</strong>，再重写 SDC。
 
-5.  **答**：进程被系统杀掉，最常见的原因是**内存不足**（Linux 的 OOM killer）。排查步骤：
+5.  <strong>答</strong>：进程被系统杀掉，最常见的原因是<strong>内存不足</strong>（Linux 的 OOM killer）。排查步骤：
     
     1.  看仓库根目录的 `build_openroad.log`，找第一条错误或被中断的位置；
     
@@ -598,11 +598,11 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
     
     4.  实在不行，改用 Docker 镜像或预编译包，不用自己编译。
 
-6.  **答**：**（B）对，（A）不对**。
+6.  <strong>答</strong>：<strong>（B）对，（A）不对</strong>。
     
     `CORE_UTILIZATION` 决定 core 面积：$$A_\text{core} = A_\text{cell} / \text{利用率}$$。利用率越高，core 越小，芯片越小（但太高会布不通）。
     
-    `PLACE_DENSITY` 控制在**已确定几何尺寸的 core 区域内**标准单元的分布紧密度。它不改变 core 面积，仅调整单元在 core 内的疏密分布：密度高时单元集中、互连缩短但局部易拥塞；密度低时单元分散、布线通道充裕但总线长增加。简言之，`CORE_UTILIZATION` 决定芯片核心区的几何总面积，而 `PLACE_DENSITY` 决定单元在该面积内的空间分布密度。
+    `PLACE_DENSITY` 控制在<strong>已确定几何尺寸的 core 区域内</strong>标准单元的分布紧密度。它不改变 core 面积，仅调整单元在 core 内的疏密分布：密度高时单元集中、互连缩短但局部易拥塞；密度低时单元分散、布线通道充裕但总线长增加。简言之，`CORE_UTILIZATION` 决定芯片核心区的几何总面积，而 `PLACE_DENSITY` 决定单元在该面积内的空间分布密度。
 
 ## 延伸阅读
 
@@ -612,6 +612,6 @@ Tiny Tapeout 是一个让个人以很低成本把小设计做成真芯片的项�
 
   - OpenROAD 官方文档（各模块命令手册）：<https://openroad.readthedocs.io/>
 
-  - ASAP7 PDK：L. T. Clark 等，*ASAP7: A 7-nm finFET predictive process design kit*，Microelectronics Journal，第 53 卷，2016。
+  - ASAP7 PDK：L. T. Clark 等，<em>ASAP7: A 7-nm finFET predictive process design kit</em>，Microelectronics Journal，第 53 卷，2016。
 
-  - P. Sauter 等，*Insights from Basilisk*，arXiv:2405.04257。
+  - P. Sauter 等，<em>Insights from Basilisk</em>，arXiv:2405.04257。

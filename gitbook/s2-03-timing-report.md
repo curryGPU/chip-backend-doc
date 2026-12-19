@@ -11,7 +11,7 @@
 
 {% endhint %}
 
-前两章建立了 STA 路径延迟与非理想时钟的数学模型，而工程中工具将路径分解结果以**时序报告**（timing report）形式逐级输出。本章所有报告均基于 OpenROAD 26Q2 内置的 OpenSTA 与 Nangate45 标准单元库（`nangate45_typ.lib`）在演示网表（时钟周期设为 0.35 ns 以暴露各类典型违例）上的实测结果。
+前两章建立了 STA 路径延迟与非理想时钟的数学模型，而工程中工具将路径分解结果以<strong>时序报告</strong>（timing report）形式逐级输出。本章所有报告均基于 OpenROAD 26Q2 内置的 OpenSTA 与 Nangate45 标准单元库（`nangate45_typ.lib`）在演示网表（时钟周期设为 0.35 ns 以暴露各类典型违例）上的实测结果。
 
 ## 第一份报告：逐行精读与电路映射
 
@@ -89,26 +89,26 @@ report_checks -to rA2/D -fields {fanout cap slew input_pins} \
 
 ### 表头（第 1–4 行）
 
-  - **Startpoint: rA0**：起点为实例 `rA0`，括号标注其为由 `core_clk` 驱动的上升沿触发器（rising edge-triggered flip-flop clocked by `core_clk`）；若起点为输入端口，则标注 `input port clocked by core_clk`。
+  - <strong>Startpoint: rA0</strong>：起点为实例 `rA0`，括号标注其为由 `core_clk` 驱动的上升沿触发器（rising edge-triggered flip-flop clocked by `core_clk`）；若起点为输入端口，则标注 `input port clocked by core_clk`。
 
-  - **Endpoint: rA2**：终点是触发器 `rA2`（检查的是它的 D 端）。终点是输出端口时写 `(output port ...)`。
+  - <strong>Endpoint: rA2</strong>：终点是触发器 `rA2`（检查的是它的 D 端）。终点是输出端口时写 `(output port ...)`。
 
-  - **Path Group: core\_clk**：路径组。默认按**捕获时钟**分组，每组单独统计、单独报告最差路径。你也可以用 `group_path` 自定义分组（比如把所有输入路径单独分一组）。
+  - <strong>Path Group: core\_clk</strong>：路径组。默认按<strong>捕获时钟</strong>分组，每组单独统计、单独报告最差路径。你也可以用 `group_path` 自定义分组（比如把所有输入路径单独分一组）。
 
-  - **Path Type: max**：`max` 表示按最长（最慢）延迟分析，也就是 **setup 检查**；`min` 表示 **hold 检查**。
+  - <strong>Path Type: max</strong>：`max` 表示按最长（最慢）延迟分析，也就是 <strong>setup 检查</strong>；`min` 表示 <strong>hold 检查</strong>。
 
 ### 各列的含义（第 6 行）
 
-| 列名          | PrimeTime 里的叫法 | 含义                                            |
-| :---------- | :------------- | :-------------------------------------------- |
-| Fanout      | Fanout         | 这一行引脚所在的**线网**驱动了几个负载引脚。只在单元的**输出**引脚行出现      |
-| Cap         | Cap            | 这根线网上的**总负载电容**：所有负载引脚的输入电容 + 导线电容。单位由库决定     |
-| Slew        | Trans          | 该引脚上信号的**转换时间**（transition），即边沿从低到高或从高到低的跳变耗时 |
-| Delay       | Incr           | 本行相对上一行**增加**的延迟。输出引脚行是单元延迟，输入引脚行是**线延迟**     |
-| Time        | Path           | 到这一行为止的**累计**时间                               |
-| Description | Point          | 引脚名（`实例/引脚`）和单元类型；前面的 `^` 表示上升沿，`v` 表示下降沿     |
+| 列名          | PrimeTime 里的叫法 | 含义                                                                  |
+| :---------- | :------------- | :------------------------------------------------------------------ |
+| Fanout      | Fanout         | 这一行引脚所在的<strong>线网</strong>驱动了几个负载引脚。只在单元的<strong>输出</strong>引脚行出现  |
+| Cap         | Cap            | 这根线网上的<strong>总负载电容</strong>：所有负载引脚的输入电容 + 导线电容。单位由库决定              |
+| Slew        | Trans          | 该引脚上信号的<strong>转换时间</strong>（transition），即边沿从低到高或从高到低的跳变耗时          |
+| Delay       | Incr           | 本行相对上一行<strong>增加</strong>的延迟。输出引脚行是单元延迟，输入引脚行是<strong>线延迟</strong> |
+| Time        | Path           | 到这一行为止的<strong>累计</strong>时间                                        |
+| Description | Point          | 引脚名（`实例/引脚`）和单元类型；前面的 `^` 表示上升沿，`v` 表示下降沿                           |
 
-一个单元在报告里通常占两行：先是它的**输入引脚**（如 `uA1/A2`，第 17 行），再是它的**输出引脚**（如 `uA1/ZN`，第 18 行）。第 17 行的 Delay 是从上一级输出到这一级输入的**导线延迟**（本例中大多数线没有寄生参数，所以是 0）；第 18 行的 Delay 是**单元本身**从 A2 到 ZN 的延迟。不加 `-fields input_pins` 时，输入引脚行会被省略，导线延迟并进下一行的单元延迟里。
+一个单元在报告里通常占两行：先是它的<strong>输入引脚</strong>（如 `uA1/A2`，第 17 行），再是它的<strong>输出引脚</strong>（如 `uA1/ZN`，第 18 行）。第 17 行的 Delay 是从上一级输出到这一级输入的<strong>导线延迟</strong>（本例中大多数线没有寄生参数，所以是 0）；第 18 行的 Delay 是<strong>单元本身</strong>从 A2 到 ZN 的延迟。不加 `-fields input_pins` 时，输入引脚行会被省略，导线延迟并进下一行的单元延迟里。
 
 ![](assets/s2-03-timing-report-2.svg)
 
@@ -116,19 +116,19 @@ report_checks -to rA2/D -fields {fanout cap slew input_pins} \
 
 逐行看（时间单位 ns）：
 
-  - **第 8 行** `clock core_clk (rise edge)`：发射沿，时刻 0。
+  - <strong>第 8 行</strong> `clock core_clk (rise edge)`：发射沿，时刻 0。
 
-  - **第 9 行** `clock source latency`：源延迟。我们没设 `set_clock_latency -source`，所以是 0。
+  - <strong>第 9 行</strong> `clock source latency`：源延迟。我们没设 `set_clock_latency -source`，所以是 0。
 
-  - **第 10–14 行**：时钟从端口 `clk` 进来，经过两级时钟缓冲器 `ckb0`（0.025）、`ckb1`（0.032），这是因为用了 `full_clock_expanded` 才展开的。默认格式会把这几行合并成一行 `clock network delay (propagated)`。
+  - <strong>第 10–14 行</strong>：时钟从端口 `clk` 进来，经过两级时钟缓冲器 `ckb0`（0.025）、`ckb1`（0.032），这是因为用了 `full_clock_expanded` 才展开的。默认格式会把这几行合并成一行 `clock network delay (propagated)`。
 
-  - **第 15 行** `rA0/CK`：时钟到达起点触发器，累计 0.057。这就是上一章的 $$L_{launch}$$。
+  - <strong>第 15 行</strong> `rA0/CK`：时钟到达起点触发器，累计 0.057。这就是上一章的 $$L_{launch}$$。
 
-  - **第 16 行** `rA0/Q`：触发器的 clock-to-Q 延迟 0.087，Q 端在 0.144 时下降（`v`）。
+  - <strong>第 16 行</strong> `rA0/Q`：触发器的 clock-to-Q 延迟 0.087，Q 端在 0.144 时下降（`v`）。
 
-  - **第 17–26 行**：五个组合逻辑门，延迟依次是 0.021、0.012、0.049、0.040、0.009。注意转换方向交替变化（`v` $$\to$$ `^` $$\to$$ `v`……），因为这些都是反相类单元。
+  - <strong>第 17–26 行</strong>：五个组合逻辑门，延迟依次是 0.021、0.012、0.049、0.040、0.009。注意转换方向交替变化（`v` $$\to$$ `^` $$\to$$ `v`……），因为这些都是反相类单元。
 
-  - **第 27–28 行**：到达终点 `rA2/D`，**数据到达时间 0.274**。
+  - <strong>第 27–28 行</strong>：到达终点 `rA2/D`，<strong>数据到达时间 0.274</strong>。
 
 把它拆开验算一下： 
 
@@ -138,17 +138,17 @@ $$
 
 ### 数据要求时间（第 30–41 行）
 
-  - **第 30 行**：捕获沿，周期 0.350。
+  - <strong>第 30 行</strong>：捕获沿，周期 0.350。
 
-  - **第 31–37 行**：捕获时钟经过 `ckb0`、`ckb2` 到达 `rA2/CK`，累计 0.406，即 $$L_{capture}=0.056$$。和发射端的 0.057 相比，skew 只有 $$-0.001$$。
+  - <strong>第 31–37 行</strong>：捕获时钟经过 `ckb0`、`ckb2` 到达 `rA2/CK`，累计 0.406，即 $$L_{capture}=0.056$$。和发射端的 0.057 相比，skew 只有 $$-0.001$$。
 
-  - **第 38 行** `clock uncertainty` $$-0.030$$：我们设的 setup 不确定性，要求时间往前挪。
+  - <strong>第 38 行</strong> `clock uncertainty` $$-0.030$$：我们设的 setup 不确定性，要求时间往前挪。
 
-  - **第 39 行** `clock reconvergence pessimism` 0.000：CRPR。本例没有设置片上偏差（OCV），发射和捕获时钟的共同部分不存在悲观量，所以是 0。
+  - <strong>第 39 行</strong> `clock reconvergence pessimism` 0.000：CRPR。本例没有设置片上偏差（OCV），发射和捕获时钟的共同部分不存在悲观量，所以是 0。
 
-  - **第 40 行** `library setup time` $$-0.036$$：`rA2` 的建立时间，来自单元库，取决于 D 端和 CK 端的转换时间。
+  - <strong>第 40 行</strong> `library setup time` $$-0.036$$：`rA2` 的建立时间，来自单元库，取决于 D 端和 CK 端的转换时间。
 
-  - **第 41 行**：**数据要求时间 0.339**。
+  - <strong>第 41 行</strong>：<strong>数据要求时间 0.339</strong>。
 
 ### slack（第 42–46 行）
 
@@ -156,7 +156,7 @@ $$
 \text{slack} = 0.339 - 0.274 = 0.066\ (\text{MET})
 $$
 
- 细心的读者会发现 $$0.376-0.036=0.340$$，报告却写 0.339；$$0.339-0.274=0.065$$，报告却写 0.066。这是因为工具内部用更高精度计算，只是打印时四舍五入到 3 位。看报告时**末位差 1 很正常**，不用纠结。
+ 细心的读者会发现 $$0.376-0.036=0.340$$，报告却写 0.339；$$0.339-0.274=0.065$$，报告却写 0.066。这是因为工具内部用更高精度计算，只是打印时四舍五入到 3 位。看报告时<strong>末位差 1 很正常</strong>，不用纠结。
 
 ![](assets/s2-03-timing-report-3.svg)
 
@@ -264,7 +264,7 @@ report_checks -group_path_count 5 -format summary
 
   - `tns max -0.390`：五个违例终点的 slack 之和，$$-0.224-0.092-0.044-0.023-0.006=-0.389$$，末位是舍入差。
 
-  - `report_clock_skew`：报告的是这个时钟**最大的偏差**出现在哪一对触发器之间：`rH1`（发射，0.057）到 `rH2`（捕获，0.150）。按 OpenSTA 的打印方式，skew $$=0.057-0.150+0.030=-0.063$$（含 uncertainty）；按本书上一章的定义，$$L_{capture}-L_{launch}=+0.093$$，是一个很大的正偏差——后面会看到，它正是 hold 违例的元凶。
+  - `report_clock_skew`：报告的是这个时钟<strong>最大的偏差</strong>出现在哪一对触发器之间：`rH1`（发射，0.057）到 `rH2`（捕获，0.150）。按 OpenSTA 的打印方式，skew $$=0.057-0.150+0.030=-0.063$$（含 uncertainty）；按本书上一章的定义，$$L_{capture}-L_{launch}=+0.093$$，是一个很大的正偏差——后面会看到，它正是 hold 违例的元凶。
 
 ### `check_setup`：先确认约束是完整的
 
@@ -295,13 +295,13 @@ report_checks -group_path_count 5 -format summary
 
 拿到一条违例路径，按这个顺序看：
 
-1.  **先看表头和两头**：是 setup 还是 hold？起点终点是什么类型？时钟延迟（launch 与 capture）是否正常？uncertainty、setup time 是否合理？有没有 `input external delay` / `output external delay` 占了大头？
+1.  <strong>先看表头和两头</strong>：是 setup 还是 hold？起点终点是什么类型？时钟延迟（launch 与 capture）是否正常？uncertainty、setup time 是否合理？有没有 `input external delay` / `output external delay` 占了大头？
 
-2.  **再看中间**：Delay 列从上往下扫，**哪一级特别大**？
+2.  <strong>再看中间</strong>：Delay 列从上往下扫，<strong>哪一级特别大</strong>？
 
-3.  **对那一级看 Fanout、Cap、Slew 和单元名**，判断属于哪种物理瓶颈。
+3.  <strong>对那一级看 Fanout、Cap、Slew 和单元名</strong>，判断属于哪种物理瓶颈。
 
-4.  **如果没有哪一级特别大**，而是每级都正常、但级数很多，那是逻辑太深。
+4.  <strong>如果没有哪一级特别大</strong>，而是每级都正常、但级数很多，那是逻辑太深。
 
 ![](assets/s2-03-timing-report-4.svg)
 
@@ -309,7 +309,7 @@ report_checks -group_path_count 5 -format summary
 
 ### Slew 是重要的线索
 
-一个单元输出端负载太大，不仅自身级延迟显著增大，其输出**边沿转换时间也会恶化**（Slew 增大）；而下一级单元延迟在 NLDM 查表模型中与输入 slew 正相关，从而引发级联延迟恶化。因此，Slew 突增所在行通常是物理瓶颈级的直接标志。
+一个单元输出端负载太大，不仅自身级延迟显著增大，其输出<strong>边沿转换时间也会恶化</strong>（Slew 增大）；而下一级单元延迟在 NLDM 查表模型中与输入 slew 正相关，从而引发级联延迟恶化。因此，Slew 突增所在行通常是物理瓶颈级的直接标志。
 
 工具也会单独检查 slew 是否超过库或约束规定的上限（max transition），查看命令是
 
@@ -320,7 +320,7 @@ report_check_types -max_slew -violators
 {% hint style="danger" %}
 **常见误区**
 
-**报告中出现负的单元延迟（Delay）属于正常定义现象**。后文练习中将出现 `-0.004`。STA 中的单元延迟按输入越过 50% 阈值电平至输出越过 50% 阈值电平的时间差度量；当输入边沿极缓（slew 极大）而输出负载较轻（翻转极快）时，输出可能在输入尚未到达 50% 电平之前即已完成 50% 电平翻转，从而产生负值延迟。这表明**前一级输出 slew 严重超标**，优化应聚焦于前一级驱动。
+<strong>报告中出现负的单元延迟（Delay）属于正常定义现象</strong>。后文练习中将出现 `-0.004`。STA 中的单元延迟按输入越过 50% 阈值电平至输出越过 50% 阈值电平的时间差度量；当输入边沿极缓（slew 极大）而输出负载较轻（翻转极快）时，输出可能在输入尚未到达 50% 电平之前即已完成 50% 电平翻转，从而产生负值延迟。这表明<strong>前一级输出 slew 严重超标</strong>，优化应聚焦于前一级驱动。
 
 {% endhint %}
 
@@ -372,25 +372,25 @@ report_checks -to rH2/D -path_delay min -fields {fanout cap slew} \
 
 和 setup 报告比，有五处不同：
 
-1.  **Path Type: min**。
+1.  <strong>Path Type: min</strong>。
 
-2.  **捕获沿也在 0**（第 18 行），不是 0.35——同一个沿，和周期无关。
+2.  <strong>捕获沿也在 0</strong>（第 18 行），不是 0.35——同一个沿，和周期无关。
 
-3.  **clock uncertainty 是 $$+0.010$$**（第 28 行），要求时间往**后**推；setup 报告里是减。
+3.  <strong>clock uncertainty 是 $$+0.010$$</strong>（第 28 行），要求时间往<strong>后</strong>推；setup 报告里是减。
 
-4.  **library hold time 是 $$+0.003$$**（第 30 行），同样是往后推。
+4.  <strong>library hold time 是 $$+0.003$$</strong>（第 30 行），同样是往后推。
 
-5.  **slack = 到达 $$-$$ 要求** $$= 0.138 - 0.163 = -0.025$$（第 33–36 行虽然按要求减到达的竖式排印，但 tool 内部遵循 hold 检查符号约定：到达早于要求即为负值）。
+5.  <strong>slack = 到达 $$-$$ 要求</strong> $$= 0.138 - 0.163 = -0.025$$（第 33–36 行虽然按要求减到达的竖式排印，但 tool 内部遵循 hold 检查符号约定：到达早于要求即为负值）。
 
-**诊断**：数据路径只有 `rH1/Q` 直连 `rH2/D`，到达时间 0.138，无多余逻辑延迟。瓶颈在时钟路径：发射端 `rH1/CK` 只经过两级缓冲器，0.057 到达；捕获端 `rH2/CK` 多走了五个 `CLKBUF_X1`（`ckd1`–`ckd5`，每个 0.025），0.150 才到达。捕获时钟晚了 0.093，过大的正偏差是 hold 违例的直接原因。
+<strong>诊断</strong>：数据路径只有 `rH1/Q` 直连 `rH2/D`，到达时间 0.138，无多余逻辑延迟。瓶颈在时钟路径：发射端 `rH1/CK` 只经过两级缓冲器，0.057 到达；捕获端 `rH2/CK` 多走了五个 `CLKBUF_X1`（`ckd1`–`ckd5`，每个 0.025），0.150 才到达。捕获时钟晚了 0.093，过大的正偏差是 hold 违例的直接原因。
 
 ![](assets/s2-03-timing-report-6.svg)
 
-**修法**有两类：
+<strong>修法</strong>有两类：
 
-  - **减小偏差**：这条时钟支路上的五个缓冲器显然是多余的（演示网表故意加的），在真实流程里应由 CTS 平衡；
+  - <strong>减小偏差</strong>：这条时钟支路上的五个缓冲器显然是多余的（演示网表故意加的），在真实流程里应由 CTS 平衡；
 
-  - **加长数据路径**：在 `rH1/Q` 和 `rH2/D` 之间插入延迟。笔者在 OpenSTA 里用 `make_instance`、`connect_pin` 等命令插了两个 `BUF_X1` 后重跑，hold 报告变为：
+  - <strong>加长数据路径</strong>：在 `rH1/Q` 和 `rH2/D` 之间插入延迟。笔者在 OpenSTA 里用 `make_instance`、`connect_pin` 等命令插了两个 `BUF_X1` 后重跑，hold 报告变为：
 
 <!-- end list -->
 
@@ -427,7 +427,7 @@ report_checks -to rH2/D -path_delay min -fields {fanout cap slew} \
 
 ## PrimeTime 风格的报告
 
-商用签核工具 Synopsys PrimeTime 的 `report_timing` 输出和 OpenSTA 非常像（OpenSTA 有意保持了相似的风格），主要区别在列名和转换方向的写法。下面把第一份报告按 PrimeTime 常见的版式改写成**示意**（这是笔者按公开资料中常见样式整理的，不是 PrimeTime 的真实输出）：
+商用签核工具 Synopsys PrimeTime 的 `report_timing` 输出和 OpenSTA 非常像（OpenSTA 有意保持了相似的风格），主要区别在列名和转换方向的写法。下面把第一份报告按 PrimeTime 常见的版式改写成<strong>示意</strong>（这是笔者按公开资料中常见样式整理的，不是 PrimeTime 的真实输出）：
 
     Startpoint: rA0 (rising edge-triggered flip-flop clocked by core_clk)
       Endpoint: rA2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -507,15 +507,15 @@ gcd（最大公约数）是 OpenROAD 项目最常用的演示设计，OpenSTA �
 
 读这份报告时注意三点：
 
-1.  **单位不同**：sky130 库的电容单位是 pF（库里写着 `capacitive_load_unit(1.0, "pf")`），所以 Cap 列是 0.011、0.082 这样的数；Nangate45 库是 fF。Cap 列的单位永远看库。
+1.  <strong>单位不同</strong>：sky130 库的电容单位是 pF（库里写着 `capacitive_load_unit(1.0, "pf")`），所以 Cap 列是 0.011、0.082 这样的数；Nangate45 库是 fF。Cap 列的单位永远看库。
 
-2.  **连续 `maj3` 级联**：连续 5 个三输入多数表决单元（`maj3`），每级 0.32–0.40 ns。多数表决即全加器的进位输出函数（三输入至少两位为 1 时输出 1），推测该段落对应 gcd 减法器/比较器的**进位链**，属于典型的深逻辑级数瓶颈。
+2.  <strong>连续 `maj3` 级联</strong>：连续 5 个三输入多数表决单元（`maj3`），每级 0.32–0.40 ns。多数表决即全加器的进位输出函数（三输入至少两位为 1 时输出 1），推测该段落对应 gcd 减法器/比较器的<strong>进位链</strong>，属于典型的深逻辑级数瓶颈。
 
-3.  **一个高扇出点**：`_295_`（`o31ai_4`）扇出 11、负载 0.082 pF，Slew 跳到 0.877 ns，延迟 0.722 ns，是整条路径上最慢的一级；它后面有一个名为 `split1` 的 `buf_4`，从名字看，像是优化工具为拆分扇出而插入的缓冲器（推测）。
+3.  <strong>一个高扇出点</strong>：`_295_`（`o31ai_4`）扇出 11、负载 0.082 pF，Slew 跳到 0.877 ns，延迟 0.722 ns，是整条路径上最慢的一级；它后面有一个名为 `split1` 的 `buf_4`，从名字看，像是优化工具为拆分扇出而插入的缓冲器（推测）。
 
 这条路径 slack 为 $$+0.065$$，在 5 ns 下勉强满足。如果要提频，第一刀就该砍向 `_295_` 那一级的大扇出和前面的进位链。另外，这份 SDC 用的是理想时钟——上一章已经看到，换成传播时钟以后最差路径会变成一条 reg2out 路径。
 
-*来源*：OpenSTA 仓库 `examples/`；报告为笔者用 OpenROAD 26Q2 自带的 OpenSTA 实测。
+<em>来源</em>：OpenSTA 仓库 `examples/`；报告为笔者用 OpenROAD 26Q2 自带的 OpenSTA 实测。
 
 {% endhint %}
 
@@ -534,7 +534,7 @@ make caravel-sta             # 运行 OpenSTA
 
 如《STA 基础：时序路径与 setup/hold》一章所述，早期 MPW 芯片的 GPIO 配置链曾因 hold 违例导致功能失效。将带寄生参数的全芯片 STA 固化为提交前标准流程，正是为了在流片前从报告中彻底拦截此类隐患，避免回片后进行芯片级测试绕过。
 
-*来源*：GitHub `efabless/caravel_user_project` 仓库 `docs/source/index.md`（Running Timing Analysis on Existing Projects 一节）。
+<em>来源</em>：GitHub `efabless/caravel_user_project` 仓库 `docs/source/index.md`（Running Timing Analysis on Existing Projects 一节）。
 
 {% endhint %}
 
@@ -548,15 +548,15 @@ make caravel-sta             # 运行 OpenSTA
 {% hint style="danger" %}
 **常见误区**
 
-1.  **仅盯住单条最差路径**：默认 `report_checks` 每组只报一条。逐条修复最差路径会导致次差路径不断浮现，效率极低。应先用 `-format end` 或 `-group_path_count` 获取全局违例分布，提取共性瓶颈（如同一高扇出节点影响数百个终点）后再批量修复。
+1.  <strong>仅盯住单条最差路径</strong>：默认 `report_checks` 每组只报一条。逐条修复最差路径会导致次差路径不断浮现，效率极低。应先用 `-format end` 或 `-group_path_count` 获取全局违例分布，提取共性瓶颈（如同一高扇出节点影响数百个终点）后再批量修复。
 
-2.  **只看 slack 不看两头**：slack 差了 0.2，不一定是逻辑慢，也可能是时钟延迟异常（发射晚、捕获早）、外部延迟写错、uncertainty 设大了。先确认要求时间那一半是合理的，再去动数据路径。
+2.  <strong>只看 slack 不看两头</strong>：slack 差了 0.2，不一定是逻辑慢，也可能是时钟延迟异常（发射晚、捕获早）、外部延迟写错、uncertainty 设大了。先确认要求时间那一半是合理的，再去动数据路径。
 
-3.  **见到大的 Delay 就换大单元**：要先分清是扇出、负载、线长还是驱动弱。长线换大驱动只能解决一半（线延迟本身不变）；重负载换大驱动可能把问题推给前一级。
+3.  <strong>见到大的 Delay 就换大单元</strong>：要先分清是扇出、负载、线长还是驱动弱。长线换大驱动只能解决一半（线延迟本身不变）；重负载换大驱动可能把问题推给前一级。
 
-4.  **忽略单位和舍入**：Cap 列可能是 fF 也可能是 pF；报告末位差 1 是舍入。用 `-digits` 多打几位再验算。
+4.  <strong>忽略单位和舍入</strong>：Cap 列可能是 fF 也可能是 pF；报告末位差 1 是舍入。用 `-digits` 多打几位再验算。
 
-5.  **在错误的阶段相信报告**：CTS 前的报告用的是理想时钟和估计的 uncertainty，布线前的报告没有真实的线寄生参数。越早期的报告，越要留余量；签核只认带寄生参数、传播时钟、多工艺角的报告。
+5.  <strong>在错误的阶段相信报告</strong>：CTS 前的报告用的是理想时钟和估计的 uncertainty，布线前的报告没有真实的线寄生参数。越早期的报告，越要留余量；签核只认带寄生参数、传播时钟、多工艺角的报告。
 
 {% endhint %}
 
@@ -583,7 +583,7 @@ make caravel-sta             # 运行 OpenSTA
 
 下面四份都是同一个演示网表的真实 setup 报告（同一组约束：周期 0.35 ns，setup uncertainty 0.03 ns）。请为每一份找出最主要的原因，并提出修改方法。第 5 题是综合题。
 
-**第 1 题**
+<strong>第 1 题</strong>
 
     Startpoint: rB1 (rising edge-triggered flip-flop clocked by core_clk)
     Endpoint: rB2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -615,7 +615,7 @@ make caravel-sta             # 运行 OpenSTA
     ---------------------------------------------------------------------------------
                                         -0.023   slack (VIOLATED)
 
-**第 2 题**
+<strong>第 2 题</strong>
 
     Startpoint: rC1 (rising edge-triggered flip-flop clocked by core_clk)
     Endpoint: rC2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -648,7 +648,7 @@ make caravel-sta             # 运行 OpenSTA
     ---------------------------------------------------------------------------------
                                         -0.044   slack (VIOLATED)
 
-**第 3 题**
+<strong>第 3 题</strong>
 
     Startpoint: rF1 (rising edge-triggered flip-flop clocked by core_clk)
     Endpoint: rF2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -680,7 +680,7 @@ make caravel-sta             # 运行 OpenSTA
     ---------------------------------------------------------------------------------
                                         -0.092   slack (VIOLATED)
 
-**第 4 题**
+<strong>第 4 题</strong>
 
     Startpoint: rD1 (rising edge-triggered flip-flop clocked by core_clk)
     Endpoint: rD2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -733,7 +733,7 @@ make caravel-sta             # 运行 OpenSTA
     ---------------------------------------------------------------------------------
                                         -0.224   slack (VIOLATED)
 
-**第 5 题**下述报告中 slack 仅差 0.006 ns。有工程人员提出将 `uE1` 替换为 X4 单元即可收敛，你是否同意？
+<strong>第 5 题</strong>下述报告中 slack 仅差 0.006 ns。有工程人员提出将 `uE1` 替换为 X4 单元即可收敛，你是否同意？
 
     Startpoint: in_e (input port clocked by core_clk)
     Endpoint: rE2 (rising edge-triggered flip-flop clocked by core_clk)
@@ -764,73 +764,73 @@ make caravel-sta             # 运行 OpenSTA
     ---------------------------------------------------------------------------------
                                         -0.006   slack (VIOLATED)
 
-**第 6 题**一份报告里 `clock network delay (ideal)` 是 0，而设计已经做完了 CTS。这说明什么？应该怎么做？
+<strong>第 6 题</strong>一份报告里 `clock network delay (ideal)` 是 0，而设计已经做完了 CTS。这说明什么？应该怎么做？
 
 ## 练习答案与讲解
 
 ### 第 1 题：扇出太大
 
-**扫 Delay 列**：`rB1/Q` 0.083（触发器正常），`uB1/ZN` **0.192**，后面两级 0.018、0.019。0.192 比其他门大了 10 倍，瓶颈级在 `uB1`。
+<strong>扫 Delay 列</strong>：`rB1/Q` 0.083（触发器正常），`uB1/ZN` <strong>0.192</strong>，后面两级 0.018、0.019。0.192 比其他门大了 10 倍，瓶颈级在 `uB1`。
 
-**看这一级的其他列**：Fanout **48**，Cap **76.753 fF**，Slew 0.178（前一级只有 0.006）。单元是 `INV_X1`——一个最小的反相器在驱动 48 个负载。下一级 `uBf0` 的输入 slew 也受了影响（它输出的 slew 0.034 比正常值大）。
+<strong>看这一级的其他列</strong>：Fanout <strong>48</strong>，Cap <strong>76.753 fF</strong>，Slew 0.178（前一级只有 0.006）。单元是 `INV_X1`——一个最小的反相器在驱动 48 个负载。下一级 `uBf0` 的输入 slew 也受了影响（它输出的 slew 0.034 比正常值大）。
 
-**结论**：**扇出太大**（同时驱动单元太弱）。
+<strong>结论</strong>：<strong>扇出太大</strong>（同时驱动单元太弱）。
 
-**修法**：
+<strong>修法</strong>：
 
   - 最直接：把 `uB1` 换成大驱动。笔者在 OpenSTA 里用 `replace_cell uB1 INV_X4` 实测，`uB1` 的延迟从 0.192 降到 0.056，slew 从 0.178 降到 0.046，整条路径 slack 从 $$-0.023$$ 变成 $$+0.113$$。
 
   - 注意代价：`rB1/Q` 的负载从 1.549 变成 5.700 fF，它的延迟从 0.083 增加到 0.089——大单元的输入电容拖慢了前一级，这正是《延迟从哪来，时序违例怎么修》一章讲的现象，只不过这里收益远大于损失。
 
-  - 扇出再大（几百上千）时，换大单元也不够，要插**缓冲器树**：用几个缓冲器把 48 个负载分成几组，每个缓冲器只驱动一组。如果关键路径只经过其中一个负载（本例只关心 `uBf0`），还可以让关键的那个负载单独由一个驱动器驱动，把它和其他非关键负载隔开。
+  - 扇出再大（几百上千）时，换大单元也不够，要插<strong>缓冲器树</strong>：用几个缓冲器把 48 个负载分成几组，每个缓冲器只驱动一组。如果关键路径只经过其中一个负载（本例只关心 `uBf0`），还可以让关键的那个负载单独由一个驱动器驱动，把它和其他非关键负载隔开。
 
 ![](assets/s2-03-timing-report-7.svg)
 
 ### 第 2 题：线太长
 
-**扫 Delay 列**：`uC1/Z`（`BUF_X1`）**0.190**，最大；紧接着 `uC2/A` 这一个**输入引脚**行也有 **0.040**——输入引脚行的 Delay 是**线延迟**；然后 `uC2/ZN` 是 $$-0.004$$。
+<strong>扫 Delay 列</strong>：`uC1/Z`（`BUF_X1`）<strong>0.190</strong>，最大；紧接着 `uC2/A` 这一个<strong>输入引脚</strong>行也有 <strong>0.040</strong>——输入引脚行的 Delay 是<strong>线延迟</strong>；然后 `uC2/ZN` 是 $$-0.004$$。
 
-**看其他列**：`uC1/Z` 的 Fanout 只有 **1**，Cap 却有 **81.700 fF**。一个负载引脚的输入电容才 1 fF 左右，剩下的 80 fF 是**导线电容**。Slew 0.174，到了 `uC2/A` 变成 0.181（经过导线的电阻后边沿更缓）。`uC2` 的负延迟说明它的输入 slew 太大了。
+<strong>看其他列</strong>：`uC1/Z` 的 Fanout 只有 <strong>1</strong>，Cap 却有 <strong>81.700 fF</strong>。一个负载引脚的输入电容才 1 fF 左右，剩下的 80 fF 是<strong>导线电容</strong>。Slew 0.174，到了 `uC2/A` 变成 0.181（经过导线的电阻后边沿更缓）。`uC2` 的负延迟说明它的输入 slew 太大了。
 
-**结论**：**线太长**（扇出为 1 但 Cap 巨大，且下一级输入引脚有明显的线延迟），同时 `BUF_X1` **太弱**，驱动不了这么长的线。这根线在演示中是用 SPEF 手写的：总电阻 0.8 k$$\Omega$$、总电容 80 fF。
+<strong>结论</strong>：<strong>线太长</strong>（扇出为 1 但 Cap 巨大，且下一级输入引脚有明显的线延迟），同时 `BUF_X1` <strong>太弱</strong>，驱动不了这么长的线。这根线在演示中是用 SPEF 手写的：总电阻 0.8 k$$\Omega$$、总电容 80 fF。
 
-**修法**：
+<strong>修法</strong>：
 
   - 换大驱动：笔者实测把 `uC1` 换成 `BUF_X4`，`uC1/Z` 的延迟从 0.190 降到 0.044，slack 从 $$-0.044$$ 变成 $$+0.094$$。
 
-  - 但注意：**线延迟 0.040 只降到 0.039**，几乎没变。线延迟主要由导线自己的电阻和电容决定（$$\propto R_{wire}C_{wire}$$），换大驱动单元减小的是驱动电阻，管不到线本身。
+  - 但注意：<strong>线延迟 0.040 只降到 0.039</strong>，几乎没变。线延迟主要由导线自己的电阻和电容决定（$$\propto R_{wire}C_{wire}$$），换大驱动单元减小的是驱动电阻，管不到线本身。
 
-  - 要减小线延迟本身：在长线中间**插中继缓冲器**（repeater），把一根长线切成几段（线延迟和长度的平方近似成正比，切成两段后每段只有原来的约 1/4）；或者在布局阶段让 `uC1` 和 `uC2` 靠近；或者布到电阻更小的上层金属。
+  - 要减小线延迟本身：在长线中间<strong>插中继缓冲器</strong>（repeater），把一根长线切成几段（线延迟和长度的平方近似成正比，切成两段后每段只有原来的约 1/4）；或者在布局阶段让 `uC1` 和 `uC2` 靠近；或者布到电阻更小的上层金属。
 
 ![](assets/s2-03-timing-report-8.svg)
 
 ### 第 3 题：负载太重
 
-**扫 Delay 列**：`uF1/ZN`（`INV_X1`）**0.264**，最大。
+<strong>扫 Delay 列</strong>：`uF1/ZN`（`INV_X1`）<strong>0.264</strong>，最大。
 
-**看其他列**：Fanout 只有 **4**，Cap 却是 **106.816 fF**——平均每个负载高达 26 fF，为普通标准单元输入电容的二十余倍。网表中这 4 个负载是 `BUF_X32`（大尺寸缓冲器），其输入引脚电容极高。与第 2 题不同，第 2 题电容集中在互连线上（下一级输入引脚行有线延迟），本题电容集中在下游**负载引脚**上。
+<strong>看其他列</strong>：Fanout 只有 <strong>4</strong>，Cap 却是 <strong>106.816 fF</strong>——平均每个负载高达 26 fF，为普通标准单元输入电容的二十余倍。网表中这 4 个负载是 `BUF_X32`（大尺寸缓冲器），其输入引脚电容极高。与第 2 题不同，第 2 题电容集中在互连线上（下一级输入引脚行有线延迟），本题电容集中在下游<strong>负载引脚</strong>上。
 
-**结论**：**负载太重**（且驱动太弱）。
+<strong>结论</strong>：<strong>负载太重</strong>（且驱动太弱）。
 
-**修法**：
+<strong>修法</strong>：
 
   - 核查下游单元尺寸：确认是否确实需要四个 `BUF_X32`；若为优化工具过度放大所致，缩小负载单元尺寸即可直接降低总电容。
 
-  - 逐级加大驱动：实测将 `uF1` 替换为 `INV_X8` 后，其自身延迟从 0.264 降至 0.029，slack 从 $$-0.092$$ 变为 $$+0.114$$。但代价是前一级 `rF1/Q` 的负载电容从 1.5 增至 11.8 fF，导致 `rF1/Q` 延迟从 0.083 增至 0.111（大尺寸驱动器自身输入电容反过来加重了前级负载）。因此大负载驱动通常采用逻辑努力均衡的**逐级放大链**（如 X1 $$\to$$ X4 $$\to$$ X16），而非单级跃升。
+  - 逐级加大驱动：实测将 `uF1` 替换为 `INV_X8` 后，其自身延迟从 0.264 降至 0.029，slack 从 $$-0.092$$ 变为 $$+0.114$$。但代价是前一级 `rF1/Q` 的负载电容从 1.5 增至 11.8 fF，导致 `rF1/Q` 延迟从 0.083 增至 0.111（大尺寸驱动器自身输入电容反过来加重了前级负载）。因此大负载驱动通常采用逻辑努力均衡的<strong>逐级放大链</strong>（如 X1 $$\to$$ X4 $$\to$$ X16），而非单级跃升。
 
 ### 第 4 题：级数太多
 
-**扫 Delay 列**：除了 `rD1/Q` 的 0.089，每一级都只有 0.011–0.028 ns，**没有任何一级偏大**。Fanout 都是 1，Cap 都是 1.4–1.6 fF，Slew 都在 0.008–0.018 之间，一切正常。
+<strong>扫 Delay 列</strong>：除了 `rD1/Q` 的 0.089，每一级都只有 0.011–0.028 ns，<strong>没有任何一级偏大</strong>。Fanout 都是 1，Cap 都是 1.4–1.6 fF，Slew 都在 0.008–0.018 之间，一切正常。
 
-但是一共有 **24 级**门（`uD1`–`uD24`），从 `rD1/Q` 之后累加起来 $$0.569-0.146=0.423$$ ns，比整个周期 0.35 ns 还长。
+但是一共有 <strong>24 级</strong>门（`uD1`–`uD24`），从 `rD1/Q` 之后累加起来 $$0.569-0.146=0.423$$ ns，比整个周期 0.35 ns 还长。
 
-**结论**：**逻辑级数太多**。
+<strong>结论</strong>：<strong>逻辑级数太多</strong>。
 
-**修法**：这种情况换单元几乎没用——每级就算都快 20%，也只能省约 0.085 ns，而违例是 0.224。要么：
+<strong>修法</strong>：这种情况换单元几乎没用——每级就算都快 20%，也只能省约 0.085 ns，而违例是 0.224。要么：
 
-  - **重构逻辑**减少级数：如《延迟从哪来，时序违例怎么修》一章的链式改树形，24 级的链如果能改成树形，级数可以降到 5 级左右（$$\log_2 24\approx 4.6$$）；综合工具在给足约束时通常会自己做；
+  - <strong>重构逻辑</strong>减少级数：如《延迟从哪来，时序违例怎么修》一章的链式改树形，24 级的链如果能改成树形，级数可以降到 5 级左右（$$\log_2 24\approx 4.6$$）；综合工具在给足约束时通常会自己做；
 
-  - **加流水线**：在中间插一级寄存器，分两拍完成，每拍约 12 级、0.21 ns。算一下：$$0.057$$（时钟）$$+0.089$$（$$T_{cq}$$）$$+0.21\approx0.36$$，要求时间约 0.34，在这个故意设得很紧的 0.35 ns 周期下仍差一点，还要配合重构。流水线改变了电路行为（结果晚一拍），要和前端商量。
+  - <strong>加流水线</strong>：在中间插一级寄存器，分两拍完成，每拍约 12 级、0.21 ns。算一下：$$0.057$$（时钟）$$+0.089$$（$$T_{cq}$$）$$+0.21\approx0.36$$，要求时间约 0.34，在这个故意设得很紧的 0.35 ns 周期下仍差一点，还要配合重构。流水线改变了电路行为（结果晚一拍），要和前端商量。
 
 gcd 案例里的那串 `maj3` 进位链，就是这类问题在真实设计中的样子。
 
@@ -838,15 +838,15 @@ gcd 案例里的那串 `maj3` 进位链，就是这类问题在真实设计中�
 
 ### 第 5 题：约束问题
 
-**不同意**。由报告可见，`input external delay` 占了 **0.330**，而内部两级逻辑门 `uE1`、`uE2` 延迟合计仅 0.017，且 `uE1` 的 Fanout（1）、Cap（1.7）与 Slew（0.009）均处于正常范围，并非延迟瓶颈；将 `uE1` 换为 X4 最多缩减数皮秒，无法解决预算不足。
+<strong>不同意</strong>。由报告可见，`input external delay` 占了 <strong>0.330</strong>，而内部两级逻辑门 `uE1`、`uE2` 延迟合计仅 0.017，且 `uE1` 的 Fanout（1）、Cap（1.7）与 Slew（0.009）均处于正常范围，并非延迟瓶颈；将 `uE1` 换为 X4 最多缩减数皮秒，无法解决预算不足。
 
 周期 0.35 ns 下外部延迟占去 0.33 ns，意味着信号到达芯片引脚时本周期已消耗 94%。剩余 20 ps 甚至不足以满足触发器的 setup 时间（0.035 ns）与 uncertainty（0.030 ns）之和——若不计捕获时钟树延迟，端口直连触发器的 slack 已为负值（$$0.35 - 0.030 - 0.035 - 0.330 = -0.045$$ ns）；即便计入 $$+0.056$$ ns 的捕获时钟树延迟，也仅剩 $$+0.011$$ ns 裕量（11 ps）。
 
-**修法**：这是**时序预算**问题，不是门的问题：
+<strong>修法</strong>：这是<strong>时序预算</strong>问题，不是门的问题：
 
   - 和片外（或上层模块）的负责人核对，0.33 这个外部延迟是否真实，是否过于保守；
 
-  - 如果真实，就在端口后**直接打一拍**（端口进来先进寄存器，再做逻辑），给内部逻辑留出整个周期；
+  - 如果真实，就在端口后<strong>直接打一拍</strong>（端口进来先进寄存器，再做逻辑），给内部逻辑留出整个周期；
 
   - 或者和系统讨论接口时序（比如改成源同步接口、多周期路径等，见《SDC 时序约束》一章）。
 
@@ -854,7 +854,7 @@ gcd 案例里的那串 `maj3` 进位链，就是这类问题在真实设计中�
 
 ### 第 6 题：CTS 后仍是理想时钟
 
-说明**时钟没有被当成传播时钟来分析**：SDC 里缺少 `set_propagated_clock`，或者 CTS 之后没有更新约束。此时工具用的是 `set_clock_latency` 给的估计值（没设就是 0），时钟树的真实延迟和偏差根本没算进去，报告既可能过于乐观（hold 违例被隐藏），也可能过于悲观（uncertainty 里还含着偏差估计）。
+说明<strong>时钟没有被当成传播时钟来分析</strong>：SDC 里缺少 `set_propagated_clock`，或者 CTS 之后没有更新约束。此时工具用的是 `set_clock_latency` 给的估计值（没设就是 0），时钟树的真实延迟和偏差根本没算进去，报告既可能过于乐观（hold 违例被隐藏），也可能过于悲观（uncertainty 里还含着偏差估计）。
 
 做法：CTS 后加上 `set_propagated_clock [all_clocks]`，把 setup/hold uncertainty 调成 CTS 后的值，重新检查 I/O 路径约束（上一章 gcd 案例：换成传播时钟后最差路径从 $$+0.065$$ 的 reg2reg 变成了 $$-0.176$$ 的 reg2out），然后重新读报告，确认报告里出现的是 `clock network delay (propagated)`。
 
@@ -866,7 +866,7 @@ gcd 案例里的那串 `maj3` 进位链，就是这类问题在真实设计中�
 
   - VLSI-DA 实验室的 STA 报告教程（以 sky130 的 `report_checks` 为例）：<https://vlsida.github.io/chip-tutorials/sta-reports.html>。
 
-  - J. Bhasker, R. Chadha. *Static Timing Analysis for Nanometer Designs: A Practical Approach*. Springer, 2009. 第 8 章（时序检查）中有大量报告实例。
+  - J. Bhasker, R. Chadha. <em>Static Timing Analysis for Nanometer Designs: A Practical Approach</em>. Springer, 2009. 第 8 章（时序检查）中有大量报告实例。
 
   - Efabless Caravel 用户项目模板：  
     <https://github.com/efabless/caravel_user_project>。

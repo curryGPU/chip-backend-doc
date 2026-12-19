@@ -17,21 +17,21 @@
 
 后端工程任务（长耗时综合、静态时序分析、报告后处理与约束迭代）主要在 Linux 命令行环境中执行，核心工具链由两部分构成：
 
-  - **Linux shell**：管理文件目录、后台调度与批处理文本流；
+  - <strong>Linux shell</strong>：管理文件目录、后台调度与批处理文本流；
 
-  - **Tcl**：主流 EDA 工具（Synopsys DC/PrimeTime、Cadence Innovus、OpenROAD/OpenSTA、Yosys）内置的统一控制与 SDC 约束脚本语言。
+  - <strong>Tcl</strong>：主流 EDA 工具（Synopsys DC/PrimeTime、Cadence Innovus、OpenROAD/OpenSTA、Yosys）内置的统一控制与 SDC 约束脚本语言。
 
 ## Linux 与 Tcl 在后端流程中的协同架构
 
 后端工程迭代遵循如下闭环执行模型（图 6.1）：
 
-  - **Linux shell**：负责环境初始化、目录组织、后台进程管理与文本流过滤；
+  - <strong>Linux shell</strong>：负责环境初始化、目录组织、后台进程管理与文本流过滤；
 
-  - **Makefile**：基于文件时间戳自动判定并调度需要重新执行的流程阶段；
+  - <strong>Makefile</strong>：基于文件时间戳自动判定并调度需要重新执行的流程阶段；
 
-  - **Tcl 脚本**：驱动 EDA 工具内置解释器读入网表、库文件与 SDC 约束并执行核心算法；
+  - <strong>Tcl 脚本</strong>：驱动 EDA 工具内置解释器读入网表、库文件与 SDC 约束并执行核心算法；
 
-  - **文本分析工具链**：利用 `grep`、`awk`、`sort` 等提取报告中的时序违例与警告汇总。
+  - <strong>文本分析工具链</strong>：利用 `grep`、`awk`、`sort` 等提取报告中的时序违例与警告汇总。
 
 ![](assets/s0-06-linux-tcl-1.svg)
 
@@ -43,28 +43,28 @@
 
 Linux 的所有文件都挂在一棵以 `/`（根目录）开头的树上。几个必须认识的概念：
 
-  - **绝对路径**：从 `/` 开始写，比如 `/home/duanzhenwei/currygpu/rtl`；
+  - <strong>绝对路径</strong>：从 `/` 开始写，比如 `/home/duanzhenwei/currygpu/rtl`；
 
-  - **相对路径**：以当前工作目录为起点，例如当前位于 `currygpu` 时，`rtl/Makefile` 即指向 `currygpu/rtl/Makefile`；
+  - <strong>相对路径</strong>：以当前工作目录为起点，例如当前位于 `currygpu` 时，`rtl/Makefile` 即指向 `currygpu/rtl/Makefile`；
 
   - `.` 是当前目录，`..` 是上一级目录，`~` 是你的家目录（`/home/用户名`）。
 
 ### 最常用的命令
 
-| 命令                        | 作用和后端里的典型用法                                |
-| :------------------------ | :----------------------------------------- |
-| `pwd`                     | 显示当前在哪个目录                                  |
-| `ls -l`、`ls -lt`          | 列出文件（`-l` 详细信息，`-t` 按修改时间排序，看哪个报告是最新的）     |
-| `cd rtl`、`cd ..`、`cd -`   | 进入目录、回上一级、回到上一次所在的目录                       |
-| `mkdir -p run/sta`        | 建目录，`-p` 表示中间缺的目录一起建                       |
-| `cp`、`mv`、`rm`            | 复制、移动（改名）、删除。`rm -r` 删整个目录，**不进回收站**，慎用    |
-| `cat`、`less`              | 看文件。小文件用 `cat`，大报告一定用 `less`（可以翻页、搜索）      |
-| `head -n 20`、`tail -n 20` | 查看前/后 20 行。`tail -f run.log` 实时追踪持续写入的日志文件 |
-| `wc -l`                   | 数行数                                        |
-| `find . -name "*.sdc"`    | 在当前目录下递归查找文件                               |
-| `du -sh results/`、`df -h` | 看目录占多少空间、磁盘还剩多少（后端的数据库动辄几十 GB）             |
-| `zcat`、`zgrep`            | 直接查看、搜索 `.gz` 压缩文件，不用先解压                   |
-| `ln -s 源 链接名`             | 创建符号链接（软链接），常用于指向工艺库或最新一次运行的输出目录           |
+| 命令                        | 作用和后端里的典型用法                                          |
+| :------------------------ | :--------------------------------------------------- |
+| `pwd`                     | 显示当前在哪个目录                                            |
+| `ls -l`、`ls -lt`          | 列出文件（`-l` 详细信息，`-t` 按修改时间排序，看哪个报告是最新的）               |
+| `cd rtl`、`cd ..`、`cd -`   | 进入目录、回上一级、回到上一次所在的目录                                 |
+| `mkdir -p run/sta`        | 建目录，`-p` 表示中间缺的目录一起建                                 |
+| `cp`、`mv`、`rm`            | 复制、移动（改名）、删除。`rm -r` 删整个目录，<strong>不进回收站</strong>，慎用 |
+| `cat`、`less`              | 看文件。小文件用 `cat`，大报告一定用 `less`（可以翻页、搜索）                |
+| `head -n 20`、`tail -n 20` | 查看前/后 20 行。`tail -f run.log` 实时追踪持续写入的日志文件           |
+| `wc -l`                   | 数行数                                                  |
+| `find . -name "*.sdc"`    | 在当前目录下递归查找文件                                         |
+| `du -sh results/`、`df -h` | 看目录占多少空间、磁盘还剩多少（后端的数据库动辄几十 GB）                       |
+| `zcat`、`zgrep`            | 直接查看、搜索 `.gz` 压缩文件，不用先解压                             |
+| `ln -s 源 链接名`             | 创建符号链接（软链接），常用于指向工艺库或最新一次运行的输出目录                     |
 
 ### 用 less 看大报告
 
@@ -84,13 +84,13 @@ Linux shell 可将多个单功能命令串联为无临时文件的流式处理�
 
 每个 Linux 进程启动时由内核默认打开三个标准文件描述符（file descriptor, fd）：
 
-  - **fd 0（标准输入，stdin）**：进程读取输入数据的默认通道（默认绑定终端键盘）；
+  - <strong>fd 0（标准输入，stdin）</strong>：进程读取输入数据的默认通道（默认绑定终端键盘）；
 
-  - **fd 1（标准输出，stdout）**：进程输出正常计算结果的通道（默认绑定终端屏幕）；
+  - <strong>fd 1（标准输出，stdout）</strong>：进程输出正常计算结果的通道（默认绑定终端屏幕）；
 
-  - **fd 2（标准错误，stderr）**：进程输出报错与诊断信息的独立通道（默认绑定终端屏幕）。
+  - <strong>fd 2（标准错误，stderr）</strong>：进程输出报错与诊断信息的独立通道（默认绑定终端屏幕）。
 
-**重定向**由 shell 在启动子进程前修改文件描述符表指向目标文件或管道实现（图 6.2）：
+<strong>重定向</strong>由 shell 在启动子进程前修改文件描述符表指向目标文件或管道实现（图 6.2）：
 
 | 重定向语法                | 文件描述符操作语义                                            |
 | :------------------- | :--------------------------------------------------- |
@@ -128,7 +128,7 @@ grep 'slack (VIOLATED)' timing.rpt | wc -l
 
 ### 示例时序报告结构
 
-为了让你真的能动手，我们用一个 Python 脚本生成了一份**示意**时序报告 `timing.rpt`。它的格式仿照 OpenSTA 的 `report_checks` 输出（格式依据 OpenSTA 官方示例），但里面的模块名、单元、延迟数字**都是随机生成的示意数据**，不对应任何真实芯片。周期 1.25ns，共 2400 条路径、89408 行。其中一条路径长这样：
+为了让你真的能动手，我们用一个 Python 脚本生成了一份<strong>示意</strong>时序报告 `timing.rpt`。它的格式仿照 OpenSTA 的 `report_checks` 输出（格式依据 OpenSTA 官方示例），但里面的模块名、单元、延迟数字<strong>都是随机生成的示意数据</strong>，不对应任何真实芯片。周期 1.25ns，共 2400 条路径、89408 行。其中一条路径长这样：
 
     Startpoint: u_rf/st_q_reg_3_ (rising edge-triggered flip-flop clocked by clk)
     Endpoint: u_dec/res_q_reg_0_ (rising edge-triggered flip-flop clocked by clk)
@@ -161,7 +161,7 @@ grep 'slack (VIOLATED)' timing.rpt | wc -l
 
 先不用全看懂（《读懂时序报告》一章会细讲），只要知道：每条路径以 `Startpoint:` 开头，有一行 `Endpoint:` 写着终点，最后一行是 `slack`，后面括号里写着 `MET`（满足）或 `VIOLATED`（违例）。`^` 表示上升沿，`v` 表示下降沿。
 
-下面所有命令和输出，都是在这份文件上**实际运行**得到的。
+下面所有命令和输出，都是在这份文件上<strong>实际运行</strong>得到的。
 
 ### grep：按关键字挑行
 
@@ -181,16 +181,16 @@ grep 'slack (VIOLATED)' timing.rpt | wc -l
 | `-c`          | 只输出匹配的行数                                |
 | `-n`          | 显示行号（方便接着用 `less +行号` 或 `sed -n` 跳过去看）  |
 | `-i`          | 不区分大小写                                  |
-| `-v`          | 反选：输出**不**匹配的行                          |
+| `-v`          | 反选：输出<strong>不</strong>匹配的行             |
 | `-A 5`、`-B 5` | 同时输出匹配行之后（After）/之前（Before）的 5 行        |
 | `-E`          | 使用扩展正则表达式，比如 `grep -E ’Error\|Warning’` |
 | `-r`、`-l`     | 递归搜索整个目录；只列出包含匹配的文件名                    |
 
 ### awk：按列处理
 
-只知道 slack 还不够，我们还想知道**是哪个终点**违例。可是 slack 和终点不在同一行。这就要用 `awk`。
+只知道 slack 还不够，我们还想知道<strong>是哪个终点</strong>违例。可是 slack 和终点不在同一行。这就要用 `awk`。
 
-`awk` 会把每一行按空白切成一个个**字段**（field），`$1` 是第一个，`$2` 是第二个，`$NF` 是最后一个：
+`awk` 会把每一行按空白切成一个个<strong>字段</strong>（field），`$1` 是第一个，`$2` 是第二个，`$NF` 是最后一个：
 
 ![](assets/s0-06-linux-tcl-3.svg)
 
@@ -216,7 +216,7 @@ grep 'slack (VIOLATED)' timing.rpt | wc -l
 
   - 行末的 `\` 表示命令没写完，下一行接着写。
 
-`awk` 还能做加法。算一下**总负 slack**（TNS，total negative slack，所有违例 slack 之和）：
+`awk` 还能做加法。算一下<strong>总负 slack</strong>（TNS，total negative slack，所有违例 slack 之和）：
 
     $ awk '/slack \(VIOLATED\)/ {n++; tns += $1}
            END {printf "violated: %d  TNS: %.2f ns\n", n, tns}' timing.rpt
@@ -248,7 +248,7 @@ grep 'slack (VIOLATED)' timing.rpt | wc -l
 
   - `cut -d/ -f1`：以 `/` 为分隔符（delimiter），取第 1 个字段；
 
-  - `sort | uniq -c`：先排序让相同的行挨在一起，再用 `uniq -c` 数每种出现几次（`uniq` 只合并**相邻**的重复行，所以前面一定要先 `sort`）；
+  - `sort | uniq -c`：先排序让相同的行挨在一起，再用 `uniq -c` 数每种出现几次（`uniq` 只合并<strong>相邻</strong>的重复行，所以前面一定要先 `sort`）；
 
   - `sort -rn`：按数字从大到小排。
 
@@ -304,7 +304,7 @@ DC 每条警告末尾均附带括号编号，故 `$NF`（最后字段）即为�
 {% hint style="warning" %}
 **关键点**
 
-看日志的顺序：**先看结尾**（正常结束了吗？），**再数 Error**（有没有致命错误），**再按编号统计 Warning**（哪类警告最多），最后才去逐条细看。
+看日志的顺序：<strong>先看结尾</strong>（正常结束了吗？），<strong>再数 Error</strong>（有没有致命错误），<strong>再按编号统计 Warning</strong>（哪类警告最多），最后才去逐条细看。
 
 {% endhint %}
 
@@ -330,7 +330,7 @@ sky130_fd_sc_hd__xnor2_1 _197_ (.A(\dpath.a_lt_b$in1[14] ),
          22 sky130_fd_sc_hd__dfxtp_1
          16 sky130_fd_sc_hd__o21ai_0
 
-1292 个实例中包含 1040 个 `tapvpwrvgnd_1`。该单元为**阱接触单元**（tap cell），是在布局阶段按设计规则周期性插入的纯物理单元，不承担布尔逻辑（详见 Placement 章节）。统计逻辑单元规模时应将其剔除：
+1292 个实例中包含 1040 个 `tapvpwrvgnd_1`。该单元为<strong>阱接触单元</strong>（tap cell），是在布局阶段按设计规则周期性插入的纯物理单元，不承担布尔逻辑（详见 Placement 章节）。统计逻辑单元规模时应将其剔除：
 
     $ zcat gcd_sky130hd.v.gz | awk '$1 ~ /^sky130_fd_sc_hd__/ {print $1}' \
         | grep -v tapvpwrvgnd | wc -l
@@ -343,19 +343,19 @@ sky130_fd_sc_hd__xnor2_1 _197_ (.A(\dpath.a_lt_b$in1[14] ),
 {% hint style="danger" %}
 **常见误区**
 
-  - **慎用 `grep -c 单元名` 统计实例数**：该方式统计的是包含目标子串的所有行（易误计注释或网络名），通过 `awk` 精确匹配首字段更为准确。
+  - <strong>慎用 `grep -c 单元名` 统计实例数</strong>：该方式统计的是包含目标子串的所有行（易误计注释或网络名），通过 `awk` 精确匹配首字段更为准确。
 
-  - **`uniq` 前面忘了 `sort`**：结果会把同一种东西分成好几行。
+  - <strong>`uniq` 前面忘了 `sort`</strong>：结果会把同一种东西分成好几行。
 
-  - **`>` 写成了覆盖**：`grep ... > important.rpt` 会把原文件清空再写。想追加用 `>>`。
+  - <strong>`>` 写成了覆盖</strong>：`grep ... > important.rpt` 会把原文件清空再写。想追加用 `>>`。
 
-  - **按 slack 排序忘了加 `-n`**：`sort -n` 按数值排，负号会被正确处理；不带 `-n` 的 `sort` 按字符串逐个字符比较，`-0.32`、`-0.04`、`0.83` 之间的先后就不再是数值大小的顺序了。
+  - <strong>按 slack 排序忘了加 `-n`</strong>：`sort -n` 按数值排，负号会被正确处理；不带 `-n` 的 `sort` 按字符串逐个字符比较，`-0.32`、`-0.04`、`0.83` 之间的先后就不再是数值大小的顺序了。
 
 {% endhint %}
 
 ## 环境变量
 
-**环境变量**是 shell 进程维护的全局配置参数，子进程启动时自动继承。后端常见环境变量包括：
+<strong>环境变量</strong>是 shell 进程维护的全局配置参数，子进程启动时自动继承。后端常见环境变量包括：
 
   - `PATH`：以冒号分隔的可执行文件检索目录列表。执行 `sta` 时 shell 按序检索各目录，`which sta` 可确认实际调用的二进制路径；出现 command not found 报错通常由 `PATH` 配置缺失引起；
 
@@ -372,7 +372,7 @@ which sta                       # 看实际调用的是哪个 sta
 source env.sh                   # 在当前 shell 里执行一个脚本，常用来一次设好一堆变量
 ```
 
-`source` 和直接运行脚本的区别：直接运行（`./env.sh`）会开一个新的子 shell，里面设的变量在脚本结束时就没了；`source` 是在**当前** shell 里执行，变量会留下来。所以设置环境的脚本一定要 `source`。curryGPU 仓库根目录的 `env.sh` 开头就注明了用法：
+`source` 和直接运行脚本的区别：直接运行（`./env.sh`）会开一个新的子 shell，里面设的变量在脚本结束时就没了；`source` 是在<strong>当前</strong> shell 里执行，变量会留下来。所以设置环境的脚本一定要 `source`。curryGPU 仓库根目录的 `env.sh` 开头就注明了用法：
 
 ``` bash
 # Usage: source /home/duanzhenwei/currygpu/env.sh
@@ -390,27 +390,27 @@ OpenROAD-flow-scripts 的文档也是先 `source ./env.sh` 再 `make`。
 
 工程目录管理规范：
 
-  - **输入与输出分离**：RTL、Tcl 脚本与 SDC 约束纳入 Git 版本控制，日志、报告及大型版图数据库排除在版本库外；
+  - <strong>输入与输出分离</strong>：RTL、Tcl 脚本与 SDC 约束纳入 Git 版本控制，日志、报告及大型版图数据库排除在版本库外；
 
-  - **每次运行一个目录**：比如 `runs/2026-12-18_period1p25/`，方便对比不同版本的结果；
+  - <strong>每次运行一个目录</strong>：比如 `runs/2026-12-18_period1p25/`，方便对比不同版本的结果；
 
-  - **文件名带上步骤编号**：ORFS 的 `1_synth`、`2_floorplan`、`3_place`、`4_cts`、`5_route` 一看就知道先后顺序。
+  - <strong>文件名带上步骤编号</strong>：ORFS 的 `1_synth`、`2_floorplan`、`3_place`、`4_cts`、`5_route` 一看就知道先后顺序。
 
 ## Makefile：增量依赖调度机制
 
 ### 规则语法
 
-后端实现包含综合 $$\to$$ 布局规划 $$\to$$ 布局 $$\to$$ 时钟树 $$\to$$ 布线等串联步骤，各步输入依赖上一步输出。`make` 工具通过**依赖规则**管理此类多阶段构建流程：
+后端实现包含综合 $$\to$$ 布局规划 $$\to$$ 布局 $$\to$$ 时钟树 $$\to$$ 布线等串联步骤，各步输入依赖上一步输出。`make` 工具通过<strong>依赖规则</strong>管理此类多阶段构建流程：
 
     目标: 依赖1 依赖2 ...
     <Tab>命令
 
-规则语义：生成**目标**文件前先递归确保所有**依赖**处于最新状态；仅当目标不存在或任一依赖的修改时间戳晚于目标时，才执行后续**命令**重建目标。
+规则语义：生成<strong>目标</strong>文件前先递归确保所有<strong>依赖</strong>处于最新状态；仅当目标不存在或任一依赖的修改时间戳晚于目标时，才执行后续<strong>命令</strong>重建目标。
 
 {% hint style="danger" %}
 **常见误区**
 
-命令行前面必须是一个 **Tab 字符**，不能是空格。用空格的话，GNU Make 会报 `Makefile:7: *** missing separator. Stop.`（我们把下面例子里的 Tab 换成 4 个空格后实际得到的就是这条错误）。有些编辑器会自动把 Tab 换成空格，要注意。
+命令行前面必须是一个 <strong>Tab 字符</strong>，不能是空格。用空格的话，GNU Make 会报 `Makefile:7: *** missing separator. Stop.`（我们把下面例子里的 Tab 换成 4 个空格后实际得到的就是这条错误）。有些编辑器会自动把 Tab 换成空格，要注意。
 
 {% endhint %}
 
@@ -463,7 +463,7 @@ OpenROAD-flow-scripts 的文档也是先 `source ./env.sh` 再 `make`。
     [sta] results/gcd.syn.v -> results/gcd.sta.rpt
     echo "wns 0.00" > results/gcd.sta.rpt
 
-第二次执行 `make` 无任何重建操作；更新 `constraint.sdc` 时间戳后，`make` 仅增量重跑 STA 阶段而**跳过综合**，从而在数小时级流程中大幅节省迭代时间。
+第二次执行 `make` 无任何重建操作；更新 `constraint.sdc` 时间戳后，`make` 仅增量重跑 STA 阶段而<strong>跳过综合</strong>，从而在数小时级流程中大幅节省迭代时间。
 
 ![](assets/s0-06-linux-tcl-7.svg)
 
@@ -486,13 +486,13 @@ curryGPU 的 `rtl/Makefile` 里有一个 `sm-synth` 目标，开头这样定义�
 
 Tcl（Tool Command Language）语法极为精简，核心求值规则如下：
 
-1.  **一行（或用分号隔开的一段）是一条命令**，第一个词是命令名，后面的词是参数，词之间用空格隔开；
+1.  <strong>一行（或用分号隔开的一段）是一条命令</strong>，第一个词是命令名，后面的词是参数，词之间用空格隔开；
 
-2.  **所有值都是字符串**，数字、列表也都是字符串，需要时再按数字或列表来解释；
+2.  <strong>所有值都是字符串</strong>，数字、列表也都是字符串，需要时再按数字或列表来解释；
 
-3.  在执行命令之前，解释器先对每个词做**一遍替换**：`$变量` 换成变量的值，`[命令]` 换成命令的结果；
+3.  在执行命令之前，解释器先对每个词做<strong>一遍替换</strong>：`$变量` 换成变量的值，`[命令]` 换成命令的结果；
 
-4.  `""` 和 `{}` 都能把带空格的内容**组成一个词**，区别在于 `""` 里面照样做替换，`{}` 里面**不做任何替换**。
+4.  `""` 和 `{}` 都能把带空格的内容<strong>组成一个词</strong>，区别在于 `""` 里面照样做替换，`{}` 里面<strong>不做任何替换</strong>。
 
 下面的例子都在 tclsh 8.6 里实际运行过。左边是代码，注释里是输出。
 
@@ -505,11 +505,11 @@ set a 1+2
 puts $a                  ;# 输出 1+2  —— 只是字符串，不会自动计算！
 ```
 
-`set 变量名 值` 赋值；`$变量名` 取值。注意 `set` 后面写的是变量**名**，不带 `$`。第二个例子说明：Tcl 不会自动算数学，`1+2` 就是一个三个字符的字符串。
+`set 变量名 值` 赋值；`$变量名` 取值。注意 `set` 后面写的是变量<strong>名</strong>，不带 `$`。第二个例子说明：Tcl 不会自动算数学，`1+2` 就是一个三个字符的字符串。
 
 ### \[\]：命令替换
 
-要计算，必须调用 `expr` 命令，并用方括号把命令的**结果**嵌进来：
+要计算，必须调用 `expr` 命令，并用方括号把命令的<strong>结果</strong>嵌进来：
 
 ``` Tcl
 puts [expr {1 + 2}]                    ;# 3
@@ -538,9 +538,9 @@ puts "half = [expr {$period / 2}] ns"   ;# half = 0.625 ns
 puts {half = [expr {$period / 2}] ns}   ;# half = [expr {$period / 2}] ns
 ```
 
-  - 双引号 `""`：将含空白字符的内容组合为单一词元，**内部照常执行 `$` 变量替换与 `[]` 命令替换**，适用于格式化拼装字符串；
+  - 双引号 `""`：将含空白字符的内容组合为单一词元，<strong>内部照常执行 `$` 变量替换与 `[]` 命令替换</strong>，适用于格式化拼装字符串；
 
-  - 花括号 `{}`：将内容组合为单一词元，**禁止一切内部替换并原样传递**，适用于保护代码块、表达式及含方括号的网表名称。
+  - 花括号 `{}`：将内容组合为单一词元，<strong>禁止一切内部替换并原样传递</strong>，适用于保护代码块、表达式及含方括号的网表名称。
 
 ![](assets/s0-06-linux-tcl-8.svg)
 
@@ -579,18 +579,18 @@ set y 3 # 注释               ;# 报错：wrong # args —— # 只有在命令
 set y 3 ;# 注释              ;# 正确：先用分号结束命令
 ```
 
-| 符号          | 作用         | 里面做替换吗 | 典型用途                             |
-| :---------- | :--------- | :----- | :------------------------------- |
-| `$x`、`${x}` | 取变量的值      | —      | `$period`                        |
-| `[cmd ...]` | 执行命令，用结果替换 | 是      | `[get_ports clk]`、`[expr {...}]` |
-| `"..."`     | 组成一个词      | 是      | `puts "slack = $s"`              |
-| `{...}`     | 组成一个词      | **否**  | 代码块、表达式、带 `[]` 的名字               |
-| `\`         | 转义下一个字符    | —      | `\[`、`\$`                        |
-| `;#`        | 行尾注释       | —      | `set a 1 ;# 注释`                  |
+| 符号          | 作用         | 里面做替换吗             | 典型用途                             |
+| :---------- | :--------- | :----------------- | :------------------------------- |
+| `$x`、`${x}` | 取变量的值      | —                  | `$period`                        |
+| `[cmd ...]` | 执行命令，用结果替换 | 是                  | `[get_ports clk]`、`[expr {...}]` |
+| `"..."`     | 组成一个词      | 是                  | `puts "slack = $s"`              |
+| `{...}`     | 组成一个词      | <strong>否</strong> | 代码块、表达式、带 `[]` 的名字               |
+| `\`         | 转义下一个字符    | —                  | `\[`、`\$`                        |
+| `;#`        | 行尾注释       | —                  | `set a 1 ;# 注释`                  |
 
 ### 列表
 
-Tcl 的**列表**（list）就是用空格分开的一串元素：
+Tcl 的<strong>列表</strong>（list）就是用空格分开的一串元素：
 
 ``` Tcl
 set cells [list INV_X1 NAND2_X1 DFF_X1]
@@ -624,7 +624,7 @@ foreach {name slack} {u1/D -0.12 u2/D 0.05 u3/D -0.03} {
     u2/D met
     u3/D VIOLATED (-0.03)
 
-`foreach {name slack} 列表 {...}` 每次从列表里取**两个**元素，分别放进 `name` 和 `slack`。`if` 的条件和代码块都用花括号包着，原因和 `expr` 一样：要原样交给 `if` 自己去求值。
+`foreach {name slack} 列表 {...}` 每次从列表里取<strong>两个</strong>元素，分别放进 `name` 和 `slack`。`if` 的条件和代码块都用花括号包着，原因和 `expr` 一样：要原样交给 `if` 自己去求值。
 
 {% hint style="danger" %}
 **常见误区**
@@ -702,7 +702,7 @@ get_pins -of_objects [get_nets net_name] -filter "direction==output"
 
 这些命令返回的是什么？不同工具不一样，这是新手最容易困惑的地方。
 
-**Synopsys 工具**（DC、PrimeTime、ICC2）返回的是 **collection**：一个指向工具内部数据库的二进制句柄（handle），而非可读字符串列表。直接 `puts` 仅打印类似 `_sel1234` 的内部标识符；对其使用标准 Tcl 的 `foreach` 或 `llength` 无法遍历元素，必须调用专用命令：
+<strong>Synopsys 工具</strong>（DC、PrimeTime、ICC2）返回的是 <strong>collection</strong>：一个指向工具内部数据库的二进制句柄（handle），而非可读字符串列表。直接 `puts` 仅打印类似 `_sel1234` 的内部标识符；对其使用标准 Tcl 的 `foreach` 或 `llength` 无法遍历元素，必须调用专用命令：
 
 ``` Tcl
 # Synopsys 风格（DC / PrimeTime）
@@ -726,7 +726,7 @@ set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports c
 
 *图 6.10　嵌套的 `[]` 从里往外执行（取自项目真实 DC 日志中的一条约束）*
 
-**OpenSTA / OpenROAD** 的 `get_cells` 等命令返回标准 Tcl 列表（list），列表元素为指向内部数据库对象的句柄指针，因此可直接配合 `foreach` 与 `llength` 使用，读取对象名称与属性则调用 `get_full_name` 或 `get_property`：
+<strong>OpenSTA / OpenROAD</strong> 的 `get_cells` 等命令返回标准 Tcl 列表（list），列表元素为指向内部数据库对象的句柄指针，因此可直接配合 `foreach` 与 `llength` 使用，读取对象名称与属性则调用 `get_full_name` 或 `get_property`：
 
 ``` Tcl
 # OpenSTA 风格
@@ -751,7 +751,7 @@ foreach r $regs {
 
 ### 报告时序：report\_checks 与 report\_timing
 
-报告时序路径的命令，在 OpenSTA/OpenROAD 里叫 `report_checks`，在 Synopsys PrimeTime/DC 里叫 `report_timing`。两者的思路完全一样：**选哪些路径**（起点、经过点、终点、setup 还是 hold、报几条）和**怎么显示**（显示哪些列、几位小数）。
+报告时序路径的命令，在 OpenSTA/OpenROAD 里叫 `report_checks`，在 Synopsys PrimeTime/DC 里叫 `report_timing`。两者的思路完全一样：<strong>选哪些路径</strong>（起点、经过点、终点、setup 还是 hold、报几条）和<strong>怎么显示</strong>（显示哪些列、几位小数）。
 
 ![](assets/s0-06-linux-tcl-12.svg)
 
@@ -871,11 +871,11 @@ set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_cl
 {% hint style="success" %}
 **动手试试**
 
-**1. Linux 部分。**把本章的示意报告生成脚本、OpenSTA 的示例网表找来（`gcd_sky130hd.v.gz` 在 OpenSTA 仓库的 `examples/` 目录），依次运行本章的每一条命令，对照输出。然后自己试着回答：违例最严重的那条路径一共经过了几级逻辑？（提示：`grep -n` 找到它的 `Endpoint` 行号，再用 `sed -n ’起,止p’` 打印出来数一数。）
+<strong>1. Linux 部分。</strong>把本章的示意报告生成脚本、OpenSTA 的示例网表找来（`gcd_sky130hd.v.gz` 在 OpenSTA 仓库的 `examples/` 目录），依次运行本章的每一条命令，对照输出。然后自己试着回答：违例最严重的那条路径一共经过了几级逻辑？（提示：`grep -n` 找到它的 `Endpoint` 行号，再用 `sed -n ’起,止p’` 打印出来数一数。）
 
-**2. Tcl 部分。**在终端输入 `tclsh` 进入 Tcl 交互环境，逐条执行本章 Tcl 语法小节的示例并验证输出；重点测试 `set name sum_reg[3]` 与 `if {$x>1}{puts yes}` 的报错，确认 Tcl 对方括号与花括号空格的词法约束。输入 `exit` 退出。
+<strong>2. Tcl 部分。</strong>在终端输入 `tclsh` 进入 Tcl 交互环境，逐条执行本章 Tcl 语法小节的示例并验证输出；重点测试 `set name sum_reg[3]` 与 `if {$x>1}{puts yes}` 的报错，确认 Tcl 对方括号与花括号空格的词法约束。输入 `exit` 退出。
 
-**3. Makefile 部分。**编写本章最小 Makefile（命令行前须使用 Tab 缩进），建立 `rtl/gcd.v`、`scripts/synth.tcl` 与 `constraint.sdc` 三个空文件，依次测试初始运行、仅执行 `touch constraint.sdc` 后重跑，以及执行 `touch rtl/gcd.v` 后重跑时的增量构建行为。
+<strong>3. Makefile 部分。</strong>编写本章最小 Makefile（命令行前须使用 Tab 缩进），建立 `rtl/gcd.v`、`scripts/synth.tcl` 与 `constraint.sdc` 三个空文件，依次测试初始运行、仅执行 `touch constraint.sdc` 后重跑，以及执行 `touch rtl/gcd.v` 后重跑时的增量构建行为。
 
 {% endhint %}
 
@@ -884,19 +884,19 @@ set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_cl
 {% hint style="danger" %}
 **常见误区**
 
-1.  **用 `cat` 看大报告、用编辑器打开几 GB 的文件。**应该用 `less`、`head`、`grep`。
+1.  <strong>用 `cat` 看大报告、用编辑器打开几 GB 的文件。</strong>应该用 `less`、`head`、`grep`。
 
-2.  **`cmd 2>&1 > log`**：顺序反了，标准错误还是会打到屏幕上。正确的是 `cmd > log 2>&1`。
+2.  <strong>`cmd 2>&1 > log`</strong>：顺序反了，标准错误还是会打到屏幕上。正确的是 `cmd > log 2>&1`。
 
-3.  **设置环境的脚本直接运行而不是 `source`**：变量设完就消失了。
+3.  <strong>设置环境的脚本直接运行而不是 `source`</strong>：变量设完就消失了。
 
-4.  **在 Tcl 里写 `set a $b+1` 期待得到数字**：Tcl 不会自动计算，要写 `set a [expr {$b + 1}]`。
+4.  <strong>在 Tcl 里写 `set a $b+1` 期待得到数字</strong>：Tcl 不会自动计算，要写 `set a [expr {$b + 1}]`。
 
-5.  **总线名不加花括号**：`get_pins u_reg[3]/D` 会把 `[3]` 当命令执行。
+5.  <strong>总线名不加花括号</strong>：`get_pins u_reg[3]/D` 会把 `[3]` 当命令执行。
 
-6.  **对 Synopsys 的 collection 用 `foreach`、`llength`**：要用 `foreach_in_collection`、`sizeof_collection`。反过来，OpenSTA 里没有必要用 collection 命令。
+6.  <strong>对 Synopsys 的 collection 用 `foreach`、`llength`</strong>：要用 `foreach_in_collection`、`sizeof_collection`。反过来，OpenSTA 里没有必要用 collection 命令。
 
-7.  **以为不同工具的 `report_timing` 选项都一样**：OpenSTA 叫 `report_checks`，选项名也不同（`-path_delay` 对 `-delay_type`），换工具时先查手册。
+7.  <strong>以为不同工具的 `report_timing` 选项都一样</strong>：OpenSTA 叫 `report_checks`，选项名也不同（`-path_delay` 对 `-delay_type`），换工具时先查手册。
 
 {% endhint %}
 
@@ -923,9 +923,9 @@ set_input_delay [expr { $clk_period * $clk_io_pct }] -clock $clk_io_name $non_cl
 
 ## 练习
 
-1.  写一条命令，从本章的示意报告 `timing.rpt` 中列出**最差的 10 个**违例终点和它们的 slack，按 slack 从差到好排列。
+1.  写一条命令，从本章的示意报告 `timing.rpt` 中列出<strong>最差的 10 个</strong>违例终点和它们的 slack，按 slack 从差到好排列。
 
-2.  用一条管道统计 `gcd_sky130hd.v.gz` 中**触发器**的数量，并说明为何统计逻辑单元总数时必须排除 `tapvpwrvgnd_1`。
+2.  用一条管道统计 `gcd_sky130hd.v.gz` 中<strong>触发器</strong>的数量，并说明为何统计逻辑单元总数时必须排除 `tapvpwrvgnd_1`。
 
 3.  不运行，写出下面每个 `puts` 的输出，然后用 tclsh 验证：
     

@@ -17,19 +17,19 @@
 
 ## PDK 组成与工艺设计套件架构
 
-**PDK**（Process Design Kit，工艺设计套件）是晶圆代工厂向设计方发布的工艺接口数据包，用于将物理制造能力精确映射为 EDA 工具可读取的模型与规则。图 9.1 展示了 PDK 的核心构成模块。
+<strong>PDK</strong>（Process Design Kit，工艺设计套件）是晶圆代工厂向设计方发布的工艺接口数据包，用于将物理制造能力精确映射为 EDA 工具可读取的模型与规则。图 9.1 展示了 PDK 的核心构成模块。
 
 ![](assets/s1-03-pdk-files-1.svg)
 
 *图 9.1　工艺设计套件（PDK）与周边库文件的组成架构*
 
-  - **器件紧凑模型**：以 SPICE（如 BSIM4、BSIM-CMG）参数描述不同沟道尺寸、偏置电压与温度下的器件 $$I\text{--}V$$ 和 $$C\text{--}V$$ 特性，是模拟电路仿真及标准单元特征化（characterization）的物理基准。
+  - <strong>器件紧凑模型</strong>：以 SPICE（如 BSIM4、BSIM-CMG）参数描述不同沟道尺寸、偏置电压与温度下的器件 $$I\text{--}V$$ 和 $$C\text{--}V$$ 特性，是模拟电路仿真及标准单元特征化（characterization）的物理基准。
 
-  - **设计规则手册（DRM）**：规定全部前道与后道工艺层的几何公差上限与下限（最小线宽、最小间距、通孔覆盖、最小面积及金属密度）。
+  - <strong>设计规则手册（DRM）</strong>：规定全部前道与后道工艺层的几何公差上限与下限（最小线宽、最小间距、通孔覆盖、最小面积及金属密度）。
 
-  - **物理验证与提取规则文件**：将 DRM 规则与层间电学参数编译为 Calibre、Pegasus 或 ICV 等工具可执行的 DRC、LVS 与寄生提取（PEX）规则脚本。
+  - <strong>物理验证与提取规则文件</strong>：将 DRM 规则与层间电学参数编译为 Calibre、Pegasus 或 ICV 等工具可执行的 DRC、LVS 与寄生提取（PEX）规则脚本。
 
-  - **标准单元库**：预先完成晶体管级版图绘制、DRC/LVS 验证及电学特征化的数字逻辑构建模块集合。
+  - <strong>标准单元库</strong>：预先完成晶体管级版图绘制、DRC/LVS 验证及电学特征化的数字逻辑构建模块集合。
 
 物理实现工程师通常不直接调用 SPICE 器件模型，但静态时序分析依赖的 `.lib` 延迟查找表正是由库特征化工具基于该工艺 SPICE 模型执行海量瞬态仿真提取而成。
 
@@ -38,13 +38,13 @@
 
 商业晶圆厂 PDK 受保密协议（NDA）严格约束。近年来业界与学术界推出了多套完全开放的 PDK，其文件语法与工业标准完全一致：
 
-  - **SkyWater sky130**：2020 年由 SkyWater 与 Google 联合开源的 130 nm 工艺（Apache 2.0 许可）。其高密度库 `sky130_fd_sc_hd` 构建在 $$0.46\,\mu\text{m} \times 2.72\,\mu\text{m}$$ 的 site 网格上（来源：SkyWater PDK 文档），支持免费 MPW 真实流片。
+  - <strong>SkyWater sky130</strong>：2020 年由 SkyWater 与 Google 联合开源的 130 nm 工艺（Apache 2.0 许可）。其高密度库 `sky130_fd_sc_hd` 构建在 $$0.46\,\mu\text{m} \times 2.72\,\mu\text{m}$$ 的 site 网格上（来源：SkyWater PDK 文档），支持免费 MPW 真实流片。
 
-  - **IHP SG13G2**：德国 IHP 研究所于 2023 年开源的 130 nm BiCMOS 工艺 PDK（Apache 2.0 许可，github.com/IHP-GmbH/IHP-Open-PDK），支持真实流片（前章 Basilisk SoC 即基于该工艺）。
+  - <strong>IHP SG13G2</strong>：德国 IHP 研究所于 2023 年开源的 130 nm BiCMOS 工艺 PDK（Apache 2.0 许可，github.com/IHP-GmbH/IHP-Open-PDK），支持真实流片（前章 Basilisk SoC 即基于该工艺）。
 
-  - **GF180MCU**：GlobalFoundries 开源的 180 nm 微控制器工艺平台。
+  - <strong>GF180MCU</strong>：GlobalFoundries 开源的 180 nm 微控制器工艺平台。
 
-  - **ASAP7 与 FreePDK45**：学术界广泛采用的预测型 PDK（不可用于晶圆流片），其中 FreePDK45 由北卡州立大学（NCSU）发布并配套 Nangate Open Cell Library，ASAP7 面向 7 nm FinFET 先进物理设计研究。
+  - <strong>ASAP7 与 FreePDK45</strong>：学术界广泛采用的预测型 PDK（不可用于晶圆流片），其中 FreePDK45 由北卡州立大学（NCSU）发布并配套 Nangate Open Cell Library，ASAP7 面向 7 nm FinFET 先进物理设计研究。
 
 {% endhint %}
 
@@ -52,21 +52,21 @@
 
 ### 等高单元与标准单元行
 
-**标准单元**（**standard cell**）是完成版图绘制与特征化的基础逻辑门（如反相器、与非门、复合门 AOI/OAI）及时序元件（触发器、锁存器），同一逻辑功能通常提供多种驱动强度（如 X1、X2、X4）。标准单元库的几何约束核心在于**等高变宽**：库中所有标准单元具有完全一致的垂直高度，而水平宽度随晶体管数量与驱动强度变化（图 9.2）。
+<strong>标准单元</strong>（<strong>standard cell</strong>）是完成版图绘制与特征化的基础逻辑门（如反相器、与非门、复合门 AOI/OAI）及时序元件（触发器、锁存器），同一逻辑功能通常提供多种驱动强度（如 X1、X2、X4）。标准单元库的几何约束核心在于<strong>等高变宽</strong>：库中所有标准单元具有完全一致的垂直高度，而水平宽度随晶体管数量与驱动强度变化（图 9.2）。
 
 ![](assets/s1-03-pdk-files-2.svg)
 
 *图 9.2　标准单元行（row）排布与隔行垂直翻转（`N`/`FS` 交替）共享电源/地轨结构*
 
-  - **电源轨水平abutment拼接**：每个单元顶部边界布设横贯全宽的 M1 电源轨（VDD），底部边界布设 M1 地轨（VSS）。统一高度允许标准单元沿水平方向紧密排布形成**标准单元行**（**row**），相邻单元电源轨自动对接连通。
+  - <strong>电源轨水平abutment拼接</strong>：每个单元顶部边界布设横贯全宽的 M1 电源轨（VDD），底部边界布设 M1 地轨（VSS）。统一高度允许标准单元沿水平方向紧密排布形成<strong>标准单元行</strong>（<strong>row</strong>），相邻单元电源轨自动对接连通。
 
-  - **隔行镜像翻转共用电源轨**：奇数行单元执行沿 X 轴的上下镜像翻转（DEF 中记为 `FS`，flipped south），使第 0 行顶部的 VDD 轨与第 1 行底部的 VDD 轨重叠共享；同理第 1 行与第 2 行共享 VSS 轨。该结构消除了相邻行间的电源隔离间隙，显著提升面积密度。
+  - <strong>隔行镜像翻转共用电源轨</strong>：奇数行单元执行沿 X 轴的上下镜像翻转（DEF 中记为 `FS`，flipped south），使第 0 行顶部的 VDD 轨与第 1 行底部的 VDD 轨重叠共享；同理第 1 行与第 2 行共享 VSS 轨。该结构消除了相邻行间的电源隔离间隙，显著提升面积密度。
 
-  - **Site 离散步进网格**：单元行在水平方向被划分为等宽的最小摆放格位 **site**（通常等于工艺栅极间距 CPP）。所有标准单元宽度均为 site 宽度的整数倍，确保合法化后单元内部晶体管栅极与全芯片统一栅格严格对齐。
+  - <strong>Site 离散步进网格</strong>：单元行在水平方向被划分为等宽的最小摆放格位 <strong>site</strong>（通常等于工艺栅极间距 CPP）。所有标准单元宽度均为 site 宽度的整数倍，确保合法化后单元内部晶体管栅极与全芯片统一栅格严格对齐。
 
 ### Track 高度定义与面积校验
 
-标准单元高度通常以参考布线金属层的轨道（track）数量度量。**track**（布线轨道）指各金属层上按工艺最小中心距（pitch）平行分布的合法布线中心网格线。
+标准单元高度通常以参考布线金属层的轨道（track）数量度量。<strong>track</strong>（布线轨道）指各金属层上按工艺最小中心距（pitch）平行分布的合法布线中心网格线。
 
 {% hint style="warning" %}
 **关键点**
@@ -101,7 +101,7 @@ $$
 
 ### 阈值电压分类
 
-**阈值电压**（threshold voltage，$$V_t$$）是使 MOS 晶体管沟道反型并形成导电通路所需施加的最小栅源电压。同一代工艺通过改变沟道离子注入剂量与栅极功函数金属层，提供多组不同 $$V_t$$ 规格的单元族：
+<strong>阈值电压</strong>（threshold voltage，$$V_t$$）是使 MOS 晶体管沟道反型并形成导电通路所需施加的最小栅源电压。同一代工艺通过改变沟道离子注入剂量与栅极功函数金属层，提供多组不同 $$V_t$$ 规格的单元族：
 
 | 规格标识        | 英文全称                       | 相对 $$V_t$$ 水平 | 延迟与静态功耗特性       |
 | :---------- | :------------------------- | :------------ | :-------------- |
@@ -114,7 +114,7 @@ $$
 
 降低 $$V_t$$ 同时改变晶体管在导通态与关断态的载流子输运特性（图 9.4）：
 
-  - **导通态电流与门延迟**：在饱和区及速度饱和近似下，MOSFET 饱和导通电流随过驱动电压 $$(V_{DD} - V_t)$$ 增大而上升： 
+  - <strong>导通态电流与门延迟</strong>：在饱和区及速度饱和近似下，MOSFET 饱和导通电流随过驱动电压 $$(V_{DD} - V_t)$$ 增大而上升： 
     
     $$
     I_{\text{on}} \propto \mu C_{\text{ox}} \frac{W}{L} (V_{DD} - V_t)^{\alpha} \qquad (1 < \alpha \le 2).
@@ -123,14 +123,14 @@ $$
 
      降低 $$V_t$$ 增大了 $$I_{\text{on}}$$，直接减小等效导通电阻 $$R_{\text{on}} \approx V_{DD}/(2I_{\text{on}})$$，进而缩短负载电容充放电延迟 $$t_d \propto R_{\text{on}} C_L$$。
 
-  - **关断态亚阈值漏电流**：当栅源电压 $$V_{gs} = 0$$ 时，晶体管并未完全截止，沟道中仍存在热扩散引起的亚阈值漏电流 $$I_{\text{sub}}$$： 
+  - <strong>关断态亚阈值漏电流</strong>：当栅源电压 $$V_{gs} = 0$$ 时，晶体管并未完全截止，沟道中仍存在热扩散引起的亚阈值漏电流 $$I_{\text{sub}}$$： 
     
     $$
     I_{\text{sub}} = I_0 \, e^{-\frac{V_t}{n V_T}} \left(1 - e^{-\frac{V_{ds}}{V_T}}\right)
     $$
     
 
-     其中 $$V_T = kT/q \approx 26\,\text{mV}$$（室温 300 K 热电压），$$n \approx 1.2\text{--}1.5$$ 为亚阈值摆幅因子。由于 $$I_{\text{sub}}$$ 对 $$V_t$$ 呈**指数依赖**，阈值电压每降低约 $$60\text{--}90\,\text{mV}$$，关断静态漏电流即增加约一个数量级（10 倍）。
+     其中 $$V_T = kT/q \approx 26\,\text{mV}$$（室温 300 K 热电压），$$n \approx 1.2\text{--}1.5$$ 为亚阈值摆幅因子。由于 $$I_{\text{sub}}$$ 对 $$V_t$$ 呈<strong>指数依赖</strong>，阈值电压每降低约 $$60\text{--}90\,\text{mV}$$，关断静态漏电流即增加约一个数量级（10 倍）。
 
 ![](assets/s1-03-pdk-files-4.svg)
 
@@ -138,7 +138,7 @@ $$
 
 ### 多 $$V_t$$ 时序与功耗协同优化策略
 
-同一功能与驱动强度的 HVT、RVT、LVT 与 SLVT 标准单元具有**完全相同的外形尺寸（footprint）与引脚金属坐标**，差异仅在于内部前道阈值注入掩膜层。因此设计工具或签核 ECO 阶段可在不移动周边单元且不修改信号布线的前提下，执行原地单元替换（VT swapping）：
+同一功能与驱动强度的 HVT、RVT、LVT 与 SLVT 标准单元具有<strong>完全相同的外形尺寸（footprint）与引脚金属坐标</strong>，差异仅在于内部前道阈值注入掩膜层。因此设计工具或签核 ECO 阶段可在不移动周边单元且不修改信号布线的前提下，执行原地单元替换（VT swapping）：
 
 1.  初始综合与布局布线优先采用 RVT 或 HVT 单元以压低全芯片静态漏电基线；
 
@@ -149,9 +149,9 @@ $$
 {% hint style="success" %}
 **和后端的联系**
 
-**工作区 RVT 库配置**：`tensor_slice` 综合日志标识库为 `SMIC 28 nm HDC30P140 RVT standard cells`，表明当前仅加载了常规阈值电压（RVT）库。若后续高频时序无法通过单元尺寸调整收敛，可在保留同一物理 footprint 的前提下引入配套 LVT 库开展多 $$V_t$$ 优化。
+<strong>工作区 RVT 库配置</strong>：`tensor_slice` 综合日志标识库为 `SMIC 28 nm HDC30P140 RVT standard cells`，表明当前仅加载了常规阈值电压（RVT）库。若后续高频时序无法通过单元尺寸调整收敛，可在保留同一物理 footprint 的前提下引入配套 LVT 库开展多 $$V_t$$ 优化。
 
-**ASAP7 单元命名规范**：ASAP7 提供 SLVT、LVT、RVT 与 SRAM 四类阈值变体，由单元后缀标识：`_R` 为 RVT，`_L` 为 LVT，`_SL` 为 SLVT。工作区脚本 `rtl/impl/asic/asap7_liberty.py` 解析 ASAP7 RVT 库（含 INVBUF、SIMPLE、AO、OA、SEQ 五个功能族文件），并将匹配 `SDF*`（扫描触发器）及 `ICG*`（集成时钟门控）的单元标记为 `DONT_USE`。
+<strong>ASAP7 单元命名规范</strong>：ASAP7 提供 SLVT、LVT、RVT 与 SRAM 四类阈值变体，由单元后缀标识：`_R` 为 RVT，`_L` 为 LVT，`_SL` 为 SLVT。工作区脚本 `rtl/impl/asic/asap7_liberty.py` 解析 ASAP7 RVT 库（含 INVBUF、SIMPLE、AO、OA、SEQ 五个功能族文件），并将匹配 `SDF*`（扫描触发器）及 `ICG*`（集成时钟门控）的单元标记为 `DONT_USE`。
 
 {% endhint %}
 
@@ -256,11 +256,11 @@ Liberty 格式（`.lib`）由 Synopsys 制定并成为行业通用标准，采�
 
 CMOS 门延迟由驱动晶体管导通电阻与负载电容充放电过程共同决定，受两个动态电路变量支配：
 
-1.  **输入信号转换时间（input transition / slew）**：输入电压从低电平阈值跃迁至高电平阈值（或反向，常见 20%–80% 或 10%–90% 阈值）的时间。输入边沿越平缓（slew 越大），PMOS/NMOS 管开启过程越缓慢且可能存在更长的直通电流区，导致单元传播延迟增大；
+1.  <strong>输入信号转换时间（input transition / slew）</strong>：输入电压从低电平阈值跃迁至高电平阈值（或反向，常见 20%–80% 或 10%–90% 阈值）的时间。输入边沿越平缓（slew 越大），PMOS/NMOS 管开启过程越缓慢且可能存在更长的直通电流区，导致单元传播延迟增大；
 
-2.  **总输出负载电容（total output net capacitance）**：扇出各接收门输入电容与互连导线电容之和。负载越大，充放电时间常数 $$\tau = R_{\text{on}} C_{\text{load}}$$ 越大。
+2.  <strong>总输出负载电容（total output net capacitance）</strong>：扇出各接收门输入电容与互连导线电容之和。负载越大，充放电时间常数 $$\tau = R_{\text{on}} C_{\text{load}}$$ 越大。
 
-**NLDM**（Non-Linear Delay Model，非线性延迟模型）预先通过 SPICE 对各输入 slew（`index_1`，表行索引）与输出负载（`index_2`，表列索引）采样网格点仿真，形成二维矩阵（图 9.7）。
+<strong>NLDM</strong>（Non-Linear Delay Model，非线性延迟模型）预先通过 SPICE 对各输入 slew（`index_1`，表行索引）与输出负载（`index_2`，表列索引）采样网格点仿真，形成二维矩阵（图 9.7）。
 
 ![](assets/s1-03-pdk-files-7.svg)
 
@@ -270,20 +270,20 @@ CMOS 门延迟由驱动晶体管导通电阻与负载电容充放电过程共同
 
 条件：ASAP7 `INVx1_ASAP7_75t_R` 输入 slew 为 $$30\,\text{ps}$$，驱动 3 个同类 `INVx1` 输入端及 $$0.14\,\text{fF}$$ 导线寄生电容，求输出上升延迟 `cell_rise`。
 
-**第一步：计算输出总负载。** 
+<strong>第一步：计算输出总负载。</strong> 
 
 $$
 C_{\text{load}} = 3 \times 0.62 + 0.14 = 2.0\ \text{fF}.
 $$
 
-**第二步：确定包围网格点。**slew $$= 30\,\text{ps}$$ 位于 $$[20, 40]$$ 之间，负载 $$= 2.0\,\text{fF}$$ 位于 $$[1.44, 2.88]$$ 之间，提取四个相邻表项（单位 ps）：
+<strong>第二步：确定包围网格点。</strong>slew $$= 30\,\text{ps}$$ 位于 $$[20, 40]$$ 之间，负载 $$= 2.0\,\text{fF}$$ 位于 $$[1.44, 2.88]$$ 之间，提取四个相邻表项（单位 ps）：
 
 |       | 1.44 fF | 2.88 fF |
 | :---: | :-----: | :-----: |
 | 20 ps | 15.2686 | 21.1646 |
 | 40 ps | 20.6986 | 28.2361 |
 
-**第三步：沿负载维度线性插值。**归一化比例因子 $$t = \frac{2.0 - 1.44}{2.88 - 1.44} = \frac{0.56}{1.44} \approx 0.389$$： 
+<strong>第三步：沿负载维度线性插值。</strong>归一化比例因子 $$t = \frac{2.0 - 1.44}{2.88 - 1.44} = \frac{0.56}{1.44} \approx 0.389$$： 
 
 $$
 \begin{aligned}
@@ -291,13 +291,13 @@ $$
 \text{slew}=40\,\text{ps}\text{：}\quad & 20.6986 + 0.389 \times (28.2361 - 20.6986) \approx 23.63\ \text{ps}.\end{aligned}
 $$
 
-**第四步：沿输入 slew 维度线性插值。**slew $$= 30\,\text{ps}$$ 对应中点比例 $$u = \frac{30-20}{40-20} = 0.5$$： 
+<strong>第四步：沿输入 slew 维度线性插值。</strong>slew $$= 30\,\text{ps}$$ 对应中点比例 $$u = \frac{30-20}{40-20} = 0.5$$： 
 
 $$
 \text{delay} \approx 17.56 + 0.5 \times (23.63 - 17.56) \approx 20.6\ \text{ps}.
 $$
 
-STA 引擎对路径上每个逻辑级依次执行上述**双线性插值**（bilinear interpolation），先由 `cell_rise/fall` 求得门延迟，再查 `rise/fall_transition` 表计算输出转换时间，并将该值作为下一级的输入 slew 逐级前向传播（图 9.8）。
+STA 引擎对路径上每个逻辑级依次执行上述<strong>双线性插值</strong>（bilinear interpolation），先由 `cell_rise/fall` 求得门延迟，再查 `rise/fall_transition` 表计算输出转换时间，并将该值作为下一级的输入 slew 逐级前向传播（图 9.8）。
 
 ![](assets/s1-03-pdk-files-8.svg)
 
@@ -312,13 +312,13 @@ STA 引擎对路径上每个逻辑级依次执行上述**双线性插值**（bil
 {% hint style="danger" %}
 **常见误区**
 
-NLDM 将输入波形简化为单一斜坡并假设纯容性负载。在先进 FinFET 工艺中，高频长互连线呈现出显著的电阻屏蔽效应（resistive shielding，门驱动端感知的有效电容小于总电容），NLDM 精度下降。签核阶段通常采用基于等效电流源波形的 **CCS**（Composite Current Source）或 **ECSM**（Effective Current Source Model）模型。
+NLDM 将输入波形简化为单一斜坡并假设纯容性负载。在先进 FinFET 工艺中，高频长互连线呈现出显著的电阻屏蔽效应（resistive shielding，门驱动端感知的有效电容小于总电容），NLDM 精度下降。签核阶段通常采用基于等效电流源波形的 <strong>CCS</strong>（Composite Current Source）或 <strong>ECSM</strong>（Effective Current Source Model）模型。
 
 {% endhint %}
 
 ## Tech LEF：金属层叠与几何布线规则
 
-**LEF**（Library Exchange Format）为开放物理交换格式，通常拆分为描述工艺层规则的 **tech LEF** 与描述单元物理抽象的 **cell LEF**。以下节选自 sky130 高密度库文件 `sky130_fd_sc_hd.tlef`：
+<strong>LEF</strong>（Library Exchange Format）为开放物理交换格式，通常拆分为描述工艺层规则的 <strong>tech LEF</strong> 与描述单元物理抽象的 <strong>cell LEF</strong>。以下节选自 sky130 高密度库文件 `sky130_fd_sc_hd.tlef`：
 
     UNITS
       DATABASE MICRONS 1000 ;
@@ -452,15 +452,15 @@ module fa_recip_iter (busy_o, clk, done_o, rst_n, start_i, l_i, recip_o);
     .Y(clknet_3_0__leaf_clk));
 ```
 
-  - **单元实例化**：`NAND2x1_ASAP7_75t_R _0781_ (.A(net25), ...)` 例化一个型号为 `NAND2x1_ASAP7_75t_R`、实例名为 `_0781_` 的标准单元；
+  - <strong>单元实例化</strong>：`NAND2x1_ASAP7_75t_R _0781_ (.A(net25), ...)` 例化一个型号为 `NAND2x1_ASAP7_75t_R`、实例名为 `_0781_` 的标准单元；
 
-  - **综合与保留命名**：`_0001_` 为综合工具生成的内部线网名；转义标识符 `\busy_o$_SDFF_PN0_` 则完整保留了原始寄存器名 `busy_o`，便于后续阶段追溯；
+  - <strong>综合与保留命名</strong>：`_0001_` 为综合工具生成的内部线网名；转义标识符 `\busy_o$_SDFF_PN0_` 则完整保留了原始寄存器名 `busy_o`，便于后续阶段追溯；
 
-  - **物理阶段网表演化**：以 `clkbuf` 开头的缓冲器实例由 CTS 阶段插入，将顶层时钟端口 `clk` 经分级树状线网（`clknet_0_clk` $$\to$$ `clknet_3___leaf_clk`）分配至触发器时钟端。该小模块最终网表共包含 815 个逻辑/缓冲实例（其中 `INVx1` 136 个、`DFFHQNx1` 105 个、`BUFx3` 93 个）。
+  - <strong>物理阶段网表演化</strong>：以 `clkbuf` 开头的缓冲器实例由 CTS 阶段插入，将顶层时钟端口 `clk` 经分级树状线网（`clknet_0_clk` $$\to$$ `clknet_3___leaf_clk`）分配至触发器时钟端。该小模块最终网表共包含 815 个逻辑/缓冲实例（其中 `INVx1` 136 个、`DFFHQNx1` 105 个、`BUFx3` 93 个）。
 
 ## SDC：设计时序与环境约束
 
-**SDC**（Synopsys Design Constraints）是基于 Tcl 的标准时序约束格式，用于向综合、布局布线及 STA 引擎定义时钟频率目标、片外端口延迟边界与特殊路径例外（详见《SDC 时序约束》一章）。
+<strong>SDC</strong>（Synopsys Design Constraints）是基于 Tcl 的标准时序约束格式，用于向综合、布局布线及 STA 引擎定义时钟频率目标、片外端口延迟边界与特殊路径例外（详见《SDC 时序约束》一章）。
 
 工作区 `eda.toml` 配置文件中的约束指标（时钟端口 `clk_i`、周期 $$1.25\,\text{ns}$$、IO 延迟 $$0.2\,\text{ns}$$）在标准 ns 单位库下对应的 SDC 描述为：
 
@@ -470,7 +470,7 @@ set_input_delay  0.2 -clock clk [remove_from_collection [all_inputs] [get_ports 
 set_output_delay 0.2 -clock clk [all_outputs]
 ```
 
-工程中极易忽略的关键细节在于 **SDC 的时间单位严格继承自所加载的 `.lib` 时序库**。由于 ASAP7 库声明 `time_unit : "1ps"`，ORFS 导出的 ASAP7 约束文件（`6_final.sdc`）中数值均以皮秒为单位：
+工程中极易忽略的关键细节在于 <strong>SDC 的时间单位严格继承自所加载的 `.lib` 时序库</strong>。由于 ASAP7 库声明 `time_unit : "1ps"`，ORFS 导出的 ASAP7 约束文件（`6_final.sdc`）中数值均以皮秒为单位：
 
 ``` SDC
 create_clock -name core_clock -period 400.0000 [get_ports {clk}]
@@ -483,7 +483,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 
 ## DEF：物理布局与布线交换格式
 
-**DEF**（Design Exchange Format）与 LEF 构成物理实现工具的标准数据对：LEF 定义工艺与标准单元模板，DEF 记录具体芯片设计在各阶段的实例坐标、行划分与金属走线几何。以下节选自 ORFS 最终输出的 `6_final.def`：
+<strong>DEF</strong>（Design Exchange Format）与 LEF 构成物理实现工具的标准数据对：LEF 定义工艺与标准单元模板，DEF 记录具体芯片设计在各阶段的实例坐标、行划分与金属走线几何。以下节选自 ORFS 最终输出的 `6_final.def`：
 
     VERSION 5.8 ;
     DESIGN fa_recip_iter ;
@@ -518,7 +518,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 
 ## SPEF：互连线寄生 RC 提取格式
 
-详细布线完成后，寄生参数提取工具基于三维介质叠层模型与 DEF 几何图形计算每条线网的分段电阻 $$R$$、对地电容 $$C_g$$ 以及邻线耦合电容 $$C_c$$，导出为符合 IEEE 1481 标准的 **SPEF**（Standard Parasitic Exchange Format）文件：
+详细布线完成后，寄生参数提取工具基于三维介质叠层模型与 DEF 几何图形计算每条线网的分段电阻 $$R$$、对地电容 $$C_g$$ 以及邻线耦合电容 $$C_c$$，导出为符合 IEEE 1481 标准的 <strong>SPEF</strong>（Standard Parasitic Exchange Format）文件：
 
     *SPEF "ieee 1481-1999"
     *DESIGN "fa_recip_iter"
@@ -561,7 +561,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 
   - `*CONN`：记录驱动端（`O`，此处为触发器 `QN`）及两个负载接收端（`I`）；
 
-  - `*CAP`：包含两类电容记录——仅含单节点名（第 1–5 行）为节点到参考地的寄生电容；含双节点名（第 6–9 行，如 `*2:6 *338:14`）为本线网与邻近线网间的**耦合电容**，是片上串扰噪声（crosstalk）分析的直接输入；
+  - `*CAP`：包含两类电容记录——仅含单节点名（第 1–5 行）为节点到参考地的寄生电容；含双节点名（第 6–9 行，如 `*2:6 *338:14`）为本线网与邻近线网间的<strong>耦合电容</strong>，是片上串扰噪声（crosstalk）分析的直接输入；
 
   - `*RES`：记录分布式 RC 树中各中间节点（`*2:6`、`*2:14`）之间的金属及通孔串联电阻（单位 $$\Omega$$）。
 
@@ -573,7 +573,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 
 ## GDSII：面向掩膜制造的二进制版图格式
 
-**GDSII** 是交由晶圆厂制造光掩膜的工业标准二进制流格式（可用 KLayout 等版图工具可视化查阅）。文件按层次化结构（`STRNAME`）组织设计，每个结构内部包含带有整数工艺层号（`LAYER`）的闭合多边形（`BOUNDARY`）及对子结构的坐标引用（`SREF`）。解析 ORFS 导出的 `6_final.gds` 二进制记录可得如下文本等价视图：
+<strong>GDSII</strong> 是交由晶圆厂制造光掩膜的工业标准二进制流格式（可用 KLayout 等版图工具可视化查阅）。文件按层次化结构（`STRNAME`）组织设计，每个结构内部包含带有整数工艺层号（`LAYER`）的闭合多边形（`BOUNDARY`）及对子结构的坐标引用（`SREF`）。解析 ORFS 导出的 `6_final.gds` 二进制记录可得如下文本等价视图：
 
     HEADER [600]
     LIBNAME LIB
@@ -622,7 +622,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 {% hint style="info" %}
 **案例：ASAP7 7 nm FinFET 预测型工艺设计包**
 
-ASAP7 由亚利桑那州立大学与 ARM 合作开发（Clark 等，*Microelectronics Journal*，2016），设定 FinFET 晶体管栅极间距 $$\mathrm{CPP} = 54\,\text{nm}$$，M1–M3 采用 EUV 光刻规格（$$\mathrm{MMP} = 36\,\text{nm}$$），并构建 7.5-track 与 6-track 标准单元库。尽管 ASAP7 不对应特定商业晶圆厂（不可流片），但由于其几何尺度、FinFET 规则及文件格式（`.lib`、`.lef`、`.gds`）高度贴近工业界 7 nm 节点，且采用 BSD 开源许可，已成为 ORFS 及学术界研究先进工艺物理实现算法的标准基准。工作区 `rtl/impl/asic/` 下即包含处理 ASAP7 库特征的脚本 `asap7_liberty.py` 与 `tech/asap7_sram_tech.json`。
+ASAP7 由亚利桑那州立大学与 ARM 合作开发（Clark 等，<em>Microelectronics Journal</em>，2016），设定 FinFET 晶体管栅极间距 $$\mathrm{CPP} = 54\,\text{nm}$$，M1–M3 采用 EUV 光刻规格（$$\mathrm{MMP} = 36\,\text{nm}$$），并构建 7.5-track 与 6-track 标准单元库。尽管 ASAP7 不对应特定商业晶圆厂（不可流片），但由于其几何尺度、FinFET 规则及文件格式（`.lib`、`.lef`、`.gds`）高度贴近工业界 7 nm 节点，且采用 BSD 开源许可，已成为 ORFS 及学术界研究先进工艺物理实现算法的标准基准。工作区 `rtl/impl/asic/` 下即包含处理 ASAP7 库特征的脚本 `asap7_liberty.py` 与 `tech/asap7_sram_tech.json`。
 
 {% endhint %}
 
@@ -636,15 +636,15 @@ FreePDK45 是北卡州立大学开发的 45 nm 平面体硅 CMOS 开放 PDK（
 {% hint style="danger" %}
 **常见误区**
 
-  - **误区一：认为门延迟是固定常数**。NLDM 延迟随输入 slew 与输出负载电容动态变化，同一门在不同扇出与布线长度下的延迟差异可达数倍。
+  - <strong>误区一：认为门延迟是固定常数</strong>。NLDM 延迟随输入 slew 与输出负载电容动态变化，同一门在不同扇出与布线长度下的延迟差异可达数倍。
 
-  - **误区二：忽略文件单位差异**。ASAP7 `.lib` 采用 ps/fF，多数商用库采用 ns/pF；DEF 整数坐标须除以 `UNITS`；SPEF 常用 pF。编写 SDC 约束前务必首先核实目标 `.lib` 时间单位。
+  - <strong>误区二：忽略文件单位差异</strong>。ASAP7 `.lib` 采用 ps/fF，多数商用库采用 ns/pF；DEF 整数坐标须除以 `UNITS`；SPEF 常用 pF。编写 SDC 约束前务必首先核实目标 `.lib` 时间单位。
 
-  - **误区三：全芯片无差别使用 LVT 单元**。由于亚阈值漏电随 $$V_t$$ 呈指数攀升，滥用 LVT 会导致静态功耗与芯片温升失控；仅应在负裕量关键路径局部启用 LVT。
+  - <strong>误区三：全芯片无差别使用 LVT 单元</strong>。由于亚阈值漏电随 $$V_t$$ 呈指数攀升，滥用 LVT 会导致静态功耗与芯片温升失控；仅应在负裕量关键路径局部启用 LVT。
 
-  - **误区四：将 LEF 视为完整制造版图**。cell LEF 仅包含布线外框与端口抽象；合并交付流片时必须读入标准单元的完整 GDSII 几何图形。
+  - <strong>误区四：将 LEF 视为完整制造版图</strong>。cell LEF 仅包含布线外框与端口抽象；合并交付流片时必须读入标准单元的完整 GDSII 几何图形。
 
-  - **误区五：混用不同 PVT 工艺角或库版本**。例如将 TT 工艺角 `.lib` 与 SS 约束混配，或加载不匹配的 LEF 与 GDS 版本，会导致签核阶段 LVS 或时序结果失真。
+  - <strong>误区五：混用不同 PVT 工艺角或库版本</strong>。例如将 TT 工艺角 `.lib` 与 SS 约束混配，或加载不匹配的 LEF 与 GDS 版本，会导致签核阶段 LVS 或时序结果失真。
 
 {% endhint %}
 
@@ -681,13 +681,13 @@ FreePDK45 是北卡州立大学开发的 45 nm 平面体硅 CMOS 开放 PDK（
 
 ## 练习答案与讲解
 
-**第 1 题**
+<strong>第 1 题</strong>
 
 track 数 $$= 1.2 / 0.1 = 12$$ track。改用 9-track 库后单元高度为 $$9 \times 0.1 = 0.9\,\mu\text{m}$$。假设同等逻辑功能单元水平宽度相近，单元面积约缩减至 $$0.9 / 1.2 = 75\%$$（面积降幅约 25%）。
 
 工程补充：实际 9-track 库由于沟道宽度减小导致单级驱动电流下降，复杂多输入单元有时需横向展宽晶体管或拆分结构，且内部可布线轨道减少会加剧局部布线拥塞，因此全芯片实际面积缩减通常略小于 25%。
 
-**第 2 题**
+<strong>第 2 题</strong>
 
 输入 slew $$= 10\,\text{ps}$$ 精确落在表第 2 行（无需沿 slew 维度插值），对应负载 $$[0.72, 1.44, 2.88, 5.76]\,\text{fF}$$ 的延迟依次为 $$[8.69936, 11.6159, 17.3129, 28.738]\,\text{ps}$$。
 
@@ -699,7 +699,7 @@ $$
 
  当某一查询维度命中查找表索引值时，双线性插值简化为单线性插值。
 
-**第 3 题**
+<strong>第 3 题</strong>
 
 (a) 扇出为 10 时总负载电容：$$C_{\text{load}} = 10 \times 0.62 + 1.5 = 7.7\,\text{fF}$$。
 
@@ -717,7 +717,7 @@ $$
 
  分析：扇出从 2 增至 10 使该级延迟增加约 73%（若计入大扇出伴随的线网长度增加，延迟增幅将进一步扩大）。物理实现中对高扇出线网通常采用缓冲器树拆分或单元驱动上调（upsizing）。
 
-**第 4 题**
+<strong>第 4 题</strong>
 
 时序收益：LVT 器件拥有更高的饱和导通电流 $$I_{\text{on}}$$，6 级单元延迟总和下降通常可轻松覆盖 $$15\,\text{ps}$$ 裕量缺口；且因保持原尺寸与原输入电容，不会加重前级驱动负担或引发新增硅面积开销。
 
@@ -725,11 +725,11 @@ $$
 
 无需重新布线原因：同一功能及驱动强度的 HVT、RVT 与 LVT 单元具有一致的 cell LEF 边界框、引脚几何形状及电源轨位置，仅前道 $$V_t$$ 注入掩膜层不同，支持物理原地替换（in-place swap）。
 
-**第 5 题**
+<strong>第 5 题</strong>
 
 物理放置原点坐标为 $$(9666/1000, 8370/1000) = (9.666, 8.370)\,\mu\text{m}$$。所在行号为 $$(8370 - 1080)/270 = 27$$（第 27 行起点位于 $$(1.026, 8.370)\,\mu\text{m}$$）；横向 site 索引为 $$(9666 - 1026)/54 = 160$$，严格对齐整数倍 site 格点。朝向 `FS`（flipped south）对应第 27 奇数行的垂直镜像翻转放置，使单元 VDD 轨朝下、VSS 轨朝上，与第 26 行和第 28 行实现电源轨共享。
 
-**第 6 题**
+<strong>第 6 题</strong>
 
 (a) 错误。cell LEF 仅包含单元边界、端口矩形及金属障碍（`OBS`）的物理抽象；晶体管有源区与多晶硅栅极等制造图形保存在 GDSII 版图中。
 
@@ -739,14 +739,14 @@ $$
 
 ## 延伸阅读
 
-  - L. T. Clark 等, *ASAP7: A 7-nm finFET predictive process design kit*, *Microelectronics Journal*, vol. 53, 2016；项目仓库：<https://github.com/The-OpenROAD-Project/asap7>。
+  - L. T. Clark 等, <em>ASAP7: A 7-nm finFET predictive process design kit</em>, <em>Microelectronics Journal</em>, vol. 53, 2016；项目仓库：<https://github.com/The-OpenROAD-Project/asap7>。
 
   - SkyWater SKY130 PDK 文档：skywater-pdk.readthedocs.io（含 `sky130_fd_sc_hd` 规范）。
 
   - IHP Open PDK：<https://github.com/IHP-GmbH/IHP-Open-PDK>；NCSU FreePDK45：eda.ncsu.edu/freepdk/freepdk45。
 
-  - Synopsys, *Liberty User Guides and Reference Manual*（Liberty 开放技术规范）。
+  - Synopsys, <em>Liberty User Guides and Reference Manual</em>（Liberty 开放技术规范）。
 
-  - Cadence, *LEF/DEF Language Reference*（物理库与设计交换格式参考手册）。
+  - Cadence, <em>LEF/DEF Language Reference</em>（物理库与设计交换格式参考手册）。
 
   - IEEE Std 1481（集成电路延迟与功耗计算系统及 SPEF 格式标准）。

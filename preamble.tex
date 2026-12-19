@@ -3,6 +3,8 @@
 \setCJKmainfont{Noto Serif CJK SC}[BoldFont=Noto Sans CJK SC Bold]
 \setCJKsansfont{Noto Sans CJK SC}
 \setCJKmonofont{Noto Sans Mono CJK SC}
+% Latin Modern Mono 没有粗体，用伪粗体让 \textbf{\code{...}} 真正加粗
+\setmonofont{Latin Modern Mono}[BoldFont=*, BoldFeatures={FakeBold=2}]
 
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{amsmath,amssymb}
@@ -84,6 +86,8 @@
   \makeatother
 \fi
 
-\newcommand{\code}[1]{\texttt{#1}}
+% 长标识符可在下划线后换行，避免冲出页边距
+\DeclareRobustCommand{\code}[1]{\texttt{\begingroup\def\_{\textunderscore\allowbreak}#1\endgroup}}
+\pdfstringdefDisableCommands{\def\code#1{#1}}
 \newcommand{\ok}{\textcolor{green!50!black}{\checkmark}}
 \newcommand{\bad}{\textcolor{red!70!black}{$\times$}}

@@ -31,3 +31,6 @@ tikz-cache/
 # 编译产物由 GitHub Actions 发布到 Releases
 讲义.pdf
 chip-backend-notes.pdf
+
+# GitBook 图形中间产物（gitbook/ 本身需提交，供 GitBook Git Sync 使用）
+gitbook-build/

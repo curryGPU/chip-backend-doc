@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""把 gitbook/（GitBook 格式）转换成 mdBook 源码，供 GitHub Pages 发布。
+
+用法：python3 scripts/mdbook_prep.py gitbook site
+公式改写为带 data-tex 属性的元素，由浏览器端 KaTeX 渲染，避免 Markdown 处理破坏 LaTeX。
+"""
+import html
+import re
+import shutil
+import sys
+from pathlib import Path
+
+BOOK_TOML = """[book]
+title = "芯片后端设计入门讲义"
+language = "zh-CN"
+src = "src"
+
+[output.html]
+additional-css = ["hint.css"]
+additional-js = ["katex-init.js"]
+git-repository-url = "https://github.com/curryGPU/chip-backend-doc"
+"""
+HEAD = """<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+"""
+KATEX_INIT = """window.addEventListener('load', () => {
+  document.querySelectorAll('[data-tex]').forEach(el => {
+    katex.render(el.dataset.tex, el, {displayMode: el.tagName === 'DIV', throwOnError: false});
+  });
+});
+"""
+HINT_CSS = """.hint { border-left: 4px solid; border-radius: 4px; padding: 0.2em 1em; margin: 1em 0; }
+.hint-info { border-color: #3884ff; background: rgba(56,132,255,.08); }
+.hint-success { border-color: #26cb7c; background: rgba(38,203,124,.08); }
+.hint-warning { border-color: #f7a000; background: rgba(247,160,0,.08); }
+.hint-danger { border-color: #ff4642; background: rgba(255,70,66,.08); }
+.math.display { overflow-x: auto; margin: 1em 0; }
+"""
+
+
+def tex_attr(tex):
+    return html.escape(" ".join(tex.split()), quote=True)
+
+
+def convert(md):
+    out = []
+    # 代码块原样保留
+    for i, part in enumerate(re.split(r"(^[ \t]*```.*?^[ \t]*```[ \t]*$)", md, flags=re.S | re.M)):
+        if i % 2 == 0:
+            part = re.sub(r"^([ \t]*)\$\$\n(.+?)\n[ \t]*\$\$$",
+                          lambda m: f'{m.group(1)}<div class="math display" data-tex="{tex_attr(m.group(2))}"></div>',
+                          part, flags=re.S | re.M)
+            part = re.sub(r"\$\$(.+?)\$\$",
+                          lambda m: f'<span class="math" data-tex="{tex_attr(m.group(1))}"></span>', part)
+            part = re.sub(r'\{% hint style="(\w+)" %\}', r'<div class="hint hint-\1">\n', part)
+            part = part.replace("{% endhint %}", "\n</div>")
+        out.append(part)
+    return "".join(out)
+
+
+def main(src, dst):
+    src, dst = Path(src), Path(dst)
+    if dst.exists():
+        shutil.rmtree(dst)
+    shutil.copytree(src / "assets", dst / "src" / "assets")
+    for f in src.glob("*.md"):
+        text = f.read_text()
+        if f.name == "SUMMARY.md":
+            # mdBook：部分标题用一级标题，首页作为前置章节
+            text = re.sub(r"^## ", "# ", text, flags=re.M).replace("* [前言与学习路线]", "[前言与学习路线]")
+        else:
+            text = convert(text)
+        (dst / "src" / f.name).write_text(text)
+    (dst / "book.toml").write_text(BOOK_TOML)
+    (dst / "theme").mkdir()
+    (dst / "theme" / "head.hbs").write_text(HEAD)
+    (dst / "katex-init.js").write_text(KATEX_INIT)
+    (dst / "hint.css").write_text(HINT_CSS)
+
+
+if __name__ == "__main__":
+    main(*sys.argv[1:3])

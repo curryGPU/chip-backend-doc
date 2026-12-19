@@ -28,7 +28,7 @@
 ## 获取与阅读
 
 - **在线阅读**：<https://currygpu.github.io/chip-backend-doc/>（由 `make gitbook` 生成的 [`gitbook/`](gitbook/) 经 GitHub Actions 发布；也可直接用 GitBook Git Sync 导入）。
-- **直接阅读成品 PDF**：从 [Releases](https://github.com/curryGPU/chip-backend-doc/releases/latest) 下载 [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)（由 GitHub Actions 自动编译）。
+- **直接阅读成品 PDF**：从 [Releases](https://github.com/curryGPU/chip-backend-doc/releases/latest) 下载 [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)（每个版本由 [`scripts/release.sh`](scripts/release.sh) 编译发布）。
 - **建议学习节奏**：按每周投入 8–10 小时估算，全书学习与实验约需 **4 个月**（可根据背景跳过阶段 0 的部分基础章节）。
 
 ## 学习路线与目录

@@ -1,8 +1,12 @@
+# 日常发版用本地 scripts/release.sh（几分钟）；本机不可用时在 Actions 页手动触发（约 45 分钟）
 name: Release PDF
 
 on:
-  push:
-    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 要发布的 tag（需已推送），例如 v0.3.0
+        required: true
 
 permissions:
   contents: write
@@ -13,10 +17,13 @@ jobs:
     container: texlive/texlive:latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
       - run: apt-get update && apt-get install -y --no-install-recommends make fonts-noto-cjk fonts-noto-cjk-extra
       - run: make JOBS=$(nproc)
       # GitHub 会改写非 ASCII 的 Release 资产文件名，因此改用英文名发布
       - run: cp 讲义.pdf chip-backend-notes.pdf
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.tag }}
           files: chip-backend-notes.pdf

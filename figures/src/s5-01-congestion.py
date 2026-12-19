@@ -36,4 +36,5 @@ ax.set_xticks([]); ax.set_yticks([])
 cb = fig.colorbar(im, ax=ax, shrink=0.9)
 cb.set_label("布线需求 / 布线容量（示意）")
 cb.ax.axhline(1.0, color="k", lw=1.5)
-fig.savefig("/home/duanzhenwei/currygpu/backend-doc/figures/s5-01-congestion.pdf")
+from pathlib import Path
+fig.savefig(Path(__file__).resolve().parent.parent / "s5-01-congestion.pdf")

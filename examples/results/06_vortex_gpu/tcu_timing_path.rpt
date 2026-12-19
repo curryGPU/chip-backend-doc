@@ -1,0 +1,83 @@
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+[WARNING ORD-0012] Hierarchical flow (-hier) is currently in development and may cause multiple issues. Do not use in production environments.
+worst slack max 0.25
+worst slack min 0.08
+tns max 0.00
+Startpoint: pipe_aln.g_merged.pipe_merged.data_out[35]$_SDFFCE_PP0P_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: pipe_acc.data_out[18]$_DFFE_PP_
+          (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000   clock clk (rise edge)
+   0.000    0.000   clock source latency
+   0.000    0.000 ^ clk (in)
+   0.051    0.051 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+   0.068    0.119 ^ clkbuf_3_5__f_clk/Z (CLKBUF_X3)
+   0.044    0.163 ^ clkbuf_leaf_68_clk/Z (CLKBUF_X3)
+   0.000    0.163 ^ pipe_aln.g_merged.pipe_merged.data_out[35]$_SDFFCE_PP0P_/CK (DFF_X1)
+   0.099    0.262 ^ pipe_aln.g_merged.pipe_merged.data_out[35]$_SDFFCE_PP0P_/Q (DFF_X1)
+   0.099    0.361 v _07300_/S (FA_X1)
+   0.125    0.486 ^ _07301_/S (FA_X1)
+   0.095    0.581 v _07343_/S (FA_X1)
+   0.132    0.712 ^ _07344_/S (FA_X1)
+   0.043    0.755 ^ _07895_/CO (HA_X1)
+   0.053    0.808 ^ _07277_/CO (FA_X1)
+   0.016    0.824 v _09322_/ZN (AOI21_X1)
+   0.043    0.867 ^ _09323_/ZN (OAI21_X1)
+   0.018    0.885 v _09324_/ZN (AOI21_X1)
+   0.044    0.929 ^ _09325_/ZN (OAI21_X1)
+   0.018    0.947 v _09326_/ZN (AOI21_X1)
+   0.044    0.991 ^ _09327_/ZN (OAI21_X1)
+   0.018    1.009 v _09328_/ZN (AOI21_X1)
+   0.043    1.052 ^ _09329_/ZN (OAI21_X1)
+   0.018    1.071 v _09330_/ZN (AOI21_X1)
+   0.043    1.114 ^ _09332_/ZN (OAI21_X1)
+   0.018    1.132 v _09333_/ZN (AOI21_X1)
+   0.044    1.176 ^ _09334_/ZN (OAI21_X1)
+   0.019    1.195 v _09335_/ZN (AOI21_X1)
+   0.044    1.239 ^ _09336_/ZN (OAI21_X1)
+   0.018    1.258 v _09337_/ZN (AOI21_X1)
+   0.044    1.302 ^ _09338_/ZN (OAI21_X1)
+   0.019    1.321 v _09339_/ZN (AOI21_X1)
+   0.044    1.364 ^ _09340_/ZN (OAI21_X1)
+   0.019    1.383 v _09341_/ZN (AOI21_X1)
+   0.042    1.425 ^ _09342_/ZN (OAI21_X1)
+   0.019    1.444 v _09343_/ZN (AOI21_X1)
+   0.043    1.487 ^ _09344_/ZN (OAI21_X1)
+   0.018    1.506 v _09345_/ZN (AOI21_X1)
+   0.045    1.550 ^ _09346_/ZN (OAI21_X1)
+   0.019    1.569 v _09347_/ZN (AOI21_X1)
+   0.042    1.611 ^ _09348_/ZN (OAI21_X1)
+   0.047    1.658 ^ _09349_/Z (XOR2_X2)
+   0.088    1.746 ^ place483/Z (BUF_X2)
+   0.076    1.823 v _09954_/Z (MUX2_X1)
+   0.057    1.880 v _09955_/Z (MUX2_X1)
+   0.000    1.880 v pipe_acc.data_out[18]$_DFFE_PP_/D (DFF_X1)
+            1.880   data arrival time
+
+   2.000    2.000   clock clk (rise edge)
+   0.000    2.000   clock source latency
+   0.000    2.000 ^ clk (in)
+   0.051    2.051 ^ clkbuf_0_clk/Z (CLKBUF_X3)
+   0.068    2.119 ^ clkbuf_3_5__f_clk/Z (CLKBUF_X3)
+   0.046    2.165 ^ clkbuf_leaf_67_clk/Z (CLKBUF_X3)
+   0.000    2.165 ^ pipe_acc.data_out[18]$_DFFE_PP_/CK (DFF_X1)
+   0.000    2.165   clock reconvergence pessimism
+  -0.036    2.129   library setup time
+            2.129   data required time
+-----------------------------------------------------------
+            2.129   data required time
+           -1.880   data arrival time
+-----------------------------------------------------------
+            0.249   slack (MET)
+
+

@@ -56,7 +56,7 @@
 
 * [搭建开源后端环境 OpenROAD](s8-01-openroad-setup.md)
 * [第一次跑通 RTL 到 GDS](s8-02-first-flow.md)
-* [案例：curryGPU 项目的后端流程](s8-03-currygpu-case.md)
+* [案例：开源 GPU Vortex 的后端流程与分层实战](s8-03-vortex-case.md)
 * [实战进阶：中等规模 RTL 到 GDS 全流程（AES 与带 SRAM 宏的 Rocket 核）](s8-04-medium-pnr-cases.md)
 
 ## 附录

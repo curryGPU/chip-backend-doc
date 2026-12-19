@@ -114,7 +114,7 @@ DC 读 RTL 一般分两步：
 
 \begin{itemize}
   \item \code{analyze -format sverilog \{a.v b.v ...\}}：逐个文件检查语法，把分析结果存进工作库（\code{define\_design\_lib WORK -path ./WORK} 指定的目录）。这一步不管层次关系。
-  \item \code{elaborate top}：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 \code{tensor\_dot\_lzc\_LOG\_W6}。
+  \item \code{elaborate top}：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 \code{my\_lzc\_LOG\_W6}。
 \end{itemize}
 
 也可以用一步到位的 \code{read\_verilog}，但它对参数化模块支持不如 analyze + elaborate 灵活，所以脚本里常见的是后者。
@@ -305,45 +305,23 @@ dc_shell -topographical_mode -f syn.tcl     # topographical 模式，需要额�
 答案：运行至第 4 步（\code{link} + \code{check\_design}）即可，结合 \code{elaborate} 打印的 Inferred memory devices 表，即可定位意外锁存器、多驱动、悬空端口与超大寄存器阵列等绝大多数结构缺陷，耗时通常仅数分钟。
 \end{tryit}
 
-\subsection{对照真实案例：curryGPU 的 tensor\_slice 综合脚本}
+\subsection{对照真实案例：开源 GPU Vortex 的通用 DC 脚本思路}
 
-本书配套项目 curryGPU 的 \code{.eda\_staging/tensor\_slice\_out/dc/dc.log} 是一次真实的 DC 运行日志（DC 版本 R-2020.09-SP4）。DC 会把执行的每条命令回显到日志里，所以从日志可以还原出这次运行实际执行的脚本（下面每一行都摘自日志；analyze 的文件列表很长，用 \code{...} 省略）：
+开源 GPU 项目 Vortex 的 \code{hw/syn/synopsys/project.tcl}（Apache 2.0 许可）提供了一套不绑定特定商业 PDK 的通用 Synopsys DC 综合框架：全部路径与约束均通过环境变量注入，便于在不同工艺库间复用。其核心参数与流程组织如下：
 
 \begin{lstlisting}[language=Tcl]
-set_app_var search_path [list . /job/work/src/rtl /opt/pdk/smic28]
-set_app_var target_library /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db
-set_app_var link_library [list * /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db]
-set_app_var alib_library_analysis_path /opt/pdk/smic28/alib
-set_app_var hdlin_ff_always_sync_set_reset true
-set_app_var compile_seqmap_honor_sync_set_reset true
-define_design_lib WORK -path /job/work/dc/WORK
-analyze -format sverilog [list {.../ctx_bus_mux.v} ... {.../tensor_zcm_reduce_steps.v}]
-elaborate tensor_slice
-link
-create_clock -name clk -period 1.25 [get_ports clk_i]
-set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
-set_output_delay 0.2 -clock clk [all_outputs]
-compile_ultra
+# 通过环境变量注入设计、库与约束（不包含任何特定商业 PDK 路径）
+# TOP, SRC_FILE, LIB_TGT / LIB_ROOT, SDC_FILE, BB_MODULES, CLOCK_FREQ
+# 自动扫描 SystemVerilog package 文件（sv_file_has_package）确保先编译
+# 对 BB_MODULES（如 VX_dp_ram_asic / VX_sp_ram_asic）设置 dont_touch
+# 随后执行 link -> 约束读取 -> check_design -> compile_ultra -> 报告与写出网表
 \end{lstlisting}
 
-逐行对照前面的标准八步流程，可以提取出多项关键配置信息：
-
+对照前面的标准八步流程，工程级可复用 DC 脚本通常包含三类关键设计：
 \begin{itemize}
-  \item \textbf{库}：只有一个标准单元库，SMIC 28 nm 的 HDC30P140 RVT 单元、tt 工艺角、0.9 V、25°C。没有设置 \code{synthetic\_library}，日志里 DC 自己补上了，并打印警告：
-\begin{lstlisting}
-Warning: DesignWare synthetic library dw_foundation.sldb is added to the
-         synthetic_library in the current command. (UISN-40)
-\end{lstlisting}
-  \item \code{alib\_library\_analysis\_path}：指定 DC 预先分析库生成的 alib 缓存目录，避免每次综合重复解析工艺库（日志显示 \code{Alib files are up-to-date.}）。
-  \item \code{hdlin\_ff\_always\_sync\_set\_reset} 和 \code{compile\_seqmap\_honor\_sync\_set\_reset}：让 DC 把 RTL 里的同步置位/复位识别出来，并在映射时尽量用带同步复位的寄存器单元。
-  \item \textbf{约束}：只有时钟（1.25 ns，800 MHz）和输入输出延迟（各 0.2 ns），和 \code{eda.toml} 里的 \code{clock = \{ port = "clk\_i", period\_ns = 1.25 \}}、\code{io\_delay\_ns = 0.2} 一致。没有 driving cell、load、clock uncertainty。
-  \item \textbf{没有 check\_design}。compile\_ultra 开始时 DC 自己提示：
-\begin{lstlisting}
-Information: There are 394445 potential problems in your design. Please run
-             'check_design' for more information. (LINT-99)
-\end{lstlisting}
-  \item \code{compile\_ultra} 没有带任何选项。
-  \item compile 之后应该有的报告、写网表命令，日志里\textbf{一条都没出现}——因为 compile\_ultra 没跑完就超时了。这是下一章的大案例。
+  \item \textbf{库与设计解耦}：脚本内不写死任何 \code{.db} 路径，而是通过 \code{LIB\_TGT} / \code{LIB\_ROOT} / \code{MEM\_LIBS} 动态发现标准单元库与 SRAM 宏库；
+  \item \textbf{SystemVerilog 编译顺序管理}：先识别并分析定义 \code{package} 的源文件，避免模块引用未声明包；
+  \item \textbf{宏单元隔离与检查完备}：对黑盒 SRAM 设 \code{dont\_touch}，并在综合前运行 \code{check\_design}、补充完整时钟不确定度与驱动/负载约束；若缺少这些保护或盲目对大规模扁平设计跑无约束选项的 \code{compile\_ultra}，极易导致运行时暴涨乃至超时。
 \end{itemize}
 
 \section{Yosys：开源的综合工具}
@@ -443,26 +421,32 @@ elaborate & \code{elaborate} & \code{hierarchy -top}、\code{proc}（\code{synth
 Yosys 本身\textbf{不是}时序驱动的完整综合工具：它没有完整的 SDC 支持，也不会自己出时序报告。开源流程采用 Yosys 负责综合加上 OpenSTA（或 iEDA 的 iSTA）负责静态时序分析的协同架构。下面两个案例都是这种组合。
 \end{keypoint}
 
-\subsection{对照真实案例：curryGPU 项目自己的 Yosys 脚本}
+\subsection{对照真实案例：Vortex 项目的 Yosys + read\_slang 脚本}
 
-curryGPU 的 \code{rtl/impl/asic/map\_modules.py} 会为每个模块单独调用 Yosys（单线程，绑定到一个 CPU 上），它拼出来的 ASIC 映射脚本是这样的（摘自源码，\code{\{...\}} 是 Python 会替换掉的变量）：
+开源 GPU 项目 Vortex 的 \code{hw/syn/yosys/run\_synth.sh}（Apache 2.0 许可）展示了一套面向现代 SystemVerilog 的工程级 Yosys 综合脚本（核心命令节选）：
 
 \begin{lstlisting}[language=bash]
-read_rtlil {src}; opt_expr; opt_clean; wreduce; peepopt; opt_clean; memory_map;
-techmap -map +/techmap.v -map +/choices/kogge-stone.v;
-dfflibmap -liberty {liberty}; abc -liberty {liberty} -script {abc_script}; opt_clean;
-hilomap -singleton -hicell {hi...} -locell {lo...};
-tee -q -o {d}.stat stat -liberty {liberty};
-write_verilog -noattr {d}.v
+read_liberty -lib $LIB_TGT
+read_slang --top $TOP --ignore-assertions -I ... -D SYNTHESIS -D ASIC \
+  --blackboxed-module VX_dp_ram_asic --blackboxed-module VX_sp_ram_asic ...
+setparam -unset WSELW t:VX_dp_ram_asic
+read_verilog -sv -lib VX_dp_ram_asic.v
+hierarchy -check -top $TOP
+techmap -map icg/nangate45.v          # VX_clockgate_asic -> CLKGATETST_X1
+proc; opt; fsm; opt; memory; opt; memory_map; opt; alumacc; wreduce; opt; share; opt
+techmap; opt
+dfflibmap -liberty $LIB_TGT
+abc -markgroups -D $ABC_PERIOD -liberty $LIB_TGT -script abc_map.script
+opt_clean -purge
+tee -o stat_lib.rpt stat -liberty $LIB_TGT
 \end{lstlisting}
 
-几点值得注意：
+几点非常值得借鉴的工程细节：
 \begin{itemize}
-  \item 读入的是 \code{read\_rtlil}：项目先用另一个脚本（\code{elab\_split.py}）把 elaborate 好的设计存成 Yosys 的中间格式 RTLIL，再按模块拆开并行映射；
-  \item \code{techmap ... +/choices/kogge-stone.v}：加法器换成 Kogge-Stone 并行前缀结构（对应上一章的数据通路架构选择）；
-  \item ABC 脚本默认是 \code{+strash;map}（见 \code{--abc-script} 参数的默认值），即先转成 AIG 再直接映射，追求速度而不是极致的 QoR；
-  \item \code{hilomap}：把常数 0/1 接到库里专门的恒定高/低电平输出单元（tie cell）上；
-  \item 存储器：脚本先判断模块里有没有推断出的 memory，超过 \code{macro\_bits}（默认 4096 位）的会被替换成 SRAM 宏单元模型，而不是被拆成触发器——这个思路下一章还会遇到。
+  \item 直接使用 Yosys 内置的 \code{read\_slang} 前端解析 SystemVerilog（interface、package、struct 等），无需外部 \code{sv2v} 转译；
+  \item 对 SRAM 黑盒（\code{VX\_dp\_ram\_asic} / \code{VX\_sp\_ram\_asic}）追加 \code{read\_verilog -sv -lib} 重声明，防止 \code{read\_slang} 把多个不同参数实例的端口位宽折叠到第一个实例的宽度；
+  \item 时钟门控 \code{VX\_clockgate\_asic} 先保留黑盒，再经 \code{techmap} 精确映射为库内 ICG 单元（如 Nangate45 的 \code{CLKGATETST\_X1}）；
+  \item \code{abc} 显式传入\textbf{限界映射脚本}（只跑 \code{strash; \&get -n; \&nf \{D\}; \&put; buffer; upsize; dnsize; stime -p}），主动避开默认脚本中没有运行时间上界的 \code{scorr}/\code{\&dch}/\code{retime}——下一章将专门剖析这一决定背后的真实耗时事故。
 \end{itemize}
 
 \begin{casestudy}[：lowRISC Ibex 处理器的开源综合流程]
@@ -584,7 +568,7 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 
 \paragraph{第三步：位宽变大，面积怎么变} 如果把计数器改成 16 位：触发器变成 16 个，面积 $16\times18=288$；加 1 逻辑大约随位数线性增长，按 3 位时每位约 $(16+12+9)/3\approx 12.3$ 估算，16 位约 197。合计约 485，约 121 GE（\textbf{估算}，实际以工具输出为准；位数多了，工具可能会换成更快但更大的进位结构）。
 
-\paragraph{第四步：用同样的思路读 DC 结果} DC 的 \code{report\_area} 同样对所有叶单元面积求和并采用工艺库定义单位。读取总面积后，常计算两项归一化比值：除以 NAND2 面积得到 GE，除以触发器数量得到平均每比特寄存器所带组合逻辑面积。若一个 50 万 GE 的模块包含 8 万个触发器，则面积开销大概率主导于寄存器阵列而非组合运算逻辑——下一章的 \code{tensor\_slice} 即属此例。
+\paragraph{第四步：用同样的思路读 DC 结果} DC 的 \code{report\_area} 同样对所有叶单元面积求和并采用工艺库定义单位。读取总面积后，常计算两项归一化比值：除以 NAND2 面积得到 GE，除以触发器数量得到平均每比特寄存器所带组合逻辑面积。若一个 50 万 GE 的模块包含 8 万个触发器，则面积开销大概率主导于寄存器阵列而非组合运算逻辑——这正是大规模存储误用触发器推断时的典型信号。
 
 \begin{figure}[htbp]
 \centering
@@ -606,8 +590,8 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 综合脚本一跑就是几十分钟到几小时，出了问题再回头找线索会很痛苦。下面几个小习惯成本很低，回报很高：
 
 \begin{enumerate}
-  \item \textbf{每一步打时间戳}。在 Tcl 里写一行 \code{puts "[clock format [clock seconds]] start compile"}，放在每个大步骤前后。下一章会看到，tensor\_slice 的日志正因为缺少这类信息，只能靠 DC 自己的进度表推断各阶段用了多久。
-  \item \textbf{报告写到文件}。DC 里可以用重定向 \code{report\_qor > rpt/qor.rpt}，也可以用 \code{redirect -file rpt/qor.rpt \{report\_qor\}}；Yosys 用 \code{tee -o <file> <cmd>}（curryGPU 的脚本里就是 \code{tee -q -o \{d\}.stat stat ...}）。
+  \item \textbf{每一步打时间戳}。在 Tcl 里写一行 \code{puts "[clock format [clock seconds]] start compile"}，放在每个大步骤前后；在 Shell 里用辅助函数记录阶段耗时（如 Vortex \code{run\_synth.sh} 的 \code{stamp} 函数）。
+  \item \textbf{报告写到文件}。DC 里可以用重定向 \code{report\_qor > rpt/qor.rpt}，也可以用 \code{redirect -file rpt/qor.rpt \{report\_qor\}}；Yosys 用 \code{tee -o <file> <cmd>}（如 \code{tee -o stat\_lib.rpt stat -liberty ...}）。
   \item \textbf{保存完整日志}。DC 用 \code{dc\_shell -f syn.tcl | tee syn.log}；Yosys 用 \code{yosys -l synth.log}。日志里的 Warning 和 Information 往往比报告更早暴露问题。
   \item \textbf{先小后大}。先拿一个小模块把脚本跑通，再上整个设计；先跑到 link 看警告，再决定要不要跑 compile。
   \item \textbf{中间结果落盘}。compile 之后立刻写 \code{.ddc}，再出报告。哪怕后面某一步出错，也不用从头再来。
@@ -628,7 +612,7 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 \end{pitfall}
 
 \begin{pitfall}
-\textbf{问题 4：综合运行时间过长未结束}。优先通过日志定位工具当前所处的优化阶段，检查 \code{elaborate} 推断的寄存器总量以及是否存在大规模寄存器阵列与多路选择器，而非盲目增加 CPU 核心数——下一章以 curryGPU 的 \code{tensor\_slice} 为例演示该诊断流程。
+\textbf{问题 4：综合运行时间过长未结束}。优先通过日志定位工具当前所处的优化阶段，检查推断的寄存器总量、未黑盒化的存储阵列，以及 ABC 是否执行了无时间上界的顺序优化遍，而非盲目增加 CPU 核心数——下一章以开源 GPU Vortex 为例演示该诊断流程。
 \end{pitfall}
 
 \begin{summary}
@@ -639,7 +623,7 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
   \item \code{compile\_ultra} 常用选项：\code{-no\_autoungroup}、\code{-gate\_clock}、\code{-retime}、\code{-incremental}、\code{-spg}。
   \item Yosys：\code{synth} 只得到通用门；\code{dfflibmap -liberty} 映射触发器，\code{abc -liberty} 映射组合逻辑，\code{stat -liberty} 统计面积。
   \item 开源流程通常是 Yosys 综合配合 OpenSTA 或 iSTA 进行静态时序分析。
-  \item curryGPU 的 tensor\_slice DC 脚本：只有时钟和 IO 延迟约束、没有 check\_design、compile\_ultra 不带选项，且在 compile 阶段超时。
+  \item 大规模开源 GPU（如 Vortex）的 Yosys 流程：需配合 \code{read\_slang}、SRAM 黑盒隔离与限界 ABC 映射脚本，才能兼顾正确性与可控运行时间。
 \end{enumerate}
 \end{summary}
 
@@ -652,9 +636,9 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 set_app_var target_library [list std.db sram_1024x64.db]
 set_app_var link_library   [list * std.db]
 \end{lstlisting}
-  \item 解释 analyze 和 elaborate 的区别。为什么同一个模块 \code{tensor\_dot\_lzc} 在 DC 日志里会以 \code{tensor\_dot\_lzc\_LOG\_W6} 的名字出现？
+  \item 解释 analyze 和 elaborate 的区别。为什么同一个参数化模块（例如 \code{VX\_pending\_size}）在综合网表中会针对不同参数值生成多个独立实例名？
   \item 在 Yosys 里只执行 \code{read\_verilog counter.v; synth -top counter; stat}，stat 里会出现 \code{DFF}、\code{NAND} 这些库单元吗？为什么？
-  \item curryGPU 的 tensor\_slice 脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
+  \item 假设一份子模块的 DC 综合脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
   \item 写网表之前为什么要 \code{change\_names -rules verilog -hierarchy}？\code{set\_svf} 为什么要放在脚本开头而不是结尾？
 \end{enumerate}
 
@@ -677,21 +661,21 @@ set_app_var link_library [list * std.db sram_1024x64.db]
 
 analyze 只看单个文件：检查语法，把每个模块的抽象语法模板存进 WORK 库，此时参数还没有确定的值。elaborate 从顶层出发，按实际例化时传入的参数将模板实例化，展开层次、推断寄存器，生成 GTECH 网表。
 
-同一个模块用不同参数例化时，生成的电路不一样，DC 就给每种参数组合起一个新名字：模块名后面接参数名和值。日志里那条信息是 \code{Building the design 'tensor\_dot\_lzc' ... with the parameters LOG\_W=6}，所以设计名就成了 \code{tensor\_dot\_lzc\_LOG\_W6}。同理 \code{tensor\_dot\_ge\_0000000a} 是参数 \code{W=32'h0000000a}（即 10）。
+同一个模块用不同参数例化时，生成的电路结构不同，工具会为每种参数组合生成独立的特化设计名（如 DC 中的 \code{<模块名>\_<参数名><值>} 或 Yosys \code{read\_slang} 中的 \code{<模块名>\$<实例路径>}），以便分别优化与报告。
 
 \subsection*{第 3 题：synth 之后有没有库单元}
 
 不会。\code{synth} 里没有任何 liberty 文件，它只把设计映射到 Yosys 内部的通用单元（\code{\$\_DFF\_P\_}、\code{\$\_AND\_}、\code{\$\_XOR\_} 等），\code{synth} 内部调用的 \code{abc} 也只是映射到通用门。只有执行了 \code{dfflibmap -liberty} 和 \code{abc -liberty} 之后，网表里才会出现库单元名。此时用 \code{stat -liberty} 才能算出以库面积为单位的总面积。
 
-\subsection*{第 4 题：给 tensor\_slice 补约束}
+\subsection*{第 4 题：为最小综合脚本补齐约束与检查}
 
 可以补的有（数值要按项目实际情况定）：
 \begin{enumerate}
   \item \code{set\_clock\_uncertainty}：给时钟留出抖动和将来时钟树偏斜的余量，否则综合结果在布局布线后容易变差；
   \item \code{set\_driving\_cell} / \code{set\_load}：描述输入被什么驱动、输出带多重的负载，让端口附近的路径时序更真实；
   \item \code{set\_max\_transition} / \code{set\_max\_fanout}：设计规则，防止出现扇出极大、翻转极慢的线；
-  \item \code{check\_design} 和 \code{check\_timing}：compile 之前先核查设计连通性与约束完整性，日志里 LINT-99 提示的 394445 个潜在问题至少要统计其具体告警类别；
-  \item 如果确有不需要按单周期检查的路径（比如准静态配置寄存器），用 \code{set\_false\_path} 或 \code{set\_multicycle\_path} 说明，避免工具在不重要的路径上浪费力气。
+  \item \code{check\_design} 和 \code{check\_timing}：compile 之前先核查设计连通性与约束完整性，统计各类 lint 告警（未驱动端口、多驱动线网、未约束端点）；
+  \item 如果确有不需要按单周期检查的路径（比如异步复位或准静态配置寄存器），用 \code{set\_false\_path} 或 \code{set\_multicycle\_path} 说明，避免工具在不重要的路径上浪费算力。
 \end{enumerate}
 
 \subsection*{第 5 题：change\_names 与 SVF}

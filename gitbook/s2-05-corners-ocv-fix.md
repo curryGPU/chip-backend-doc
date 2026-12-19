@@ -59,15 +59,15 @@ SDC 规定了时序目标与路径例外，而芯片在不同制造批次、供�
 
 可见最慢角由<strong>慢工艺 + 低电压 + 高温</strong>构成，最快角由<strong>快工艺 + 高电压 + 低温</strong>构成（不考虑温度反转时）。
 
-### 读懂 `tt_v0p9_25c`
+### 读懂 `tt_0p9v_25c`
 
-工作区 `eda.toml` 里的 corner 名是 `tt_v0p9_25c`，拆开看：
+一种常见的通用 corner 命名是 `tt_0p9v_25c`，拆开看：
 
 ![](assets/s2-05-corners-ocv-fix-3.svg)
 
 使用小写字母 `p` 替代小数点、用 `n` 替代负号，是为了避免文件名中包含非法字符或歧义符号。不同代工厂的字段顺序各有差异（sky130 按工艺、温度、电压排列，本例按工艺、电压、温度排列），读取时依据字母前缀识别即可。
 
-需要说明的是：`tt_v0p9_25c` 仅属于<strong>典型角</strong>，可用于评估设计在标称条件下的频率潜力，但<strong>不可用于签核</strong>。流片签核前，setup 必须在慢角下验证、hold 必须在快角下验证。当前工作区仅包含该典型角，适合早期架构探索与综合评估，尚不满足全角签核条件（工作区 `rtl/impl/asic/asap7_liberty.py` 也仅支持合并 ASAP7 RVT 库的 TT 与 FF 两个工艺角，同属探索用途）。
+需要说明的是：上例中的 `tt` 仅属于<strong>典型角</strong>，可用于评估设计在标称条件下的频率潜力，但<strong>不可用于签核</strong>。流片签核前，setup 必须在慢角下验证、hold 必须在快角下验证。开源教学平台（如 Nangate45 默认 typical 库，或 ASAP7 RVT 提供的 TT/FF/SS 角）同样须在明确工艺角前提下进行横向比较。
 
 ## RC 角：导线也有快慢
 
@@ -132,7 +132,7 @@ Synopsys 的 Ali Dasdan 和 Ivan Hom 在 2006 年的论文 <em>Handling Inverted
 
   - 同理，最快延迟温度亦不必然为最低温
 
-`tensor_slice` 用的 SMIC 28nm 库、0.9V 电压，正处在需要关注温度反转的范围里。它在哪个温度最慢，要以代工厂和库的说明为准，这里不做猜测。
+现代 28 nm 及以下低电压（约 0.9 V 或更低）工艺库普遍进入需要重点关注温度反转的工作区间。某个特定工艺在哪个温度下最慢，必须以代工厂文档与单元库特征化数据为准，切忌凭经验猜测。
 
 ## 多模式多角 MCMM
 
@@ -270,7 +270,7 @@ CRPR 补偿值等于共同路径的（late 延迟 $$-$$ early 延迟）。时钟
 
 修前修后：路径上把两个 RVT 单元换成同尺寸的 LVT，每个快 0.03 ns，路径从 1.21 ns 降到 1.15 ns，slack 从 $$-0.05$$ 变成 $$+0.01$$ ns。优势在于<strong>物理占地面积（footprint）不变、无需重排布局</strong>，极适合布线后精细修复。代价是静态漏电功耗大幅上升，移动及低功耗芯片对此高度敏感。
 
-常见策略：主体用 RVT 或 HVT，只在关键路径上用 LVT，并统计 LVT 单元的比例作为一项指标。OpenROAD 的 ASAP7 平台允许通过 `ASAP7_USE_VT` 选择多种阈值电压的库（默认只用 RVT），OpenROAD-flow-scripts 在布线前的修复步骤里也有 `vt_swap` 这一类修复动作。工作区目前使用的是 SMIC 28 nm 的 <strong>RVT</strong> 库（`summary.json` 记录为 `HDC30P140 RVT`），若需通过阈值电压替换优化时序，须引入对应的 LVT 库。
+常见策略：主体用 RVT 或 HVT，只在关键路径上用 LVT，并统计 LVT 单元的比例作为一项指标。OpenROAD 的 ASAP7 平台允许通过 `ASAP7_USE_VT` 选择多种阈值电压的库（默认只用 RVT），OpenROAD-flow-scripts 在布线前的修复步骤里也有 `vt_swap` 这一类修复动作；若初始流程仅加载了单一 RVT 库，则须引入配套的 LVT 库后方可执行阈值电压替换优化。
 
 ### setup 修复 3：插缓冲器（buffering）
 
@@ -457,7 +457,7 @@ OpenROAD 的 `repair_timing` 文档写明：它修复 setup 和 hold 违例，�
 {% hint style="danger" %}
 **常见误区**
 
-1.  <strong>仅在典型角验证</strong>：典型角仅代表标称制造条件，签核必须覆盖慢角（setup）和快角（hold）。当前工作区仅含 `tt_v0p9_25c` 一个角，只可用于前期探索。
+1.  <strong>仅在典型角验证</strong>：典型角仅代表标称制造条件，签核必须覆盖慢角（setup）和快角（hold）。若前期流程仅配置了 `tt_0p9v_25c` 一个角，则只可用于早期架构与频率探索。
 
 2.  <strong>将高温视为唯一最慢条件</strong>：先进工艺低电压下存在温度反转，低温慢角必须纳入 setup 签核。
 
@@ -478,7 +478,7 @@ OpenROAD 的 `repair_timing` 文档写明：它修复 setup 和 hold 违例，�
 {% hint style="info" %}
 **本章小结**
 
-1.  PVT：工艺、电压、温度三个物理维度决定单元延迟。工艺角用两个字母表示 NMOS/PMOS 快慢（tt、ss、ff、fs、sf）。`tt_v0p9_25c` = 典型工艺、0.9 V、25°C
+1.  PVT：工艺、电压、温度三个物理维度决定单元延迟。工艺角用两个字母表示 NMOS/PMOS 快慢（tt、ss、ff、fs、sf）。`tt_0p9v_25c` = 典型工艺、0.9 V、25°C
 
 2.  导线也有 RC 角：Cworst/RCworst 常用于 setup，Cbest/RCbest 常用于 hold
 
@@ -500,7 +500,7 @@ OpenROAD 的 `repair_timing` 文档写明：它修复 setup 和 hold 违例，�
 
 ## 练习
 
-1.  解读下面的 corner 名，并说出各自主要用于 setup 还是 hold：(a) `ss_v0p81_125c`；(b) `ff_v0p99_m40c`（假设 m 表示负号）；(c) `sky130_fd_sc_hd__ss_100C_1v60`。
+1.  解读下面的 corner 名，并说出各自主要用于 setup 还是 hold：(a) `ss_0p81v_125c`；(b) `ff_0p99v_m40c`（假设 m 表示负号）；(c) `sky130_fd_sc_hd__ss_100C_1v60`。
 
 2.  某路径（示意数字）：发射时钟路径 0.50ns，数据路径 0.80ns，捕获时钟路径 0.48ns，周期 1.25ns，setup 0.04ns。其中发射和捕获时钟路径共用前 0.35ns。设 derate 为 early 0.95、late 1.05（时钟和数据都加）。求：(a) 不加 derate 的 slack；(b) 加 derate、不做 CRPR 的 slack；(c) 做 CRPR 后的 slack。
 
@@ -516,7 +516,7 @@ OpenROAD 的 `repair_timing` 文档写明：它修复 setup 和 hold 违例，�
 
 <strong>第 1 题。</strong>
 
-  - (a) `ss`：慢工艺；`v0p81`：0.81V（标称 0.9V 的 $$-10$$%）；`125c`：125°C。慢工艺 + 低电压 + 高温，典型的 <strong>setup</strong> 角。在先进工艺下，还应该有一个对应的低温慢角（比如 $$-40$$°C）同样用于 setup，因为温度反转。
+  - (a) `ss`：慢工艺；`0p81v`：0.81V（标称 0.9V 的 $$-10$$%）；`125c`：125°C。慢工艺 + 低电压 + 高温，典型的 <strong>setup</strong> 角。在先进工艺下，还应该有一个对应的低温慢角（比如 $$-40$$°C）同样用于 setup，因为温度反转。
 
   - (b) `ff`：快工艺；0.99V（$$+10$$%）；$$-40$$°C。快工艺 + 高电压 + 低温，典型的 <strong>hold</strong> 角。同理，有温度反转时也可能要加一个高温快角。
 

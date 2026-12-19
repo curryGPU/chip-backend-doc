@@ -3,11 +3,11 @@
 {% hint style="info" %}
 **本课目标**
 
-掌握 DC 五类核心报告（`report_qor`、`report_timing`、`report_area`、`report_power`、`check_design`）的指标解读与常见告警（锁存器推断、悬空端口、多驱动、未约束路径）处理原则；能够基于日志进度表与特征告警定位大规模设计综合超时或 QoR 退化的根因。
+掌握综合报告（DC 的 `report_qor`、`report_timing`、`report_area`、`report_power`、`check_design` 及 Yosys 的 `stat`、`sram_cost.py`）的指标解读与常见告警处理原则；能够基于日志与规模特征定位大规模 GPU 设计综合超时或 QoR 退化的根因。
 
 {% endhint %}
 
-综合完成后会输出大量日志与统计报告。本节建立层次化的 QoR 诊断流程，并通过 curryGPU `tensor_slice` 超时（17400.9 s）的真实日志演示大型设计的性能瓶颈定位方法。
+综合完成后会输出大量日志与统计报告。本节建立层次化的 QoR 诊断流程，并以开源 RISC-V GPU 项目 Vortex 的实测数据与工程日志记录演示大规模设计的性能瓶颈定位方法。
 
 ## 综合 QoR 层次化诊断分流流程
 
@@ -95,7 +95,7 @@ QoR 是 Quality of Results（结果质量）的缩写。`report_qor` 把时序�
 
 `report_timing` 的格式和《读懂时序报告》一章学过的 STA 报告基本一样，多了几处综合特有的信息：
 
-    Operating Conditions: tt_v0p9_25c   Library: stdcell_tt
+    Operating Conditions: tt_0p9v_25c   Library: stdcell_tt
     Wire Load Model Mode: top
     
       Startpoint: u_alu/a_q_reg[3]
@@ -164,7 +164,7 @@ QoR 是 Quality of Results（结果质量）的缩写。`report_qor` 把时序�
 
 几个要点：
 
-  - <strong>Noncombinational area</strong> 是触发器和锁存器的面积。在这个示意例子里它占了将近一半——若 RTL 中存在大规模以触发器阵列实现的存储器，该占比会进一步攀升，这正是后文 `tensor_slice` 案例的关键诊断线索。
+  - <strong>Noncombinational area</strong> 是触发器和锁存器的面积。在这个示意例子里它占了将近一半——若 RTL 中存在大规模以触发器阵列实现的存储器，该占比会进一步攀升，这正是排查“触发器爆炸”的关键诊断线索。
 
   - <strong>Net Interconnect area undefined</strong>：线负载模型没有给连线面积，所以总面积显示 undefined，看 <strong>Total cell area</strong> 就行。
 
@@ -247,7 +247,7 @@ end
 
   - 无意的锁存器：给所有分支赋值，或在 `always` 块开头先给默认值；`case` 语句补 `default`。
 
-  - 有意的锁存器：比如时钟门控单元里的锁存器。curryGPU tensor\_slice 的 DC 日志里，整个设计只推断出<strong>一个</strong> 1 位锁存器：`tensor_clk_gate` 模块第 21 行附近的 `GATE_GEN.en_l_reg`，它正是门控单元里的那个锁存器，属于有意为之。更规范的做法是直接例化库里的 ICG 单元，而不是让工具从 RTL 推断。
+  - 有意的锁存器：比如时钟门控单元里的锁存器。例如开源 GPU Vortex 的 `hw/syn/libs/no_mem/VX_clockgate_asic.v` 仅包含 1 位低电平透明锁存器 `en_latched`，用以消除门控毛刺，且在 ASIC 流程中通过 `techmap` 直接替换为库内集成时钟门控单元 `CLKGATETST_X1`。
 
 ### 未连接的端口、不驱动任何东西的单元
 
@@ -284,7 +284,7 @@ end
 | 未约束路径    | 漏写时钟/IO 约束                      | 补约束或显式 false path  |
 | 位宽/符号转换  | 有符号和无符号混用、截断                    | 逐条确认是否有意           |
 
-最后一行在 tensor\_slice 的日志里就有：elaborate 时有 289 条 `signed to unsigned conversion occurs. (VER-318)`。它们多数是常见写法（例如用整数做下标）引起的，不一定是 bug，但最好抽查几处确认。
+最后一行在大型 SystemVerilog/Verilog 模块综合日志里非常常见，例如 elaborate 时会出现成百上千条 `signed to unsigned conversion occurs. (VER-318)`。它们多数是常见写法（例如用整数做下标）引起的，不一定是 bug，但最好抽查几处确认。
 
 ## 综合常见问题
 
@@ -297,136 +297,25 @@ end
 | max\_transition 违例多 | 高扇出网络（复位、使能）；是否设了 driving cell、ideal network |
 | 运行时间极长、内存极大         | 设计规模、打平、触发器存储、大 MUX、约束、effort——见下面的案例        |
 
-## 大案例：curryGPU tensor\_slice 的 DC 综合为什么没有结果
+## 大案例：开源 GPU Vortex 综合中的两类典型瓶颈
 
-### 任务配置（事实）
+本节结合本书 `examples/06_vortex_gpu/` 的实测输出与 Vortex 上游 `hw/syn/yosys/run_synth.sh` 的真实工程注释，剖析大型 GPU 综合最常遇到的两类性能与质量瓶颈：<strong>未隔离的大容量存储</strong>与<strong>无运行时间上界的顺序优化</strong>。
 
-curryGPU 项目在 `.eda_staging/tensor_slice/` 下准备了一个综合任务，配置文件 `eda.toml` 的全部内容是：
+### 瓶颈一：存储阵列若不隔离为黑盒，触发器数量会爆炸
 
-    top = "tensor_slice"
-    clock = { port = "clk_i", period_ns = 1.25 }
-    io_delay_ns = 0.2
-    corners = ["tt_v0p9_25c"]
-    flows = ["dc"]
+在 Vortex 的 `hw/syn/yosys/Makefile` 注释中明确指出：<strong>若未定义 `-D ASIC`，所有 RAM 宏会直接推断为触发器阵列</strong>，一个缓存模块就可能膨胀到上百万个单元且 SRAM 面积为零。开启 `-D ASIC` 后，`VX_core_top`（RV32IM、1 核 / 4 warp / 4 thread）的 9 块大容量同步存储全部路由到 `VX_dp_ram_asic` / `VX_sp_ram_asic` 黑盒（由 `examples/results/06_vortex_gpu/core_sram_area.rpt` 实测统计）：
 
-也就是：顶层 `tensor_slice`，时钟端口 `clk_i`，周期 1.25 ns（800 MHz），输入输出延迟 0.2 ns，一个工艺角 `tt_v0p9_25c`，只跑 DC。同目录下 `rtl/` 里有 44 个 `.v` 文件和一批 `.vh` 头文件。
+| 黑盒类型             | 实例数 |   深度 $$\times$$ 位宽 |      总容量 | 对应功能模块              |
+| :--------------- | --: | -----------------: | -------: | :------------------ |
+| `VX_sp_ram_asic` |   4 | $$1024 \times 32$$ | 16.0 KiB | `lmem_unit`（本地共享存储） |
+| `VX_dp_ram_asic` |   1 |  $$256 \times 64$$ |  2.0 KiB | `icache_l0`（指令缓存）   |
+| `VX_dp_ram_asic` |   4 |  $$32 \times 128$$ |  2.0 KiB | `gpr_ram`（通用寄存器堆）   |
 
-运行结果 `tensor_slice_out/summary.json` 的关键内容：
-
-    "library": "SMIC 28 nm HDC30P140 RVT standard cells, 1P8M",
-    "dc": { "exit_code": null, "timed_out": true, "seconds": 17400.9,
-            "ok": false, "errors": [], "area_um2": null, "cells": null,
-            "sequential_cells": null, "latches": null, "wns_ns": null,
-            "power_mw": null }
-
-DC 运行了 17400.9 秒（约 4 小时 50 分）后<strong>超时</strong>，被终止；没有错误（`errors` 为空），也没有任何面积、单元数、时序、功耗结果。同目录的 `flow.log` 是空文件，唯一的线索是 20429 行的 `dc/dc.log`。
-
-### 日志里实际有什么（事实）
-
-上一章已经从日志还原了脚本：只设了一个标准单元库、读 RTL、elaborate、link、三条约束（时钟、输入延迟、输出延迟），然后是不带选项的 `compile_ultra`。下面按时间顺序看日志记录了什么。
-
-##### (1) elaborate：推断出的寄存器
-
-elaborate 阶段，DC 为每个 `always` 块打印了 Inferred memory devices 表。把日志里所有这样的表加起来，共 407 行、148080 位触发器，只有 1 位锁存器（就是前面说的时钟门控锁存器）。注意：这是<strong>每个不同的设计（模块的一种参数组合）各算一次</strong>的数字，同一个模块被例化多次时并没有乘上例化次数，所以整个芯片里的真实触发器数只会更多。最宽的几个寄存器如下：
+即便隔离了这 20 KiB（163 840 位）的 SRAM，最小单核 `VX_core_top` 仍包含 159 667 个标准单元（其中 33 472 个触发器，占总面积 44.0%）。从子模块面积排行（图 17.2）可见，许多未达宏阈值的内部 FIFO 与上下文表（如 `dispatcher` 的 `VX_dp_ram` 队列与 `cta_ctx_ram`）仍占据了面积榜前列。
 
 ![](assets/s3-03-synthesis-reports-7.svg)
 
-最大的一个，`tensor_staging` 里的 `cst_g_set_g_a_row_row_q`，有 24576 位（3 KB）。翻开 `tensor_staging.v` 第 207 行附近可以看到：它是用 generate 循环写出来的一大片寄存器，每 16 位一组，每组配有独立写使能以及在上下文数据、两个旋转端口和捕获数据之间选择的逻辑。它在功能上是一块<strong>存储器</strong>，但写法是一堆独立的触发器。
-
-##### (2) link：111 个设计
-
-link 显示用到了 111 个设计（同一模块不同参数算不同设计）和一个单元库。
-
-##### (3) compile\_ultra 开始：规模的第一组线索
-
-  - DC 自动补上 DesignWare 库（UISN-40 警告），并提示 `There are 394445 potential problems in your design`（LINT-99），建议运行 `check_design`——但脚本未执行该命令。
-
-  - 47 条唯一化信息（OPT-1056，形如 `Uniquified N instances of design ...`）。例如 `tensor_dot_ge_0000000a` 被唯一化了 3840 份，`tensor_dot_add_ks_W10` 2048 份，`tensor_dot_mul` 1024 份，`tensor_dot_lane_0` 64 份。这说明 RTL 里有大量重复的运算单元（2 个 core $$\times$$ 4 个 group $$\times$$ 8 条 lane，每条 lane 里又有很多比较器、加法器、乘法器）。
-
-  - 1375 条 `The register ... will be removed`（OPT-1207），日志未打印具体删除原因。
-
-  - `Ungrouping 11801 of 12066 hierarchies before Pass 1 (OPT-775)`：在第一次映射之前，12066 个层次中的 11801 个被打平了。这是 compile\_ultra 默认的自动打平。
-
-![](assets/s3-03-synthesis-reports-8.svg)
-
-##### (4) 映射完成后的规模
-
-在 `Mapping Optimizations (Ultra High effort)` 阶段，DC 继续把剩下的层次打平，并打印每个层次里的单元数（OPT-777）。114 条这样的消息加起来是 <strong>1864039 个单元</strong>，其中 64 个 `tensor_dot_lane` 每个约 2.8 万个单元。也就是说，打平后的单一网表<strong>至少有 186 万个单元</strong>。日志里还有 32 个并行任务的内存记录，主任务约 11.8 GB（`Memory usage for J1 task 13547 Mbytes – main task 11802 Mbytes`）。
-
-##### (5) 优化过程的时间线
-
-DC 在优化过程中会打印带 ELAPSED TIME（已用时间）、AREA（面积）、WORST NEG SLACK、TOTAL SETUP COST、DESIGN RULE COST、LEAKAGE POWER 的进度表。把日志里的进度表画出来：
-
-![](assets/s3-03-synthesis-reports-9.svg)
-
-关键数据点（全部摘自日志）：
-
-| ELAPSED |      AREA |           WNS |  DRC COST | 所在阶段                                      |
-| :------ | --------: | ------------: | --------: | :---------------------------------------- |
-| 1:16:26 | 1968050.2 | 1322779392.00 |   5.96e12 | Pass 1 映射之后的第一张进度表                        |
-| 2:30:27 | 2322858.6 |          6.69 |   48535.9 | Mapping Optimizations (Ultra High effort) |
-| 2:40:53 | 2323957.4 |          0.00 |    1070.8 | Constant Register Removal                 |
-| 3:19:44 | 2174847.3 |          0.65 |    6217.5 | Global Optimizations（Phase 1–34 之后）       |
-| 3:22:52 | 2250819.5 |          0.00 |    2806.2 | Delay Optimization                        |
-| 3:47:26 | 2247992.0 |          1.69 | 2684846.7 | WLM Backend Optimization 开始               |
-| 4:21:28 | 2014424.4 |       4067.35 |    3.63e8 | WLM Backend Optimization 末尾               |
-| 4:26:15 | 2020076.4 |          0.00 |    1064.5 | Design Rule Fixing 结束                     |
-| 4:26:16 | 2020076.4 |          0.00 |    1064.5 | Leakage Power Optimization 开始             |
-
-<span>注：DC 的 `compile_ultra` 进度表里，`WNS`（`WORST NEG SLACK`）以<strong>非负的违例幅度</strong>打印——`0.00` 表示没有违例，`6.69` 和 `4067.35` 分别表示存在 6.69 和 4067.35 单位的负 slack 违例（与 `report_timing` 里带正负号的 slack 写法相反）。</span>
-
-日志的最后两行是 `Global Optimization (Phase 38)` 和 `Global Optimization (Phase 39)`，之后就没有任何输出了。
-
-{% hint style="warning" %}
-**关键点**
-
-从日志能确定的事实：
-
-1.  DC <strong>没有报错</strong>，也<strong>没有卡死在某一步</strong>：进度表一直在更新，各阶段依次推进，到最后一行时已经走到漏电功耗优化阶段。
-
-2.  设计在打平后是一个<strong>至少 186 万单元</strong>的单一网表，elaborate 推断的触发器（按不同设计计）超过 14.8 万位。
-
-3.  第一张进度表出现在 ELAPSED 1:16:26，也就是说光是读入、elaborate、唯一化、打平和第一次映射就用了 1 小时以上。
-
-4.  进度表最后一个时间是 4:26:16；任务在 17400.9 秒（4:50:01）时被外部超时终止。如果 ELAPSED 是从 DC 启动开始计时的（<strong>待验证</strong>），那么最后大约 24 分钟日志里没有任何新的进度行。
-
-{% endhint %}
-
-### 诊断综合运行耗时过长的排查流程
-
-下面是一套通用的诊断顺序，每一步都说明在 tensor\_slice 上看到了什么。
-
-![](assets/s3-03-synthesis-reports-10.svg)
-
-#### (1) 先看日志停在哪、还在不在动
-
-最先要区分的是<strong>慢</strong>还是<strong>卡</strong>。
-
-  - 进度表（ELAPSED/AREA/WNS…）一直有新行、各阶段依次出现：是慢；
-
-  - 很长时间没有任何新行：可能卡在某个算法里，也可能只是这个阶段本身不打印进度（tensor\_slice 的 Global Optimization Phase 1–34 就在约 39 分钟内只打印了阶段名）。
-
-好习惯：在脚本里每个大步骤前后打印时间（Tcl 的 `clock format [clock seconds]`），并在 compile 前后打印内存、CPU 时间。这样下次超时，至少知道每一步用了多久。
-
-#### (2) 估设计规模
-
-不必等综合完：elaborate 之后看推断出的寄存器表、`report_reference` 统计各模块例化次数，就能估出数量级。tensor\_slice 的日志直接给出了规模的下限：打平时报告的单元数加起来 186 万。百万单元级别的单一网表在一台机器上做 Ultra effort 优化，跑几个小时是常见现象（下面 Basilisk 的案例里，一个开源流程综合一颗多百万门的 SoC 也要 2–5 小时）。
-
-#### (3) 层次打平
-
-compile\_ultra 默认自动打平小层次。对 tensor\_slice 来说，12066 个层次中 11801 个被打平，几乎整个设计成了一张平面网表。好处是跨边界优化，代价是：所有优化都在一张巨大的网表上做，内存和运行时间随规模迅速增长，而且一旦超时，什么中间结果都拿不到。
-
-<strong>可以试</strong>：`compile_ultra -no_autoungroup`，或者对 lane、sparse gather core 这类大量重复的模块设置不打平；更进一步是<strong>自底向上</strong>：先单独综合一条 lane，再在顶层把它当作已完成的块。
-
-#### (4) 大存储被综合成触发器
-
-用触发器搭存储，代价是巨大的：每一位都是一个触发器单元，再加上写使能和写数据选择逻辑、读出选择逻辑；SRAM 宏单元的一位只是 6 个晶体管的一个存储单元，而且读写电路是共享的。
-
-![](assets/s3-03-synthesis-reports-11.svg)
-
-`tensor_slice` 里，`tensor_staging` 的两块寄存器阵列（24576 位和 8192 位）、`tensor_slice` 的 `meta_table_q`（8192 位）、`tensor_warp_mma` 的 `bundle_q`（15420 位）等，均属于此类大容量寄存器阵列。其中哪些在架构上<strong>确实需要</strong>每拍并行读出所有位（只能使用触发器），哪些仅需按地址单行读取（适合替换为 SRAM），需结合设计意图判断——这是<strong>待验证的推测</strong>，日志本身无法确认。
-
-curryGPU 项目自己的 Yosys 流程已经有对应的机制：`map_modules.py` 会把超过 `macro_bits`（默认 4096 位）的推断存储器换成 SRAM 宏单元模型。但要注意，这只对工具能识别为存储器（Yosys 内部 memory 原语）的 RTL 写法有效；像 `tensor_staging` 这样用 generate 循环逐段写出来的寄存器，工具看到的就是一堆普通触发器（推测，需在项目流程中确认）。
+*图 17.2　`VX_core_top` 实测面积排名前列的代表性子模块（数据取自 `examples/results/06_vortex_gpu/core_stat_summary.txt`）*
 
 {% hint style="info" %}
 **案例：OpenROAD 流程为什么要设 SYNTH\_MEMORY\_MAX\_BITS**
@@ -435,25 +324,17 @@ OpenROAD-flow-scripts 有一个变量 `SYNTH_MEMORY_MAX_BITS`，默认值 4096�
 
 ORFS 自带的大处理器设计（例如 `nangate45/ariane133`、`nangate45/black_parrot`）都把缓存等存储做成了 `fakeram45_` 宏单元，而不是触发器。
 
-这个设计选择正好对应本案例的问题：若综合流程缺乏此类容量阈值约束，数万位的读写存储器会静默地综合成数万个独立触发器与庞大译码逻辑，导致面积、功耗和编译时间同步恶化。
-
 来源：OpenROAD-flow-scripts 文档 FlowVariables 页面（`SYNTH_MEMORY_MAX_BITS` 条目）；ORFS 仓库中各设计的 `config.mk`。
 
 {% endhint %}
 
-#### (5) 巨大的 MUX 和变量下标
+### 瓶颈二：无时间上界的 ABC 顺序优化导致 16 小时以上超时
 
-RTL 里一行看起来很短的代码，可能生成一个巨大的选择器。tensor\_staging.v 第 274 行：
+Vortex 仓库 `hw/syn/yosys/run_synth.sh` 记录了一起极具代表性的综合超时事故：Yosys 默认的 `abc -liberty` 映射脚本包含 `&fraig; scorr; dc2; dretime; retime; &dch` 等顺序优化遍，其中 `scorr` 与 `&dch` <strong>没有运行时间上界</strong>，在触发器数量大时计算量骤增。某含 517 914 个触发器的图形模块 `gfx` 在该默认脚本下运行超过 <strong>16 小时</strong>仍未结束；改用去掉这些顺序遍的限界脚本（仅保留 `strash; &get -n; &nf {D}; &put; buffer; upsize; dnsize; stime -p`）后，同一网表在 <strong>4 分钟内</strong>完成映射，并同样满足 2500 ps 目标。
 
-``` verilog
-assign rd_b_mux = b_mem[((rd_b_set_i * B_COLS) + rd_b_col_i) * B_BITS +: B_BITS];
-```
+### 瓶颈三：层次化保留下的跨模块未缓冲高扇出路径
 
-这是采用变量下标从大向量中执行的局部索引选择（indexed part-select）。`b_mem` 共有 $$2\times$$`B_COLS`$$\times$$`B_BITS` 位，输出的每一比特都需从全部候选行中择一选出，等价于一个位宽 `B_BITS`、深度 $$2\times$$`B_COLS` 的多路选择器；若综合工具将其展开为通用桶形移位器，组合逻辑规模还会进一步膨胀。
-
-![](assets/s3-03-synthesis-reports-12.svg)
-
-类似的还有上下文保存/恢复逻辑。DC 日志里有一个设计叫 `ctx_reg_scan_s0000b400_1`，对应的 Building 信息是参数 `BITS=32’h0000b400`，即 46080 位。翻 `ctx_reg_scan.v` 可以看到，它把这么多位的状态按 256 位一拍读出，按地址选择——也就是一个 256 位宽、$$46080/256=180$$ 选 1 的选择器；它还给每一位提供写回路径。
+在本书 `examples/06_vortex_gpu/` 第 4 级实测中，`VX_core_top` 保留了层次边界（未做全局打平），因此 Yosys `abc` 仅在子模块内部插入缓冲，未能对跨模块控制线做缓冲优化。OpenSTA 报告（`core_sta.rpt`）直观暴露了这一现象：在 5.0 ns 周期下，最差路径出现 $$-1.425$$ ns 违例（1.25 ns 下为 $$-5.175$$ ns），其中仅 `muldiv_unit/_203_` 一个 `NAND2_X1` 单元延迟就高达 <strong>4.479 ns</strong>，占整条路径 6.384 ns 的 70%。一旦后续进入物理布局布线阶段由 OpenROAD Resizer 完成缓冲插入，或改用打平/层次化缓冲流程，这类假性瓶颈即会大幅收敛。
 
 {% hint style="info" %}
 **案例：Basilisk——把变量下标改成块选择器，面积少 22%**
@@ -462,54 +343,15 @@ Basilisk 团队在用 Yosys 综合他们的 Linux 级 RISC-V SoC 时发现：Yos
 
 加上其他优化（改进的 ABC 脚本、专门的运算单元库），整个 SoC 的综合时间从 5.4 小时降到 2.2 小时，峰值内存从 217 GB 降到 75 GB，逻辑面积从 1.8 MGE 降到 1.1 MGE，频率从 33 MHz 提高到 77 MHz。
 
-启示：<strong>综合运行时间不仅取决于算力规模，更直接受制于 RTL 输入网表的电路拓扑结构</strong>。同一份功能，换一种写法或换一种处理方式，运行时间、内存、面积可以差好几倍。
+启示：<strong>综合运行时间不仅取决于算力规模，更直接受制于 RTL 输入网表的电路拓扑结构与映射脚本配置</strong>。同一份功能，换一种写法或映射脚本，运行时间、内存、面积可以差好几倍。
 
 来源：P. Sauter, T. Benz 等，<em>Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?</em>，IWLS 2024，arXiv:2405.04257。
 
 {% endhint %}
 
-#### (6) 约束：过紧，还是不完整？
+### 诊断综合耗时过长的七步排查流程
 
-约束过紧会让工具在关键路径上反复尝试，运行时间变长。tensor\_slice 的 1.25 ns 是否过紧，日志给出的信息互相矛盾，不能下结论：在 Delay Optimization 阶段（3:22:52）WNS 已经到 0.00，说明在当时的估计下时序是可以满足的；但 WLM 后端优化末尾 WNS 违例又跳到 4067.35（进度表以正数表示违例幅度；单位按库，通常是 ns，待确认）。
-
-更值得注意的是<strong>约束不完整</strong>。第一张进度表里 WNS 是 1322779392.00，DESIGN RULE COST 是 5.96e12——这样的数值显然无法单纯用组合逻辑级数过深解释。一个合理的<strong>推测</strong>（待验证）是：脚本没有设置 driving cell、load、max\_transition，也没有对复位这类扇出巨大的网络做 `set_ideal_network`，某些扇出成千上万的线在未加缓冲时算出了极大的翻转时间和延迟，于是工具花了大量时间修设计规则（DRC COST 在 WLM 后端阶段一直停在 268 万左右）。验证方法：在 compile 之前跑 `report_net_fanout -threshold 1000`，看高扇出网络有哪些；compile 中途或缩小规模后跑 `report_constraint -all_violators` 看是哪类违例。
-
-#### (7) effort 和优化开关
-
-日志显示了几个默认打开的高开销优化项：映射优化是 <strong>Ultra High effort</strong>；开始时有 `Performing power optimization (PWR-850)`；最后一个阶段是 <strong>Leakage Power Optimization (max\_leakage\_power 0)</strong>。超时时，工具正处在这一步。若首要目标是快速获得基线 PPA 评估结果，可先关闭功耗优化选项或降低编译 effort，跑通后再逐步收紧。
-
-### 综合判断与下一步
-
-| 因素       | 日志中的证据                                            | 结论性质               |
-| :------- | :------------------------------------------------ | :----------------- |
-| 设计规模巨大   | 打平时报告的单元数合计 186 万；面积约 2.0 百万库单位                   | 事实                 |
-| 几乎全部打平   | OPT-775：12066 个层次打平 11801 个                       | 事实                 |
-| 大块寄存器存储  | Inferred memory 表：24576、15420、15360、8192 位等       | 事实（是否该换 SRAM 待验证）  |
-| 大选择器     | RTL 中的变量下标选择、46080 位的 ctx\_reg\_scan              | RTL 事实；对运行时间的影响是推测 |
-| DRC 环境缺失 | 脚本无 driving cell/load/DRC 约束；初始 WNS、DRC COST 数值极大 | 约束是事实；因果是推测        |
-| 重度优化开关   | Ultra High effort；超时时处于漏电优化阶段                     | 事实                 |
-| 没有卡死     | 进度表持续更新直到 4:26:16                                 | 事实（之后约 24 分钟无输出）   |
-
-<strong>下一步建议</strong>（按代价从小到大）：
-
-1.  只跑到 link，加上 `check_design`、`report_net_fanout`、按模块统计寄存器位数，先排查设计输入与网表结构问题（仅需数分钟）；
-
-2.  补全约束：uncertainty、driving cell、load、max\_transition；对复位等网络设 ideal network；
-
-3.  先综合一个子模块（例如一条 `tensor_dot_lane`、一个 `tensor_staging`），量出单个模块的时间和面积，再推算整体；
-
-4.  改用分层或自底向上综合（`-no_autoungroup`、对重复模块不打平），并在每一步写出中间结果（`.ddc`），超时也不至于一无所获；
-
-5.  与 RTL 作者讨论：哪些大寄存器阵列可以换成 SRAM，哪些变量下标选择可以重写；
-
-6.  最后才是加机器、加时长。
-
-{% hint style="success" %}
-**和后端的联系**
-
-curryGPU 自己的 ASIC 流程（`rtl/impl/asic/`）采用分治综合策略：`run.py` 里把 `tensor_slice` 列入 `ELAB_SPLIT`（elaborate 阶段要拆分处理的大模块名单）；`map_modules.py` 每个模块单独调用一次单线程 Yosys；时序分析用 `boundary_model.py` 生成子模块的边界时序模型再逐级向上做。项目文档 `check_hierarchy_fanout.md`、`check_levels.md`、`check_clock_gate.md` 记录了这种分层做法要专门防范的失效方式，例如子模块内部单个输入端口驱动大量负载而父模块仅计入单个端口负载、或时钟门控被误判为时序边界导致下游时钟链路丢失。这说明分层综合并非没有代价：它换来了可控的运行时间，但需要额外的跨边界一致性检查。
-
-{% endhint %}
+![](assets/s3-03-synthesis-reports-8.svg)
 
 {% hint style="info" %}
 **本章小结**
@@ -520,7 +362,7 @@ curryGPU 自己的 ASIC 流程（`rtl/impl/asic/`）采用分治综合策略：`
 
 3.  `report_power` 在缺失 SAIF 翻转数据时仅作相对对比参考；常见致命告警包括无意锁存器、悬空输入、多驱动与未约束路径。
 
-4.  `tensor_slice` 案例根因：186 万+ 单元的几乎全打平单一网表，叠加超大触发器阵列、变下标宽 MUX、缺失 DRC 约束与 Ultra High effort 优化，导致 17400.9 s 超时未果。
+4.  大型 GPU 综合的核心风险：漏黑盒化 SRAM 导致触发器膨胀、默认 ABC 顺序遍耗时失控，以及未缓冲的跨层次高扇出线网。
 
 5.  慢综合诊断七步：阶段定位 $$\to$$ 规模估算 $$\to$$ 打平度 $$\to$$ 触发器存储 $$\to$$ 大 MUX $$\to$$ 约束完备性 $$\to$$ 优化 effort。
 
@@ -544,11 +386,11 @@ curryGPU 自己的 ASIC 流程（`rtl/impl/asic/`）采用分治综合策略：`
 
 3.  report\_area 显示 Noncombinational area 占总面积的 70%。列出两种可能的原因，以及如何进一步确认。
 
-4.  根据本章 `tensor_slice` 案例，说明综合超时与综合出错的区别，并解释为何日志中没有 Error 也不代表流程正常。
+4.  结合本章 Vortex 案例，说明“综合超时”与“综合出错”的区别，以及为何日志中没有 Error 也不代表流程正常。
 
 5.  一个读口的写法是 `assign d = mem[idx*64 +: 64];`，其中 `mem` 是 128 行 $$\times$$ 64 位。估算这个读口需要多少个二选一（2:1 MUX）单元（假设采用二叉树级联），并和一块 128$$\times$$64 的 SRAM 比较。
 
-6.  若综合时间预算仅有 2 小时，需要获取 `tensor_slice` 的近似面积与时序评估结果，应如何规划综合实验步骤？
+6.  若综合时间预算仅有 2 小时，需要为一个全新大型 GPU 模块获取近似面积与时序评估结果，应如何规划综合实验步骤？
 
 ## 练习答案与讲解
 
@@ -590,9 +432,9 @@ end
 
 ### 第 4 题：超时 vs 出错
 
-<strong>出错</strong>是工具发现了它处理不了的问题（语法错误、无法解析的引用、库缺失），会打印 Error 并停止。<strong>超时</strong>是工具一直在正常工作，但外部设定的时间到了，任务被强行终止。tensor\_slice 属于后者：`errors` 为空，日志里进度表一直在更新。
+<strong>出错</strong>是工具发现了它处理不了的问题（语法错误、无法解析的引用、库缺失），会打印 Error 并停止。<strong>超时</strong>是工具一直在正常工作（或陷在无时间上界的组合/顺序优化算法里，如 ABC 默认的 `scorr`/`&dch`），直到外部时间上限到达被强行终止。
 
-没有 Error 不代表没问题：日志里有 394445 个潜在问题的提示（LINT-99）、289 条有符号/无符号转换警告、1375 条 `register ... will be removed` 信息——这些 Warning 或 Information 不会中止编译，但可能掩盖 RTL 逻辑缺陷或约束遗漏。而且超时本身即意味着流程失败：未产出网表则后续物理实现无法推进。
+没有 Error 不代表没问题：大量 lint 告警、有符号/无符号转换提示、异常寄存器移除信息不会中止编译，但可能掩盖 RTL 逻辑缺陷或约束遗漏。而且超时本身即意味着流程失败：未产出网表则后续物理实现无法推进。
 
 ### 第 5 题：变量下标读口的代价
 
@@ -608,7 +450,7 @@ end
 
 2.  补上 driving cell、load、uncertainty、max\_transition，对复位设 ideal network；
 
-3.  分别综合几个代表性子模块（一条 `tensor_dot_lane`、`tensor_staging`、`tensor_warp_mma`），用 `compile_ultra -no_autoungroup`，必要时先关掉漏电优化，得到每个子模块的面积和时序；
+3.  分别综合几个代表性最小计算基元（如 Vortex 中的 `VX_multiplier`、`VX_tcu_fedp_tfr`），确保开启 `-D ASIC` 隔离 SRAM 黑盒并选用限界映射脚本，得到单模块面积、耗时与时序；
 
 4.  按例化次数相乘，估算总面积（例如 lane 面积 $$\times$$ 64）；
 
@@ -626,4 +468,4 @@ end
 
   - Synopsys Design Compiler 产品页：`https://www.synopsys.com/implementation-and-signoff/rtl-synthesis-test/design-compiler.html`
 
-  - curryGPU 项目文档：`rtl/impl/asic/check_hierarchy_fanout.md`、`check_levels.md`、`check_clock_gate.md`（只读）
+  - Vortex 开源 GPU Yosys 综合流程与 `run_synth.sh`：`https://github.com/vortexgpgpu/vortex`

@@ -5,11 +5,11 @@
 \begin{itemize}
   \item 掌握中等规模纯标准单元模块（\code{aes\_cipher\_top}，约 1.5 万门）在 ORFS 上从 RTL 到 GDS 的全阶段演进特征，理解面积、线长、拥塞与详细布线 DRC 的耦合权衡；
   \item 掌握包含硬宏单元的处理器核（\code{tinyRocket}，含 2 个 \code{fakeram45\_64x32} SRAM 宏）的宏规划、PDN 绕宏与 SRAM 接口时序路径分析方法；
-  \item 能够横向对比玩具示例（\code{gcd}）、中等规模全流程模块（\code{aes}、\code{tinyRocket}）与仅做前端综合的大型设计（\code{curryGPU tensor\_slice}）的工程定位与收敛策略。
+  \item 能够横向对比玩具示例（\code{gcd}）、中等规模全流程模块（\code{aes}、\code{tinyRocket}）与开源 GPU（\code{Vortex VX\_core\_top} 与 \code{VX\_tcu\_fedp\_tfr}）的工程定位与收敛策略。
 \end{itemize}
 \end{goal}
 
-在《第一次跑通 RTL 到 GDS》一章中，我们用只有几百个门的小电路 \code{gcd} 跑通了 ORFS 的六个阶段；而在上一章的 \code{curryGPU} 案例中，由于设计规模庞大且仍处于 RTL 迭代期，项目仅运行了前端综合与分模块 STA。为了补齐从教学玩具到真实工程之间的物理实现断档，本章在开源 45\,nm 工艺（Nangate45）下实战演练两个中等规模的完整 RTL$\to$GDS 案例：高互连密度的数据通路模块 \code{aes\_cipher\_top}，以及带有真实 SRAM 宏单元的 RISC-V 处理器核 \code{tinyRocket}（\code{RocketTile}）。本章全部数据、报告摘录与版图图片均由 \code{examples/03\_aes\_pnr/} 与 \code{examples/04\_tinyrocket\_sram\_pnr/} 实测产出。
+在《第一次跑通 RTL 到 GDS》一章中，我们用只有几百个门的小电路 \code{gcd} 跑通了 ORFS 的六个阶段；在上一章的开源 GPU Vortex 案例中，我们跑通了张量点积核 \code{VX\_tcu\_fedp\_tfr} 的全流程，并对 159\,667 个单元的单核 \code{VX\_core\_top} 做了分层综合与 OpenSTA 评估。为了进一步补齐纯逻辑拥塞控制与带硬宏处理器物理实现之间的实战环节，本章在开源 45\,nm 工艺（Nangate45）下演练两个经典中等规模 RTL$\to$GDS 案例：高互连密度的数据通路模块 \code{aes\_cipher\_top}，以及带有真实 SRAM 宏单元的 RISC-V 处理器核 \code{tinyRocket}（\code{RocketTile}）。本章全部数据、报告摘录与版图图片均由 \code{examples/03\_aes\_pnr/} 与 \code{examples/04\_tinyrocket\_sram\_pnr/} 实测产出。
 
 \section{案例一：\code{aes\_cipher\_top}（Nangate45）——高密度数据通路的拥塞与收敛}
 
@@ -161,16 +161,16 @@ Endpoint:   frontend/icache.data_arrays_0.data_arrays_0_0_ext.mem/addr_in[5]
 \footnotesize
 \begin{tabularx}{\textwidth}{lXXXX}
 \toprule
-对比维度 & \code{gcd}（第 28 章） & \code{aes}（本章） & \code{tinyRocket}（本章） & \code{tensor\_slice}（第 29 章） \\
+对比维度 & \code{gcd}（第 28 章） & \code{aes}（本章） & \code{tinyRocket}（本章） & \code{Vortex VX\_core\_top}（第 29 章） \\
 \midrule
-设计类型 & 最大公约数控制电路 & 高交叉度密码数据通路 & 32 位 RISC-V 处理器核 & GPU 张量计算切片 \\
-工艺库 & Sky130 / Nangate45 / ASAP7 & Nangate45（45\,nm） & Nangate45（45\,nm） & Free45 / ASAP7 / SMIC 28 \\
-逻辑单元规模 & 数百门 & 14\,801 个 & 29\,600 个 & 64 条 lane、1024 乘法器 \\
-是否含硬宏 & 无 & 无 & 2 个 \code{fakeram45\_64x32} & 综合阶段纯标准单元 \\
-时钟频率目标 & 0.25--1.1\,ns & 0.82\,ns（1.22\,GHz） & 1.20\,ns（833\,MHz） & 1.25\,ns（800\,MHz） \\
-流程覆盖阶段 & RTL $\to$ GDS 全流程 & RTL $\to$ GDS + ECO & RTL $\to$ GDS + IR 对照 & 分模块 Yosys 综合 + STA \\
-主要工程瓶颈 & 流程入门与约束理解 & 密度提高引发的布线拥塞 & 除法器深逻辑与宏周边通道 & 扁平综合内存与时间爆炸 \\
-32 核单次耗时 & 约 10 秒 & 约 3.6 分钟（\code{base}） & 约 4.6 分钟（\code{base}） & 扁平 DC 超 4.8 小时超时 \\
+设计类型 & 最大公约数控制电路 & 高交叉度密码数据通路 & 32 位 RISC-V 处理器核 & 开源 RISC-V GPU 单核（RV32IM） \\
+工艺库 & Sky130 / Nangate45 / ASAP7 & Nangate45（45\,nm） & Nangate45（45\,nm） & Nangate45 / ASAP7 \\
+逻辑单元规模 & 数百门 & 14\,801 个 & 29\,600 个 & 159\,667 个（另配 TCU 全流程） \\
+是否含硬宏 & 无 & 无 & 2 个 \code{fakeram45\_64x32} & 9 个 SRAM 黑盒（20\,KiB） \\
+时钟频率目标 & 0.25--1.1\,ns & 0.82\,ns（1.22\,GHz） & 1.20\,ns（833\,MHz） & 5.0\,ns（200\,MHz）/ 1.25\,ns 对照 \\
+流程覆盖阶段 & RTL $\to$ GDS 全流程 & RTL $\to$ GDS + ECO & RTL $\to$ GDS + IR 对照 & \code{read\_slang} 综合 + OpenSTA \\
+主要工程瓶颈 & 流程入门与约束理解 & 密度提高引发的布线拥塞 & 除法器深逻辑与宏周边通道 & 大容量存储与 ABC 顺序优化 \\
+32 核单次耗时 & 约 10 秒 & 约 3.6 分钟（\code{base}） & 约 4.6 分钟（\code{base}） & 约 2 分钟（综合 + STA） \\
 \bottomrule
 \end{tabularx}
 \end{table}
@@ -187,7 +187,7 @@ Endpoint:   frontend/icache.data_arrays_0.data_arrays_0_0_ext.mem/addr_in[5]
 \begin{enumerate}
   \item \code{aes\_cipher\_top} 代表高密度纯逻辑模块：适当提高利用率可大幅缩减面积与线长（\code{balanced\_adj} 相对 \code{base} 省地 47.8\% 且时序收敛），但过度挤压会令初始 DRC 与布线迭代时间剧增。
   \item \code{tinyRocket} 代表含 SRAM 宏的处理器模块：需配合 \code{ADDITIONAL\_LEFS/LIBS}、层次化综合、宏周围 halo 与跨宏 PDN 网格，在 62.7\% 利用率下实现了 0 DRC 与跨区 SRAM 路径收敛。
-  \item 从 \code{gcd} 到 \code{aes}、\code{tinyRocket} 再到 \code{curryGPU} 的层次化评估，构成了由浅入深的完整后端工程训练梯度。
+  \item 从 \code{gcd} 到 \code{aes}、\code{tinyRocket} 再到 \code{Vortex} 的层次化评估，构成了由浅入深的完整后端工程训练梯度。
 \end{enumerate}
 \end{summary}
 

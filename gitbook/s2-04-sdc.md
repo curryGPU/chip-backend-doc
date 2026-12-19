@@ -59,7 +59,7 @@ SDC 采用 <strong>Tcl</strong> 语法（见《Linux 与 Tcl：后端工程师�
 create_clock [-name name] [-period period] [-waveform {rise fall}] [-add] [pins]
 ```
 
-  - `-period`：周期。工作区里 `tensor_slice` 的周期是 1.25ns，也就是 800MHz
+  - `-period`：周期。以 800 MHz 模块为例，周期是 1.25ns
 
   - `-name`：给时钟起个名字，后面的命令用名字引用它
 
@@ -67,7 +67,7 @@ create_clock [-name name] [-period period] [-waveform {rise fall}] [-add] [pins]
 
   - 末尾的 `pins`：时钟绑定的物理端口或引脚。<strong>省略该参数即定义为虚拟时钟</strong>（virtual clock），用于 I/O 边界约束。
 
-对 `tensor_slice` 来说，最自然的写法是：
+对一个 800 MHz 模块来说，最自然的写法是：
 
 ``` SDC
 create_clock -name clk -period 1.25 [get_ports clk_i]
@@ -147,9 +147,9 @@ set_output_delay [-clock clk] [-max|-min] [-add_delay] delay  port_list
 
 OpenSTA 文档特别提醒了一句：<strong>没有用 `set_input_delay` 定义到达时间的输入端口，从它出发的路径不会被报告</strong>。也就是说，漏写一个端口的 input delay，工具不报错，只是悄悄地不检查。
 
-### 算一算：`tensor_slice` 内部还剩多少时间
+### 算一算：800 MHz 子模块内部还剩多少时间
 
-工作区的 `eda.toml` 里写着：周期 `period_ns = 1.25`，`io_delay_ns = 0.2`。我们在项目里没有找到读取 `io_delay_ns` 的脚本，<strong>推测</strong>它的含义是：所有输入端口 `set_input_delay 0.2`，所有输出端口 `set_output_delay 0.2`，都相对 `clk_i` 上的时钟。按这个理解，可以给三类经过边界的路径算预算。为了算具体数字，再假设（示意数字）：时钟不确定性 uncertainty = 0.05ns，触发器 setup 时间 = 0.04ns，触发器 clk$$\to$$Q 延迟 = 0.08ns。
+假设某个 GPU 计算子模块目标周期为 1.25 ns（800 MHz），端口外部延迟预算为 `io_delay = 0.2 ns`（即输入输出均相对 `clk` 预留 0.2 ns，见 `examples/06_vortex_gpu/` 中 10%–16% 预算示例）。再假设（示意数字）：时钟不确定性 uncertainty = 0.05 ns，触发器 setup 时间 = 0.04 ns，触发器 clk$$\to$$Q 延迟 = 0.08 ns，即可按如下方式核算三类跨边界路径预算。
 
 ![](assets/s2-04-sdc-6.svg)
 
@@ -181,7 +181,7 @@ OpenSTA 文档特别提醒了一句：<strong>没有用 `set_input_delay` 定义
 {% hint style="danger" %}
 **常见误区**
 
-将 input/output delay 设为 0 并非保守约束，而是<strong>最乐观</strong>的假设：它假定外部电路延迟为零，模块内部可使用完整周期。项目内部测试脚本（`rtl/impl/asic/nvriscv_core_sta.tcl`、`sta_modules.py`）设为 `set_input_delay 0` 与 `set_output_delay 0`，仅适用于快速评估内部 reg2reg 路径，不能用于模块边界签核；`eda.toml` 给出的 0.2 ns 更符合实际系统预算。
+将 input/output delay 设为 0 并非保守约束，而是<strong>最乐观</strong>的假设：它假定外部电路延迟为零，模块内部可使用完整周期。快速评估内部 reg2reg 路径的调试脚本有时会设为 `set_input_delay 0` 与 `set_output_delay 0`，但不能用于模块边界签核；实际子模块综合与实现应按系统预算留出合理比例（例如周期的 10%–20%，1.25 ns 下约为 0.125–0.25 ns）。
 
 {% endhint %}
 
@@ -477,9 +477,9 @@ set_multicycle_path 2 -hold  -from [get_cells u_mul/a_q_reg*] -to [get_cells u_m
 
 几点补充：
 
-  - 第 4 节里 `0.16 \times 1.25 = 0.2`ns，和 `tensor_slice` 的 `io_delay_ns` 一致
+  - 第 4 节里 `0.16 \times 1.25 = 0.2`ns，与典型的 16% 外部延迟预算一致
 
-  - `delete_from_list` 是 OpenSTA 的写法（工作区脚本里也这么用）；商用工具里常用 `remove_from_collection`。时钟端口不应该被加上 input delay，所以要先剔除
+  - `delete_from_list` 是 OpenSTA 的写法；商用工具里常用 `remove_from_collection`。时钟端口不应该被加上 input delay，所以要先剔除
 
   - `jtag_tck` 相关的 JTAG 端口应该相对 `tck` 另写 IO 约束，这里省略了
 
@@ -558,19 +558,22 @@ Caravel 是 Efabless 与 Google 开放 MPW 流片计划使用的 SoC 载体芯�
 {% endhint %}
 
 {% hint style="info" %}
-**案例：工作区的 `tensor_slice`**
+**案例：开源 GPU Vortex 的基础 SDC 约束**
 
-工作区里能读到的事实：`.eda_staging/tensor_slice/eda.toml` 规定顶层 `tensor_slice`、时钟端口 `clk_i`、周期 1.25 ns、`io_delay_ns = 0.2`、工艺角 `tt_v0p9_25c`、流程 `dc`。综合结果 `summary.json` 显示 DC 运行 17400.9 秒后超时，未生成时序报告。
-
-据此能写出的最小 SDC 大致是（IO 延迟的用法是<strong>推测</strong>，项目里没找到读取 `io_delay_ns` 的脚本）：
+在开源 RISC-V GPU 项目 Vortex 的 `examples/06_vortex_gpu/tcu_constraint.sdc` 中，针对 `VX_tcu_fedp_tfr` 给出的最小可运行 SDC 如下（Nangate45 平台，时间单位 ns）：
 
 ``` SDC
-create_clock -name clk -period 1.25 [get_ports clk_i]
-set_input_delay  0.2 -clock clk [delete_from_list [all_inputs] [get_ports clk_i]]
-set_output_delay 0.2 -clock clk [all_outputs]
+current_design VX_tcu_fedp_tfr
+set clk_period 2.0
+set clk_io_pct 0.1
+create_clock -name clk -period $clk_period [get_ports clk]
+set non_clock_inputs [all_inputs -no_clocks]
+set_input_delay  [expr $clk_period * $clk_io_pct] -clock clk $non_clock_inputs
+set_output_delay [expr $clk_period * $clk_io_pct] -clock clk [all_outputs]
+set_false_path -from [get_ports reset]
 ```
 
-该最小约束仍缺少 uncertainty、驱动/负载模型、设计规则约束及复位例外处理。若 SDC 误将真实多周期或伪路径按单周期要求，综合工具会消耗大量算力优化不可达目标——这也是排查综合超时时首先应当核查的约束项。
+该约束清晰覆盖了主时钟、IO 延迟比例分配与异步复位例外；但在正式签核前，仍需补充时钟不确定度（`set_clock_uncertainty`）、输入驱动单元/输出负载模型（`set_driving_cell` / `set_load`）与设计规则约束（最大转换时间/扇出）。若 SDC 误将真实多周期或伪路径按单周期要求，综合工具会消耗大量算力优化不可达目标——这也是排查综合超时时首先应当核查的约束项。
 
 {% endhint %}
 
@@ -756,7 +759,7 @@ set_clock_groups -asynchronous -group [get_clocks clk_a] -group [get_clocks clk_
 
 <strong>第 6 题。</strong>input delay 表示外部已消耗的时间，output delay 表示外部所需的余量。设为 0 等效于假设外部逻辑零延迟，使模块内部获得完整周期，约束最为宽松，故属于乐观约束；保守约束则应分配较大的外部预算（如周期的 20%–40%）。
 
-项目脚本（如 `nvriscv_core_sta.tcl`）之所以写 0，是因为它们的目的是分析<strong>模块内部</strong>寄存器之间的路径（脚本后面会按寄存器分组找最差路径），并不关心边界。这类快速分析可以这么做；但如果这个模块要作为硬核独立签核，就必须按顶层的真实预算（例如 `eda.toml` 里的 0.2ns）写 IO 约束。
+早期探索脚本之所以将 IO 延迟写为 0，是因为它们的目的是分析<strong>模块内部</strong>寄存器之间的路径，并不关心模块边界。这类快速分析可以这么做；但如果这个模块要作为硬核独立签核，就必须按顶层的真实预算（例如周期的 10%–20%）写 IO 约束。
 
 ## 延伸阅读
 

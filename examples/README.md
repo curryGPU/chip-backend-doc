@@ -1,6 +1,6 @@
 # 芯片后端设计入门讲义 —— 可复现实验代码与依赖
 
-本目录提供与讲义各章节配套的 **5 组可复现 EDA 实验**，所有讲义正文中的实测数据、时序报告片段、版图截图与对照指标均由本目录脚本在 Docker 容器内真实运行产出。
+本目录提供与讲义各章节配套的 **6 组可复现 EDA 实验**，所有讲义正文中的实测数据、时序报告片段、版图截图与对照指标均由本目录脚本在 Docker 容器内真实运行产出。
 
 ## 1. 环境与依赖
 
@@ -19,7 +19,7 @@ docker pull openroad/orfs@sha256:1293f4c35c3035974dbd9cc4ef9e78796e78ccc28eb513a
 
 如需固定本地镜像标签，可执行：
 ```bash
-docker build -t currygpu-orfs:local -f examples/Dockerfile .
+docker build -t orfs-lab:local -f examples/Dockerfile .
 ```
 
 ### 1.2 宿主机 Python 绘图与分析依赖（可选）
@@ -36,7 +36,7 @@ uv pip install -r examples/requirements.txt
 
 全部脚本通过 `examples/run_in_orfs.sh` 自动挂载仓库目录、以当前宿主机 UID/GID 运行并 `source /OpenROAD-flow-scripts/env.sh`。
 
-- **一键复现全部 5 组实验**：
+- **一键复现全部 6 组实验**：
   ```bash
   bash examples/run_all.sh
   ```
@@ -47,6 +47,7 @@ uv pip install -r examples/requirements.txt
   bash examples/03_aes_pnr/run.sh
   bash examples/04_tinyrocket_sram_pnr/run.sh
   bash examples/05_timing_eco/run.sh
+  bash examples/06_vortex_gpu/run.sh
   ```
 
 运行完成后，大体积中间数据库（`examples/*/work/`、`*.odb`、`*.gds`、`*.spef`、`*.def`）保留在本地并由 `.gitignore` 忽略；轻量级实测摘要与指标 JSON 保存在 `examples/results/` 中供核查。
@@ -60,3 +61,4 @@ uv pip install -r examples/requirements.txt
 | `03_aes_pnr/` | `nangate45/aes` 完整 RTL→GDS、高密度压测与 `layer_adjustment` 拥塞收敛对照 | 第 20、22、30 章（`s5-01`、`s6-01`、`s8-04`） | `results/03_aes_pnr/stage_summary.txt`, `congestion_compare.txt` |
 | `04_tinyrocket_sram_pnr/` | `nangate45/tinyRocket`（含 `fakeram45_64x32` SRAM 宏）全流程、SRAM 路径与 PDN IR Drop 对照 | 第 19、30 章（`s4-02`、`s8-04`） | `results/04_tinyrocket_sram_pnr/stage_summary.txt`, `sram_path.rpt`, `ir_compare.txt` |
 | `05_timing_eco/` | 基于 `aes` 全局布线数据库的 OCV $\pm 5\%$ 降额违例暴露与 `repair_timing` 增量 ECO 闭环 | 第 14、24 章（`s2-05`、`s7-01`） | `results/05_timing_eco/before_after_eco.txt` |
+| `06_vortex_gpu/` | 开源 RISC-V GPU Vortex（Nangate45 + `read_slang`）四级渐进实验：`VX_pending_size`、`VX_multiplier`、`VX_tcu_fedp_tfr` 全流程 PnR 与 `VX_core_top` 综合/SRAM 估算/双周期 STA | 第 5、6、16、17、29 章（`s0-05`、`s0-06`、`s3-02`、`s3-03`、`s8-03`） | `results/06_vortex_gpu/ladder_summary.txt`, `tcu_stage_summary.txt`, `core_stat_summary.txt`, `core_sram_area.rpt`, `core_sta.rpt` |

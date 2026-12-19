@@ -92,7 +92,7 @@ STA 把电路拆成一段一段的<strong>时序路径</strong>（timing path）
 {% hint style="success" %}
 **和后端的联系**
 
-项目脚本 `rtl/impl/asic/nvriscv_core_sta.tcl` 即按路径类型分组执行分析：利用 OpenSTA 分别统计 `reg2reg`、`in2reg`、`reg2out` 三类路径的最差 setup 与 hold slack，并将报告输出至 `strict/` 目录。脚本中设定时钟周期 `set period 1.25`、I/O 外部延迟为 0（`set_input_delay 0`、`set_output_delay 0`），并将异步复位端口 `rst_ni` 设为 `false_path`。
+在工程化 OpenSTA 脚本中，通常会按路径类型分组执行分析：分别针对 `reg2reg`、`in2reg`、`reg2out` 三类路径统计最差 setup 与 hold slack，例如设定目标时钟周期 `set period 1.25`、按预算设置 `set_input_delay` / `set_output_delay`，并将异步复位端口 `reset` 设为 `false_path`（见 `examples/06_vortex_gpu/core_constraint.sdc`）。
 
 {% endhint %}
 
@@ -187,7 +187,7 @@ $$
 
 ### 算例 1：800 MHz 下的一条路径
 
-`tensor_slice` 的目标周期是 $$T=1.25$$ ns（800 MHz）。某条 reg2reg 路径（示意数字）：$$T_{cq}=0.10$$ ns，$$T_{comb,max}=0.95$$ ns，$$T_{su}=0.05$$ ns。 
+以 $$T=1.25$$ ns（800 MHz）为目标周期。某条 reg2reg 路径（示意数字）：$$T_{cq}=0.10$$ ns，$$T_{comb,max}=0.95$$ ns，$$T_{su}=0.05$$ ns。 
 
 $$
 \begin{aligned}

@@ -253,7 +253,7 @@ CTS 前 setup uncertainty 为 100 ps，占周期的 8%，目的是在综合阶
 {% hint style="success" %}
 **和后端的联系**
 
-项目的模块级 STA 脚本 `rtl/impl/asic/sta_modules.py` 提供了 `–near-slack` 参数，默认取 `0.1 * a.period`（即周期的 10%），传入 `sta_endpoints.tcl` 统计 slack 低于该阈值的<strong>临界终点</strong>（near-critical endpoints）数。尽管这些终点当前 slack 为正，但后续 CTS、布线与签核工艺角仍会消耗裕量，因此需重点监控。注意 near-slack 仅作为报告筛选阈值，不改变 slack 本身的数值计算。
+在自动化 STA 回归脚本中，工程师通常会设定一个<strong>临界终点阈值</strong>（near-slack threshold，如周期的 10%），配合 OpenSTA 的 `find_timing_paths` 或逐端点脚本（如 Vortex 的 `hw/syn/yosys/sta_endpoints.tcl`）统计 slack 低于该阈值的<strong>临界终点</strong>（near-critical endpoints）数。尽管这些终点当前 slack 为正，但后续 CTS、布线与签核工艺角仍会消耗裕量，因此需重点监控。注意该筛选阈值不改变 slack 本身的数值计算。
 
 {% endhint %}
 
@@ -408,7 +408,7 @@ Berkeley 的 Rocket Chip（Chipyard 中 Rocket、BOOM 等处理器所用的 SoC 
 {% hint style="success" %}
 **和后端的联系**
 
-项目的 `rtl/impl/asic/check_clock_gate.md` 记录了一个与时钟门控有关的 STA 流程回归测试。文档列出的失效模式之一是：在按模块建时序模型的流程里，如果时钟门控单元被当成一个时序边界单元，<strong>门控之后的时钟就丢了</strong>，下游 `tensor_dot_core` 的操作数 setup 路径会<strong>悄无声息地变成 `INF`</strong>（无约束）。测试的做法是：先在临时副本里去掉相关规则，确认 `a_i`、`b_i`、`d_i` 的 setup 路径全是 `INF`；再用原始工具重跑，确认这些路径都变成有限值。
+在按模块建立边界时序模型的流程里，若将时钟门控单元（例如 Vortex 中的 `VX_clockgate_asic`）误配置为阻断传播的时序边界单元，<strong>门控之后的时钟就会丢失</strong>，下游寄存器的操作数 setup 路径会<strong>悄无声息地变成 `INF`</strong>（无约束）。因此在回归测试中应特意确认门控单元后的触发器路径均报告为有限 slack 值。
 
 这个例子提醒我们：报告里<strong>没有违例</strong>不代表时序好，也可能是<strong>时钟没传到</strong>，路径根本没被检查。OpenSTA 的 `check_setup` 命令可以帮你找出没有时钟的寄存器和无约束的终点。
 
@@ -557,7 +557,7 @@ $$
 
 <strong>错</strong>。至少存在三类使报告表面无违例但实际隐藏失效风险的情形：
 
-1.  <strong>路径未被约束覆盖</strong>：时钟未定义、时钟未穿透门控单元（如项目 `check_clock_gate.md` 记录情形）、输入输出未设延迟或误设 false path。此类路径 slack 为 `INF`，不会进入违例统计，需先执行 `check_setup` 排查无时钟寄存器与无约束终点。
+1.  <strong>路径未被约束覆盖</strong>：时钟未定义、时钟未穿透集成门控单元（ICG 时钟传播未放行或单元库映射错误）、输入输出未设延迟或误设 false path。此类路径 slack 为 `INF`，不会进入违例统计，需先执行 `check_setup` 排查无时钟寄存器与无约束终点。
 
 2.  <strong>约束模型不准确</strong>：例如 CTS 后遗漏 `set_propagated_clock`，或 uncertainty 设定过小。
 

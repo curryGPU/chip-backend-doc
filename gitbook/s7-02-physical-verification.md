@@ -226,15 +226,15 @@ LEC 采用基于逻辑锥分解（logic cone partitioning）的分治策略：
 商用：Synopsys Formality、Cadence Conformal LEC。开源：Yosys 自带一组以 `equiv_` 开头的等价性检查命令（如 `equiv_make`、`equiv_simple`、`equiv_induct`），YosysHQ 还提供 EQY（基于 Yosys 的等价性检查前端驱动程序）。
 
 {% hint style="info" %}
-**案例：curryGPU 项目里的等价性检查**
+**案例：开源工具链中的等价性检查实践**
 
-项目的 `rtl/impl/asic/` 目录下有两个和本节直接相关的脚本（以下只描述读到的内容）：
+在开源 ASIC 流程里，以下两类形式等价检查可以直接用 Yosys 与 ABC 完成：
 
-  - `check_hierarchy_fanout.py`：在一个自动生成的小层次化设计上运行扇出缓冲插入，然后用 Yosys 读入插入前（`gold`）和插入后（`gate`）两份网表，执行 `equiv_make gold gate equiv`、`equiv_simple`、`equiv_induct -seq 4`、`equiv_status -assert`，证明插缓冲器没有改变功能。这正是网表对网表的 LEC：插缓冲器是后端典型修改，插完必须证明功能等价。
+  - <strong>网表对网表（缓冲插入/优化后校验）</strong>：用 Yosys 读入优化前（`gold`）和优化后（`gate`）两份网表，依次执行 `equiv_make gold gate equiv`、`equiv_simple`、`equiv_induct -seq 4`、`equiv_status -assert`，证明插缓冲器或尺寸调整没有改变逻辑功能。ORFS 在收尾阶段也会写出 `6_final_lec.v` 供外部形式验证工具比对。
 
-  - `seq_equiv.py`：比较某个 RTL 模块在两个版本（git 提交）之间是否<strong>时序等价</strong>：把两边各自用 Yosys 降成与门和触发器，组成一个 miter（两边输出不同时输出 1），再用 ABC 证明 miter 的输出在任何输入、任何周期下都是 0。结果打印 EQUIVALENT、NOT EQUIVALENT（并给出第一次出现差异的周期）或 UNDECIDED。
+  - <strong>RTL 两版本间的时序等价（Miter 归约）</strong>：将两个版本的 RTL 各自用 Yosys 降成与门和触发器，构造一个 miter（两边对应输出接异或门后再相或），再用 ABC 证明 miter 输出在任何输入、任何周期下恒为 0（不可满足 UNSAT）；若不等价则自动给出首次出现差异的反例周期。
 
-`seq_equiv.py` 所采用的 Miter 结构是形式等价性检查的标准数学归约方法：将参考电路与待测电路的对应输出接入异或门（XOR），再将所有异或输出相或（OR）；两电路功能等价当且仅当该 Miter 组合输出在全输入空间与可达状态空间内恒为逻辑 0（即 Miter 输出 $$= 1$$ 被 SAT 或模型检验器判定为不可满足 UNSAT）。
+Miter 结构是形式等价性检查的标准数学归约方法：两电路功能等价当且仅当该 Miter 组合输出在全输入空间与可达状态空间内恒为逻辑 0。
 
 {% endhint %}
 

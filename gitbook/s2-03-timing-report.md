@@ -541,7 +541,7 @@ make caravel-sta             # 运行 OpenSTA
 {% hint style="success" %}
 **和后端的联系**
 
-项目里的 `rtl/impl/asic/nvriscv_core_sta.tcl` 用的正是本章的命令：对 core、core 到 FPU、FPU、FPU 到 core 四组寄存器之间分别调用 `report_checks -from $from -to $to -path_delay max -group_path_count 3 -digits 3 -fields {fanout}`， 把每组最差的 3 条 setup 路径写进 `strict/` 目录下的文件；寄存器之间的 hold、输入路径、输出路径也各自生成一份报告。在终端上打印的汇总表，则是用 `find_timing_paths` 取出路径对象、读它的 `slack` 属性自己格式化的——当报告太多、需要程序化处理时，这是比解析文本更稳的做法。
+在大型子系统的 STA 报告脚本中，常按逻辑分区分别调用 `report_checks -from $from -to $to -path_delay max -group_path_count 3 -digits 3 -fields {fanout}`， 将每组最差的若干条 setup/hold/IO 路径分类归档；在终端汇总表格或导出 CSV（如 Vortex 的 `hw/syn/yosys/sta_endpoints.tcl`）时，则通过 `get_property $pin slack_max` 或 `find_timing_paths` 读取对象属性并格式化输出——当报告庞大、需要自动化门禁检查时，这比正则解析文本报告稳健得多。
 
 {% endhint %}
 
@@ -850,7 +850,7 @@ gcd 案例里的那串 `maj3` 进位链，就是这类问题在真实设计中�
 
   - 或者和系统讨论接口时序（比如改成源同步接口、多周期路径等，见《SDC 时序约束》一章）。
 
-项目的 `eda.toml` 里写的是 `io_delay_ns = 0.2`，周期 1.25 ns，即外部占 16%，这是一个宽松得多的预算。
+若某 800 MHz 设计的配置文件中设定 IO 延迟为 0.2 ns、周期 1.25 ns，即外部占 16%，这是一个宽松得多的预算。
 
 ### 第 6 题：CTS 后仍是理想时钟
 

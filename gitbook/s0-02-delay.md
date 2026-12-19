@@ -127,7 +127,7 @@ $$
 f = \frac{1}{T}
 \qquad
 \begin{aligned}
-T = 1.25\,\text{ns} &\;\Rightarrow\; f = 800\,\text{MHz}\quad\text{（\texttt{tensor\_slice} 目标频率）}\\
+T = 1.25\,\text{ns} &\;\Rightarrow\; f = 800\,\text{MHz}\quad\text{（典型 800\,MHz 目标频率）}\\
 T = 1.40\,\text{ns} &\;\Rightarrow\; f \approx 714\,\text{MHz}
 \end{aligned}
 $$
@@ -140,7 +140,7 @@ $$
 
 在短沟道 CMOS 器件中，饱和漏极电流大致满足 $$I_{dsat} \propto (V_{DD} - V_{th})^\alpha$$（速度饱和区 $$\alpha \approx 1.2\text{--}1.5$$），等效导通电阻近似为 $$R_{\text{on}} \propto V_{DD} / I_{dsat}$$。提高 $$V_{DD}$$ 会增大栅极过驱动电压 $$(V_{DD} - V_{th})$$，降低全芯片所有单元的 $$R_{\text{on}}$$，从而缩短全芯片门延迟。
 
-例如将工作角 `tt_v0p9_25c` 的电压从 $$0.9\,\text{V}$$ 提升至 $$1.0\,\text{V}$$，所有单元的延迟均会下降。
+例如将典型工作角 `tt_0p9v_25c` 的电压从 $$0.9\,\text{V}$$ 提升至 $$1.0\,\text{V}$$，所有单元的延迟均会下降。
 
 ### 代价：动态功耗的平方律增长
 

@@ -52,8 +52,8 @@
 
 Linux 的所有文件都挂在一棵以 \code{/}（根目录）开头的树上。几个必须认识的概念：
 \begin{itemize}
-  \item \textbf{绝对路径}：从 \code{/} 开始写，比如 \code{/home/duanzhenwei/currygpu/rtl}；
-  \item \textbf{相对路径}：以当前工作目录为起点，例如当前位于 \code{currygpu} 时，\code{rtl/Makefile} 即指向 \code{currygpu/rtl/Makefile}；
+  \item \textbf{绝对路径}：从 \code{/} 开始写，比如 \code{/workspace/examples/06\_vortex\_gpu}；
+  \item \textbf{相对路径}：以当前工作目录为起点，例如当前位于 \code{examples} 时，\code{06\_vortex\_gpu/run.sh} 即指向 \code{examples/06\_vortex\_gpu/run.sh}；
   \item \code{.} 是当前目录，\code{..} 是上一级目录，\code{\textasciitilde} 是你的家目录（\code{/home/用户名}）。
 \end{itemize}
 
@@ -154,7 +154,7 @@ Linux shell 可将多个单功能命令串联为无临时文件的流式处理�
 nohup make synth > synth.log 2>&1 &
 tail -f synth.log
 \end{lstlisting}
-\code{\&} 让任务在后台跑，\code{nohup} 让你退出登录后任务也不会被杀掉，所有输出都进 \code{synth.log}，再用 \code{tail -f} 盯着它。这一点不是小题大做：curryGPU 的 \code{tensor\_slice} 模块用 DC 综合，\code{summary.json} 里记录跑了 17400.9 秒（将近 5 小时）后超时。
+\code{\&} 让任务在后台跑，\code{nohup} 让你退出登录后任务也不会被杀掉，所有输出都进 \code{synth.log}，再用 \code{tail -f} 盯着它。这一点不是小题大做：大型 GPU 设计在全量映射或不当的 ABC 顺序优化脚本下，经常会运行数小时甚至十几个小时（Vortex 的 \code{hw/syn/yosys/run\_synth.sh} 注释中就记录过某图形模块在默认 ABC \code{scorr}/\code{\&dch} 遍下耗时超过 16 小时未结束的真实事故）。
 
 \subsection{管道：上一个命令的输出，是下一个命令的输入}
 
@@ -377,37 +377,19 @@ sed -i 's/set clk_period 1.25/set clk_period 1.40/' constraint.sdc  # -i：直�
 
 \code{s/旧/新/} 是替换，默认每行只替换第一处，末尾加 \code{g}（\code{s/旧/新/g}）替换所有。\code{-i} 会直接改原文件，建议先不加 \code{-i} 看看效果，或者用 \code{-i.bak} 先留一个备份。
 
-\subsection{真实案例：一份两万行的 DC 综合日志}
+\subsection{真实案例：快速筛查一份综合或流程日志}
 
-上面用的是示意报告。现在换成项目里真实存在的文件：curryGPU \code{tensor\_slice} 模块的 DC 综合日志 \code{.eda\_staging/tensor\_slice\_out/dc/dc.log}。以下命令和输出都是实际运行的结果：
+上面用的是示意报告。在真实项目中，拿到一份上万行的 Yosys 或 OpenROAD 综合/实现日志（例如本仓库 \code{examples/06\_vortex\_gpu/} 或 \code{examples/03\_aes\_pnr/} 产出的日志），最常用的排查命令是：
 
-\begin{lstlisting}
-$ wc -l dc.log
-20429 dc.log
-$ grep -c '^Error' dc.log
-0
-$ grep '^Warning' dc.log | awk '{print $NF}' | sort | uniq -c | sort -rn
-    289 (VER-318)
-      1 (UISN-40)
-      1 (ELAB-311)
-$ grep -m1 'VER-318' dc.log
-Warning:  /job/work/src/rtl/tensor_constants.vh:221: signed to unsigned
-          conversion occurs. (VER-318)
-$ grep -n 'Latch' dc.log | cut -c1-60
-2176:|  GATE_GEN.en_l_reg  | Latch |   1   |  N  | N  | N  |
+\begin{lstlisting}[language=bash]
+$ wc -l yosys.log                           # 先看日志规模
+$ grep -c '^ERROR' yosys.log                # 统计致命错误数
+$ grep '^Warning' yosys.log | awk '{print $2}' | sort | uniq -c | sort -rn | head
+$ grep -n 'Latch\|LATCH' yosys.log | head   # 检查是否推断出意外锁存器
+$ tail -n 15 yosys.log                      # 看结尾是否正常结束（End of script）
 \end{lstlisting}
-（\code{grep -m1} 那条输出原本是一行，这里为排版折行。）
 
-DC 每条警告末尾均附带括号编号，故 \code{\$NF}（最后字段）即为警告码。由此立即获知：零错误；291 条警告中 289 条为有符号转无符号提示（VER-318）；全设计仅推断出 1 个锁存器，即第 5 章分析的时钟门控专用锁存器。
-
-再看日志结尾：
-\begin{lstlisting}
-$ tail -n 3 dc.log
-    4:26:16 2020076.4      0.00      -0.0    1064.5                           14016.4062
-  Global Optimization (Phase 38)
-  Global Optimization (Phase 39)
-\end{lstlisting}
-日志截断在优化阶段中间，无正常结束标志，与 \code{summary.json} 中的 \code{"timed\_out": true} 吻合：任务因超时被终止，日志末行数据仅为中间优化进度，不可作为最终面积或时序签核依据。
+在商用 Synopsys DC 日志里，每条警告末尾通常带括号编号（如 \code{(VER-318)}、\code{(UISN-40)}），此时用 \code{awk '\{print \$NF\}'} 取最后一个字段再经 \code{sort | uniq -c | sort -rn} 汇总即可按频率排序警告类别；若结尾截断在 \code{Global Optimization} 等中间阶段而无最终报告，则说明任务超时或被终止，最后一行进度数值不可作为最终面积或时序签核依据。
 
 \begin{keypoint}
 看日志的顺序：\textbf{先看结尾}（正常结束了吗？），\textbf{再数 Error}（有没有致命错误），\textbf{再按编号统计 Warning}（哪类警告最多），最后才去逐条细看。
@@ -472,11 +454,10 @@ which sta                       # 看实际调用的是哪个 sta
 source env.sh                   # 在当前 shell 里执行一个脚本，常用来一次设好一堆变量
 \end{lstlisting}
 
-\code{source} 和直接运行脚本的区别：直接运行（\code{./env.sh}）会开一个新的子 shell，里面设的变量在脚本结束时就没了；\code{source} 是在\textbf{当前} shell 里执行，变量会留下来。所以设置环境的脚本一定要 \code{source}。curryGPU 仓库根目录的 \code{env.sh} 开头就注明了用法：
+\code{source} 和直接运行脚本的区别：直接运行（\code{./env.sh}）会开一个新的子 shell，里面设的变量在脚本结束时就没了；\code{source} 是在\textbf{当前} shell 里执行，变量会留下来。所以设置环境的脚本一定要 \code{source}。例如 ORFS 容器封装脚本 \code{examples/run\_in\_orfs.sh} 每次运行前都会先执行：
 \begin{lstlisting}[language=bash]
-# Usage: source /home/duanzhenwei/currygpu/env.sh
+source /OpenROAD-flow-scripts/env.sh
 \end{lstlisting}
-OpenROAD-flow-scripts 的文档也是先 \code{source ./env.sh} 再 \code{make}。
 
 \section{后端项目的目录结构}
 
@@ -617,16 +598,16 @@ echo "wns 0.00" > results/gcd.sta.rpt
 \label{s0-06:fig-make}
 \end{figure}
 
-\subsection{项目里的 Makefile}
+\subsection{开源 GPU 项目里的 Makefile}
 
-curryGPU 的 \code{rtl/Makefile} 里有一个 \code{sm-synth} 目标，开头这样定义参数：
+开源 RISC-V GPU 项目 Vortex 的 \code{hw/syn/yosys/Makefile} 开头这样定义参数：
 \begin{lstlisting}
-SYNTH_PERIOD ?= 2.0
-SYNTH_MAX_LEVELS ?= 20
-YOSYS ?= yosys
-OPENSTA ?= sta
+PDK             ?= asap7
+TOP_LEVEL_ENTITY ?= Vortex
+CLOCK_FREQ      ?= 800
+YOSYS_FLATTEN   ?= 1
 \end{lstlisting}
-它们都用 \code{?=}，所以可以在命令行上覆盖，比如 \code{make sm-synth SYNTH\_PERIOD=1.25} 就把综合周期改成 1.25ns，不用改文件。同一个 Makefile 还有 \code{help} 目标，\code{make help} 会列出可用的目标和变量。拿到一个陌生项目，先 \code{make help}、再读 Makefile 里的目标名，是摸清流程最快的办法。
+它们都用 \code{?=}，所以可以在命令行上覆盖，比如 \code{make timing PDK=nangate45 CLOCK\_FREQ=500} 即可切换工艺库并把目标频率改成 500\,MHz，不用改文件。拿到一个陌生项目，先看 \code{Makefile} 里的目标名和 \code{?=} 默认参数（或运行 \code{make help}），是摸清流程最快的办法。
 
 \section{Tcl 语法：一切都是字符串}
 
@@ -910,7 +891,7 @@ foreach_in_collection c $regs {               ;# 逐个遍历
 set ins [remove_from_collection [all_inputs] [get_ports clk_i]]
 \end{lstlisting}
 
-最后一行的写法在项目的真实日志里就能看到：curryGPU \code{tensor\_slice} 的 DC 日志第 2469 行是
+最后一行的写法在真实 SDC 约束里非常常见，例如：
 \begin{lstlisting}[language=Tcl]
 set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
 \end{lstlisting}
@@ -1050,36 +1031,38 @@ report_timing -delay_type max -max_paths 5 -through [get_pins u7/ZN]
 
 最后，回到本章开头的循环：在工具里把报告 \code{>} 写进文件，退出到 shell，用 \code{grep}/\code{awk} 去筛。两套工具配合，才是后端工程师的日常。
 
-\subsection{读一段真实的 EDA Tcl：curryGPU 的 sta\_endpoints.tcl}
+\subsection{读一段真实的 EDA Tcl：Vortex 的 sta\_endpoints.tcl}
 
-curryGPU 的 \code{rtl/impl/asic/sta\_endpoints.tcl} 是给 OpenSTA 用的脚本，下面是它的第一个过程（原文照录）：
+开源 GPU 项目 Vortex 的 \code{hw/syn/yosys/sta\_endpoints.tcl}（Apache 2.0 许可）是一个用于 OpenSTA 逐端点提取建立时间裕量的完整脚本，核心部分如下（原文节选）：
 \begin{lstlisting}[language=Tcl]
-proc sta_ep_reg {inst} {
-  set auto ""
-  foreach port {Q QN} {
-    set p [$inst find_pin $port]
-    if {$p eq "NULL"} { continue }
-    set n [$p net]
-    if {$n eq "NULL"} { continue }
-    set name [get_full_name $n]
-    if {![regexp {(^|/)_[0-9]+_(\\?\[[0-9]+\\?\])?$} $name]} { return $name }
-    if {$auto eq ""} { set auto $name }
-  }
-  return $auto
+proc env {name} { return $::env($name) }
+read_liberty [env LIB]
+read_verilog [env NETLIST]
+link_design [env TOP]
+set_cmd_units -time ns -capacitance fF
+read_sdc [env SDC]
+set f [open [env OUT] w]
+puts $f "slack,levels,logic,net,start,end"
+foreach pin [get_pins -hierarchical */D] {
+  set cell [get_cells -of_objects $pin]
+  if {![string match {[DS][DF]F*} [get_property $cell ref_name]]} continue
+  set slack [get_property $pin slack_max]
+  if {$slack eq "" || $slack eq "INF"} continue
+  puts $f "$slack,0,0,0,-,[get_full_name $cell]/D"
 }
+close $f
 \end{lstlisting}
 
 用本章学到的东西逐行读：
 \begin{itemize}
-  \item \code{proc sta\_ep\_reg \{inst\}}：定义一个命令，参数 \code{inst} 是一个单元实例（一个寄存器）；
-  \item \code{foreach port \{Q QN\}}：依次看它的 \code{Q} 和 \code{QN} 两个输出引脚；
-  \item \code{[\$inst find\_pin \$port]}：OpenSTA 对象句柄支持直接作为命令调用实例方法，此处在实例上查找名为 Q 或 QN 的引脚；未找到时返回字符串 \code{NULL} 并执行 \code{continue} 跳过；
-  \item \code{[\$p net]}：取该引脚所连的 net 对象，再用 \code{get\_full\_name} 获取其完整层次名；
-  \item \code{regexp \{...\} \$name}：判断线网名是否符合综合工具自动生成的 \code{\_123\_} 或 \code{\_123\_[4]} 命名模式（花括号保护正则中的方括号）；若不匹配（取反 \code{!}），说明其保留了具可读性的 RTL 信号名，立即 \code{return}；
-  \item 否则暂存首个自动命名于 \code{auto} 中作为兜底返回值。
+  \item \code{proc env \{name\}}：封装读取环境变量的辅助命令，使脚本可通过外部传入 \code{LIB}/\code{NETLIST}/\code{TOP}/\code{SDC}/\code{OUT} 复用；
+  \item \code{set\_cmd\_units -time ns -capacitance fF}：统一时间与电容单位，避免不同 PDK 库单位（如 ASAP7 的 ps vs Nangate45 的 ns）造成解析歧义；
+  \item \code{foreach pin [get\_pins -hierarchical */D]}：遍历全层次所有名为 \code{D} 的引脚；
+  \item \code{string match \{[DS][DF]F*\} ...}：通过单元名模式筛选出触发器（ASAP7 的 \code{DFF*}/\code{SDF*} 或其他库的 \code{DFF*}），跳过同样带有 \code{D} 引脚的普通组合门（如 \code{OR4}）；
+  \item \code{get\_property \$pin slack\_max}：读取该终点最差 setup slack，忽略空值与未约束的 \code{INF}，按 CSV 格式写入文件供后续 Python 脚本分析。
 \end{itemize}
 
-该过程的作用是为每个触发器提取具可读性的关联信号名，使静态时序报告中的起终点易于反查回 RTL。其全部语法均基于本章前述 Tcl 核心特性：\code{proc}、\code{set}、\code{foreach}、\code{if}、\code{[]}、\code{\{\}}、\code{regexp} 与 \code{return}。
+这段不到 20 行的脚本串起了本章全部 Tcl 核心特性：\code{proc}、\code{foreach}、\code{if}、\code{[]}、\code{\{\}}、\code{string match}、文件读写与 OpenSTA 对象属性查询。
 
 \begin{casestudy}[：OpenROAD-flow-scripts 的 gcd 设计——Makefile + Tcl 的完整样板]
 OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目提供的开源 RTL 到 GDS 流程，用 Makefile 串联各个步骤，每一步调用 OpenROAD 执行 \code{flow/scripts/} 下对应的 Tcl 脚本（\code{synth.tcl}、\code{floorplan.tcl}、\code{global\_place.tcl}、\code{cts.tcl}、\code{global\_route.tcl}、\code{detail\_route.tcl} 等）。它的 \code{flow/Makefile} 里默认的设计是 \code{DESIGN\_CONFIG ?= ./designs/nangate45/gcd/config.mk}，同一个文件的注释里还列着 ibex、swerv、ariane133、black\_parrot、tinyRocket 等开源处理器设计可供切换。

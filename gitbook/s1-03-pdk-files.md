@@ -13,7 +13,7 @@
 
 {% endhint %}
 
-后端流程各个阶段依赖工艺库、物理规则与设计约束作为输入，并产生描述网表、布局几何与寄生参数的标准交换文件。本章基于公开的工业级格式规范，结合 ASAP7（7 nm FinFET 预测工艺，BSD 许可）、SkyWater sky130（130 nm 开源可流片工艺，Apache 2.0 许可）以及 OpenROAD-flow-scripts（ORFS）在 ASAP7 上生成的真实数据，逐一解析后端核心文件格式及其内部一致性约束（工作区 SMIC 28 nm 受保密协议限制，本书不引用其专有参数）。
+后端流程各个阶段依赖工艺库、物理规则与设计约束作为输入，并产生描述网表、布局几何与寄生参数的标准交换文件。本章基于公开的工业级格式规范，结合 ASAP7（7 nm FinFET 预测工艺，BSD 许可）、SkyWater sky130（130 nm 开源可流片工艺，Apache 2.0 许可）、Nangate45（45 nm 开源教学库）以及 OpenROAD-flow-scripts（ORFS）生成的真实数据，逐一解析后端核心文件格式及其内部一致性约束（商业 PDK 受保密协议限制，本书不引用任何专有参数）。
 
 ## PDK 组成与工艺设计套件架构
 
@@ -149,9 +149,9 @@ $$
 {% hint style="success" %}
 **和后端的联系**
 
-<strong>工作区 RVT 库配置</strong>：`tensor_slice` 综合日志标识库为 `SMIC 28 nm HDC30P140 RVT standard cells`，表明当前仅加载了常规阈值电压（RVT）库。若后续高频时序无法通过单元尺寸调整收敛，可在保留同一物理 footprint 的前提下引入配套 LVT 库开展多 $$V_t$$ 优化。
+<strong>多阈值电压库的工程配置</strong>：在早期架构探索与开源流程评估中，通常仅加载常规阈值电压（RVT）库；若后续高频时序无法通过单元尺寸调整收敛，可在保留同一物理 footprint 的前提下引入配套 LVT 库开展多 $$V_t$$ 优化。
 
-<strong>ASAP7 单元命名规范</strong>：ASAP7 提供 SLVT、LVT、RVT 与 SRAM 四类阈值变体，由单元后缀标识：`_R` 为 RVT，`_L` 为 LVT，`_SL` 为 SLVT。工作区脚本 `rtl/impl/asic/asap7_liberty.py` 解析 ASAP7 RVT 库（含 INVBUF、SIMPLE、AO、OA、SEQ 五个功能族文件），并将匹配 `SDF*`（扫描触发器）及 `ICG*`（集成时钟门控）的单元标记为 `DONT_USE`。
+<strong>ASAP7 单元命名规范</strong>：ASAP7 提供 SLVT、LVT、RVT 与 SRAM 四类阈值变体，由单元后缀标识：`_R` 为 RVT，`_L` 为 LVT，`_SL` 为 SLVT。ASAP7 RVT 库按功能族拆分为 INVBUF、SIMPLE、AO、OA、SEQ 等多个 `.lib` 文件，实际综合流程（如 ORFS 的 `platforms/asap7/config.mk` 与 Vortex 的 `hw/syn/yosys/Makefile`）通常还会通过 `DONT_USE` 禁用极小/异常驱动单元或特定触发器（如 `*DFFHQx4*`）。
 
 {% endhint %}
 
@@ -242,7 +242,7 @@ Liberty 格式（`.lib`）由 Synopsys 制定并成为行业通用标准，采�
 
   - `time_unit` 与 `capacitive_load_unit`：指定时间单位为 $$1\,\text{ps}$$、电容单位为 $$1\,\text{fF}$$（部分商用库采用 ns 与 pF）。读取任意 `.lib` 前必须首先核对单位定义。
 
-  - `nom_voltage : 0.7`、`nom_temperature : 25` 与工艺角 `TT`：标明该文件对应典型工艺（TT）、0.7 V 供电及 25°C 环境；不同 PVT 工艺角对应独立文件（例如工作区中 `tt_v0p9_25c` 即代表典型工艺、0.9 V、25°C）。
+  - `nom_voltage : 0.7`、`nom_temperature : 25` 与工艺角 `TT`：标明该文件对应典型工艺（TT）、0.7 V 供电及 25°C 环境；不同 PVT 工艺角对应独立文件（例如典型 28 nm 工艺库的 `tt_0p9v_25c` 即代表典型工艺、0.9 V、25°C）。
 
   - `pin (A) { capacitance : 0.619928 }`：输入引脚电容为 $$0.62\,\text{fF}$$，构成前级驱动单元的电容性负载。
 
@@ -462,7 +462,7 @@ module fa_recip_iter (busy_o, clk, done_o, rst_n, start_i, l_i, recip_o);
 
 <strong>SDC</strong>（Synopsys Design Constraints）是基于 Tcl 的标准时序约束格式，用于向综合、布局布线及 STA 引擎定义时钟频率目标、片外端口延迟边界与特殊路径例外（详见《SDC 时序约束》一章）。
 
-工作区 `eda.toml` 配置文件中的约束指标（时钟端口 `clk_i`、周期 $$1.25\,\text{ns}$$、IO 延迟 $$0.2\,\text{ns}$$）在标准 ns 单位库下对应的 SDC 描述为：
+设某 800 MHz 模块的约束指标为时钟端口 `clk_i`、周期 $$1.25\,\text{ns}$$、IO 延迟 $$0.2\,\text{ns}$$，在标准 ns 单位库下对应的 SDC 描述为：
 
 ``` SDC
 create_clock -name clk -period 1.25 [get_ports clk_i]
@@ -622,7 +622,7 @@ set_input_delay 80.0000 -clock [get_clocks {vclk}] -add_delay [get_ports {l_i[0]
 {% hint style="info" %}
 **案例：ASAP7 7 nm FinFET 预测型工艺设计包**
 
-ASAP7 由亚利桑那州立大学与 ARM 合作开发（Clark 等，<em>Microelectronics Journal</em>，2016），设定 FinFET 晶体管栅极间距 $$\mathrm{CPP} = 54\,\text{nm}$$，M1–M3 采用 EUV 光刻规格（$$\mathrm{MMP} = 36\,\text{nm}$$），并构建 7.5-track 与 6-track 标准单元库。尽管 ASAP7 不对应特定商业晶圆厂（不可流片），但由于其几何尺度、FinFET 规则及文件格式（`.lib`、`.lef`、`.gds`）高度贴近工业界 7 nm 节点，且采用 BSD 开源许可，已成为 ORFS 及学术界研究先进工艺物理实现算法的标准基准。工作区 `rtl/impl/asic/` 下即包含处理 ASAP7 库特征的脚本 `asap7_liberty.py` 与 `tech/asap7_sram_tech.json`。
+ASAP7 由亚利桑那州立大学与 ARM 合作开发（Clark 等，<em>Microelectronics Journal</em>，2016），设定 FinFET 晶体管栅极间距 $$\mathrm{CPP} = 54\,\text{nm}$$，M1–M3 采用 EUV 光刻规格（$$\mathrm{MMP} = 36\,\text{nm}$$），并构建 7.5-track 与 6-track 标准单元库。尽管 ASAP7 不对应特定商业晶圆厂（不可流片），但由于其几何尺度、FinFET 规则及文件格式（`.lib`、`.lef`、`.gds`）高度贴近工业界 7 nm 节点，且采用 BSD 开源许可，已成为 ORFS 及开源 GPU 项目 Vortex（`hw/syn/yosys/` 默认 `PDK ?= asap7`）等学术基准的标准工艺平台。
 
 {% endhint %}
 

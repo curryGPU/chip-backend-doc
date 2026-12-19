@@ -39,7 +39,7 @@
 | Logic Level                | 逻辑级数            | 时序路径从起点到终点所串联经过的组合逻辑门级数。                                              |
 | Multicycle Path            | 多周期路径           | 架构上允许信号跨越多个时钟周期完成稳定传输并采样的例外路径。                                        |
 | OCV                        | 片上偏差            | 同一裸片内不同空间位置晶体管与互连受工艺、电压、温度波动产生的局部参数差异。                                |
-| PVT Corner                 | 工艺角             | 工艺（Process）、电压（Voltage）与温度（Temperature）的特定组合条件（如 `tt_v0p9_25c`）。      |
+| PVT Corner                 | 工艺角             | 工艺（Process）、电压（Voltage）与温度（Temperature）的特定组合条件（如 `tt_0p9v_25c`）。      |
 | Required Time              | 要求时间            | 信号在满足 setup 或 hold 约束前提下允许到达终点的最晚（或最早）边界时刻。                           |
 | SDC                        | Synopsys 设计约束   | 基于 Tcl 语法定义时钟、IO 边界延迟及例外路径的标准时序约束格式。                                  |
 | Setup Time                 | 建立时间            | 捕获时钟沿到来之前，触发器输入数据 D 必须提前保持稳定的最短时间窗口。                                  |

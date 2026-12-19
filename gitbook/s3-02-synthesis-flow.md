@@ -68,7 +68,7 @@ DC 读 RTL 一般分两步：
 
   - `analyze -format sverilog {a.v b.v ...}`：逐个文件检查语法，把分析结果存进工作库（`define_design_lib WORK -path ./WORK` 指定的目录）。这一步不管层次关系。
 
-  - `elaborate top`：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 `tensor_dot_lzc_LOG_W6`。
+  - `elaborate top`：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 `my_lzc_LOG_W6`。
 
 也可以用一步到位的 `read_verilog`，但它对参数化模块支持不如 analyze + elaborate 灵活，所以脚本里常见的是后者。
 
@@ -203,48 +203,25 @@ dc_shell -topographical_mode -f syn.tcl     # topographical 模式，需要额�
 
 {% endhint %}
 
-### 对照真实案例：curryGPU 的 tensor\_slice 综合脚本
+### 对照真实案例：开源 GPU Vortex 的通用 DC 脚本思路
 
-本书配套项目 curryGPU 的 `.eda_staging/tensor_slice_out/dc/dc.log` 是一次真实的 DC 运行日志（DC 版本 R-2020.09-SP4）。DC 会把执行的每条命令回显到日志里，所以从日志可以还原出这次运行实际执行的脚本（下面每一行都摘自日志；analyze 的文件列表很长，用 `...` 省略）：
+开源 GPU 项目 Vortex 的 `hw/syn/synopsys/project.tcl`（Apache 2.0 许可）提供了一套不绑定特定商业 PDK 的通用 Synopsys DC 综合框架：全部路径与约束均通过环境变量注入，便于在不同工艺库间复用。其核心参数与流程组织如下：
 
 ``` Tcl
-set_app_var search_path [list . /job/work/src/rtl /opt/pdk/smic28]
-set_app_var target_library /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db
-set_app_var link_library [list * /opt/pdk/smic28/scc28nhkcp_hdc30p140_rvt_tt_v0p9_25c_basic.db]
-set_app_var alib_library_analysis_path /opt/pdk/smic28/alib
-set_app_var hdlin_ff_always_sync_set_reset true
-set_app_var compile_seqmap_honor_sync_set_reset true
-define_design_lib WORK -path /job/work/dc/WORK
-analyze -format sverilog [list {.../ctx_bus_mux.v} ... {.../tensor_zcm_reduce_steps.v}]
-elaborate tensor_slice
-link
-create_clock -name clk -period 1.25 [get_ports clk_i]
-set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
-set_output_delay 0.2 -clock clk [all_outputs]
-compile_ultra
+# 通过环境变量注入设计、库与约束（不包含任何特定商业 PDK 路径）
+# TOP, SRC_FILE, LIB_TGT / LIB_ROOT, SDC_FILE, BB_MODULES, CLOCK_FREQ
+# 自动扫描 SystemVerilog package 文件（sv_file_has_package）确保先编译
+# 对 BB_MODULES（如 VX_dp_ram_asic / VX_sp_ram_asic）设置 dont_touch
+# 随后执行 link -> 约束读取 -> check_design -> compile_ultra -> 报告与写出网表
 ```
 
-逐行对照前面的标准八步流程，可以提取出多项关键配置信息：
+对照前面的标准八步流程，工程级可复用 DC 脚本通常包含三类关键设计：
 
-  - <strong>库</strong>：只有一个标准单元库，SMIC 28 nm 的 HDC30P140 RVT 单元、tt 工艺角、0.9 V、25°C。没有设置 `synthetic_library`，日志里 DC 自己补上了，并打印警告：
-    
-        Warning: DesignWare synthetic library dw_foundation.sldb is added to the
-                 synthetic_library in the current command. (UISN-40)
+  - <strong>库与设计解耦</strong>：脚本内不写死任何 `.db` 路径，而是通过 `LIB_TGT` / `LIB_ROOT` / `MEM_LIBS` 动态发现标准单元库与 SRAM 宏库；
 
-  - `alib_library_analysis_path`：指定 DC 预先分析库生成的 alib 缓存目录，避免每次综合重复解析工艺库（日志显示 `Alib files are up-to-date.`）。
+  - <strong>SystemVerilog 编译顺序管理</strong>：先识别并分析定义 `package` 的源文件，避免模块引用未声明包；
 
-  - `hdlin_ff_always_sync_set_reset` 和 `compile_seqmap_honor_sync_set_reset`：让 DC 把 RTL 里的同步置位/复位识别出来，并在映射时尽量用带同步复位的寄存器单元。
-
-  - <strong>约束</strong>：只有时钟（1.25 ns，800 MHz）和输入输出延迟（各 0.2 ns），和 `eda.toml` 里的 `clock = { port = "clk_i", period_ns = 1.25 }`、`io_delay_ns = 0.2` 一致。没有 driving cell、load、clock uncertainty。
-
-  - <strong>没有 check\_design</strong>。compile\_ultra 开始时 DC 自己提示：
-    
-        Information: There are 394445 potential problems in your design. Please run
-                     'check_design' for more information. (LINT-99)
-
-  - `compile_ultra` 没有带任何选项。
-
-  - compile 之后应该有的报告、写网表命令，日志里<strong>一条都没出现</strong>——因为 compile\_ultra 没跑完就超时了。这是下一章的大案例。
+  - <strong>宏单元隔离与检查完备</strong>：对黑盒 SRAM 设 `dont_touch`，并在综合前运行 `check_design`、补充完整时钟不确定度与驱动/负载约束；若缺少这些保护或盲目对大规模扁平设计跑无约束选项的 `compile_ultra`，极易导致运行时暴涨乃至超时。
 
 ## Yosys：开源的综合工具
 
@@ -305,30 +282,35 @@ Yosys 本身<strong>不是</strong>时序驱动的完整综合工具：它没有
 
 {% endhint %}
 
-### 对照真实案例：curryGPU 项目自己的 Yosys 脚本
+### 对照真实案例：Vortex 项目的 Yosys + read\_slang 脚本
 
-curryGPU 的 `rtl/impl/asic/map_modules.py` 会为每个模块单独调用 Yosys（单线程，绑定到一个 CPU 上），它拼出来的 ASIC 映射脚本是这样的（摘自源码，`{...}` 是 Python 会替换掉的变量）：
+开源 GPU 项目 Vortex 的 `hw/syn/yosys/run_synth.sh`（Apache 2.0 许可）展示了一套面向现代 SystemVerilog 的工程级 Yosys 综合脚本（核心命令节选）：
 
 ``` bash
-read_rtlil {src}; opt_expr; opt_clean; wreduce; peepopt; opt_clean; memory_map;
-techmap -map +/techmap.v -map +/choices/kogge-stone.v;
-dfflibmap -liberty {liberty}; abc -liberty {liberty} -script {abc_script}; opt_clean;
-hilomap -singleton -hicell {hi...} -locell {lo...};
-tee -q -o {d}.stat stat -liberty {liberty};
-write_verilog -noattr {d}.v
+read_liberty -lib $LIB_TGT
+read_slang --top $TOP --ignore-assertions -I ... -D SYNTHESIS -D ASIC \
+  --blackboxed-module VX_dp_ram_asic --blackboxed-module VX_sp_ram_asic ...
+setparam -unset WSELW t:VX_dp_ram_asic
+read_verilog -sv -lib VX_dp_ram_asic.v
+hierarchy -check -top $TOP
+techmap -map icg/nangate45.v          # VX_clockgate_asic -> CLKGATETST_X1
+proc; opt; fsm; opt; memory; opt; memory_map; opt; alumacc; wreduce; opt; share; opt
+techmap; opt
+dfflibmap -liberty $LIB_TGT
+abc -markgroups -D $ABC_PERIOD -liberty $LIB_TGT -script abc_map.script
+opt_clean -purge
+tee -o stat_lib.rpt stat -liberty $LIB_TGT
 ```
 
-几点值得注意：
+几点非常值得借鉴的工程细节：
 
-  - 读入的是 `read_rtlil`：项目先用另一个脚本（`elab_split.py`）把 elaborate 好的设计存成 Yosys 的中间格式 RTLIL，再按模块拆开并行映射；
+  - 直接使用 Yosys 内置的 `read_slang` 前端解析 SystemVerilog（interface、package、struct 等），无需外部 `sv2v` 转译；
 
-  - `techmap ... +/choices/kogge-stone.v`：加法器换成 Kogge-Stone 并行前缀结构（对应上一章的数据通路架构选择）；
+  - 对 SRAM 黑盒（`VX_dp_ram_asic` / `VX_sp_ram_asic`）追加 `read_verilog -sv -lib` 重声明，防止 `read_slang` 把多个不同参数实例的端口位宽折叠到第一个实例的宽度；
 
-  - ABC 脚本默认是 `+strash;map`（见 `–abc-script` 参数的默认值），即先转成 AIG 再直接映射，追求速度而不是极致的 QoR；
+  - 时钟门控 `VX_clockgate_asic` 先保留黑盒，再经 `techmap` 精确映射为库内 ICG 单元（如 Nangate45 的 `CLKGATETST_X1`）；
 
-  - `hilomap`：把常数 0/1 接到库里专门的恒定高/低电平输出单元（tie cell）上；
-
-  - 存储器：脚本先判断模块里有没有推断出的 memory，超过 `macro_bits`（默认 4096 位）的会被替换成 SRAM 宏单元模型，而不是被拆成触发器——这个思路下一章还会遇到。
+  - `abc` 显式传入<strong>限界映射脚本</strong>（只跑 `strash; &get -n; &nf {D}; &put; buffer; upsize; dnsize; stime -p`），主动避开默认脚本中没有运行时间上界的 `scorr`/`&dch`/`retime`——下一章将专门剖析这一决定背后的真实耗时事故。
 
 {% hint style="info" %}
 **案例：lowRISC Ibex 处理器的开源综合流程**
@@ -458,7 +440,7 @@ $$
 
 ##### 第四步：用同样的思路读 DC 结果
 
-DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定义单位。读取总面积后，常计算两项归一化比值：除以 NAND2 面积得到 GE，除以触发器数量得到平均每比特寄存器所带组合逻辑面积。若一个 50 万 GE 的模块包含 8 万个触发器，则面积开销大概率主导于寄存器阵列而非组合运算逻辑——下一章的 `tensor_slice` 即属此例。
+DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定义单位。读取总面积后，常计算两项归一化比值：除以 NAND2 面积得到 GE，除以触发器数量得到平均每比特寄存器所带组合逻辑面积。若一个 50 万 GE 的模块包含 8 万个触发器，则面积开销大概率主导于寄存器阵列而非组合运算逻辑——这正是大规模存储误用触发器推断时的典型信号。
 
 ![](assets/s3-02-synthesis-flow-9.svg)
 
@@ -466,9 +448,9 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
 
 综合脚本一跑就是几十分钟到几小时，出了问题再回头找线索会很痛苦。下面几个小习惯成本很低，回报很高：
 
-1.  <strong>每一步打时间戳</strong>。在 Tcl 里写一行 `puts "[clock format [clock seconds]] start compile"`，放在每个大步骤前后。下一章会看到，tensor\_slice 的日志正因为缺少这类信息，只能靠 DC 自己的进度表推断各阶段用了多久。
+1.  <strong>每一步打时间戳</strong>。在 Tcl 里写一行 `puts "[clock format [clock seconds]] start compile"`，放在每个大步骤前后；在 Shell 里用辅助函数记录阶段耗时（如 Vortex `run_synth.sh` 的 `stamp` 函数）。
 
-2.  <strong>报告写到文件</strong>。DC 里可以用重定向 `report_qor > rpt/qor.rpt`，也可以用 `redirect -file rpt/qor.rpt {report_qor}`；Yosys 用 `tee -o <file> <cmd>`（curryGPU 的脚本里就是 `tee -q -o {d}.stat stat ...`）。
+2.  <strong>报告写到文件</strong>。DC 里可以用重定向 `report_qor > rpt/qor.rpt`，也可以用 `redirect -file rpt/qor.rpt {report_qor}`；Yosys 用 `tee -o <file> <cmd>`（如 `tee -o stat_lib.rpt stat -liberty ...`）。
 
 3.  <strong>保存完整日志</strong>。DC 用 `dc_shell -f syn.tcl | tee syn.log`；Yosys 用 `yosys -l synth.log`。日志里的 Warning 和 Information 往往比报告更早暴露问题。
 
@@ -502,7 +484,7 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
 {% hint style="danger" %}
 **常见误区**
 
-<strong>问题 4：综合运行时间过长未结束</strong>。优先通过日志定位工具当前所处的优化阶段，检查 `elaborate` 推断的寄存器总量以及是否存在大规模寄存器阵列与多路选择器，而非盲目增加 CPU 核心数——下一章以 curryGPU 的 `tensor_slice` 为例演示该诊断流程。
+<strong>问题 4：综合运行时间过长未结束</strong>。优先通过日志定位工具当前所处的优化阶段，检查推断的寄存器总量、未黑盒化的存储阵列，以及 ABC 是否执行了无时间上界的顺序优化遍，而非盲目增加 CPU 核心数——下一章以开源 GPU Vortex 为例演示该诊断流程。
 
 {% endhint %}
 
@@ -521,7 +503,7 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
 
 6.  开源流程通常是 Yosys 综合配合 OpenSTA 或 iSTA 进行静态时序分析。
 
-7.  curryGPU 的 tensor\_slice DC 脚本：只有时钟和 IO 延迟约束、没有 check\_design、compile\_ultra 不带选项，且在 compile 阶段超时。
+7.  大规模开源 GPU（如 Vortex）的 Yosys 流程：需配合 `read_slang`、SRAM 黑盒隔离与限界 ABC 映射脚本，才能兼顾正确性与可控运行时间。
 
 {% endhint %}
 
@@ -534,11 +516,11 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
     set_app_var link_library   [list * std.db]
     ```
 
-2.  解释 analyze 和 elaborate 的区别。为什么同一个模块 `tensor_dot_lzc` 在 DC 日志里会以 `tensor_dot_lzc_LOG_W6` 的名字出现？
+2.  解释 analyze 和 elaborate 的区别。为什么同一个参数化模块（例如 `VX_pending_size`）在综合网表中会针对不同参数值生成多个独立实例名？
 
 3.  在 Yosys 里只执行 `read_verilog counter.v; synth -top counter; stat`，stat 里会出现 `DFF`、`NAND` 这些库单元吗？为什么？
 
-4.  curryGPU 的 tensor\_slice 脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
+4.  假设一份子模块的 DC 综合脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
 
 5.  写网表之前为什么要 `change_names -rules verilog -hierarchy`？`set_svf` 为什么要放在脚本开头而不是结尾？
 
@@ -562,13 +544,13 @@ set_app_var link_library [list * std.db sram_1024x64.db]
 
 analyze 只看单个文件：检查语法，把每个模块的抽象语法模板存进 WORK 库，此时参数还没有确定的值。elaborate 从顶层出发，按实际例化时传入的参数将模板实例化，展开层次、推断寄存器，生成 GTECH 网表。
 
-同一个模块用不同参数例化时，生成的电路不一样，DC 就给每种参数组合起一个新名字：模块名后面接参数名和值。日志里那条信息是 `Building the design ’tensor_dot_lzc’ ... with the parameters LOG_W=6`，所以设计名就成了 `tensor_dot_lzc_LOG_W6`。同理 `tensor_dot_ge_0000000a` 是参数 `W=32’h0000000a`（即 10）。
+同一个模块用不同参数例化时，生成的电路结构不同，工具会为每种参数组合生成独立的特化设计名（如 DC 中的 `<模块名>_<参数名><值>` 或 Yosys `read_slang` 中的 `<模块名>$<实例路径>`），以便分别优化与报告。
 
 ### 第 3 题：synth 之后有没有库单元
 
 不会。`synth` 里没有任何 liberty 文件，它只把设计映射到 Yosys 内部的通用单元（`$_DFF_P_`、`$_AND_`、`$_XOR_` 等），`synth` 内部调用的 `abc` 也只是映射到通用门。只有执行了 `dfflibmap -liberty` 和 `abc -liberty` 之后，网表里才会出现库单元名。此时用 `stat -liberty` 才能算出以库面积为单位的总面积。
 
-### 第 4 题：给 tensor\_slice 补约束
+### 第 4 题：为最小综合脚本补齐约束与检查
 
 可以补的有（数值要按项目实际情况定）：
 
@@ -578,9 +560,9 @@ analyze 只看单个文件：检查语法，把每个模块的抽象语法模板
 
 3.  `set_max_transition` / `set_max_fanout`：设计规则，防止出现扇出极大、翻转极慢的线；
 
-4.  `check_design` 和 `check_timing`：compile 之前先核查设计连通性与约束完整性，日志里 LINT-99 提示的 394445 个潜在问题至少要统计其具体告警类别；
+4.  `check_design` 和 `check_timing`：compile 之前先核查设计连通性与约束完整性，统计各类 lint 告警（未驱动端口、多驱动线网、未约束端点）；
 
-5.  如果确有不需要按单周期检查的路径（比如准静态配置寄存器），用 `set_false_path` 或 `set_multicycle_path` 说明，避免工具在不重要的路径上浪费力气。
+5.  如果确有不需要按单周期检查的路径（比如异步复位或准静态配置寄存器），用 `set_false_path` 或 `set_multicycle_path` 说明，避免工具在不重要的路径上浪费算力。
 
 ### 第 5 题：change\_names 与 SVF
 

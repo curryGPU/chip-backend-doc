@@ -410,7 +410,7 @@ C_{\text{eff}} = (1 - k)\, C_c
 \end{tabular}
 \end{center}
 
-同一条导线在不同邻线切换组合下，延迟在 $6.9\ \text{ps} \sim 13.8\ \text{ps}$ 间波动（相对基准的偏移量即 \textbf{delta delay}，分别为 $-3.5\ \text{ps}$ 与 $+3.4\ \text{ps}$）。多级串联逻辑中每级正向 delta delay 累加，例如在时钟周期 $1.25\ \text{ns}$ 的 \code{tensor\_slice} 设计中，若十余级路径累计受串扰拖慢 $30\ \text{ps}$（占周期 $2.4\%$），原本 $+20\ \text{ps}$ 正余量的路径即转为 $-10\ \text{ps}$ setup 违例。
+同一条导线在不同邻线切换组合下，延迟在 $6.9\ \text{ps} \sim 13.8\ \text{ps}$ 间波动（相对基准的偏移量即 \textbf{delta delay}，分别为 $-3.5\ \text{ps}$ 与 $+3.4\ \text{ps}$）。多级串联逻辑中每级正向 delta delay 累加，例如在时钟周期 $1.25\ \text{ns}$ 的 800\,MHz 设计中，若十余级路径累计受串扰拖慢 $30\ \text{ps}$（占周期 $2.4\%$），原本 $+20\ \text{ps}$ 正余量的路径即转为 $-10\ \text{ps}$ setup 违例。
 
 \subsection{串扰延迟与噪声毛刺波形}
 

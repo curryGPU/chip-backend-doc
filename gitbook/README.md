@@ -18,6 +18,6 @@
 | 5\. 布局与时钟树               | placement、拥塞、CTS                                | 2 周   |
 | 6\. 布线                   | global/detail route、DRC、串扰                      | 1–2 周 |
 | 7\. 签核                   | signoff STA、DRC/LVS、IR/EM、ECO                   | 2 周   |
-| 8\. 综合实战                 | OpenROAD 跑通 gcd/AES/tinyRocket；分析 tensor\_slice | 2–3 周 |
+| 8\. 综合实战                 | OpenROAD 跑通 gcd/AES/tinyRocket；Vortex 开源 GPU 实战 | 2–3 周 |
 
 $$\star$$ STA 是后端最核心的部分，后面每个阶段做的事几乎都是为了让时序收敛。

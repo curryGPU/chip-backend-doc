@@ -307,7 +307,7 @@ ORFS 仓库顶层包含两个核心目录：
 {% hint style="success" %}
 **和后端的联系**
 
-本书后续实验推荐用 <strong>asap7</strong>：它最接近先进工艺（FinFET、多层金属），跑得也快；curryGPU 项目自己的综合流程也支持 ASAP7（见《案例：curryGPU 项目的后端流程》一章）。但要记住它<strong>不能流片</strong>，结果只用于学习和比较。如果你想做一颗真的芯片，就用 sky130、gf180 或 ihp-sg13g2。
+本书后续实验推荐用 <strong>asap7</strong> 和 <strong>nangate45</strong>：前者最接近先进工艺（FinFET、多层金属），开源 GPU 项目 Vortex 的综合流程（`hw/syn/yosys/Makefile`）也默认支持这两种平台（见《案例：开源 GPU Vortex 的后端流程与分层实战》一章）。但要记住它们<strong>不能流片</strong>，结果只用于学习和比较。如果你想做一颗真的芯片，就用 sky130、gf180 或 ihp-sg13g2。
 
 {% endhint %}
 

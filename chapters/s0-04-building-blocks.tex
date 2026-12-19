@@ -257,7 +257,7 @@ SKY130 库里就有现成的全加器单元 \code{sky130\_fd\_sc\_hd\_\_fa\_1} �
 \end{tabular}
 \end{center}
 
-延迟和位宽\textbf{成正比}。在 \code{tensor\_slice} 的 1.25ns 周期里，一个 64 位的行波进位加法器光进位链就超时了。
+延迟和位宽\textbf{成正比}。在 1.25ns（800\,MHz）周期里，一个 64 位的行波进位加法器光进位链就超时了。
 
 \subsection{超前进位：不等了，提前算}
 
@@ -475,7 +475,7 @@ $N$ 位相等比较器 = $N$ 个 XNOR + 一棵 $\log_2 N$ 级的与门树。32 �
 \textbf{在后端会带来什么}：移位寄存器相邻触发器之间\textbf{无组合逻辑延迟}，$t_{comb,min} \approx 0$，极易触发 \textbf{hold 违例}（尤其是时钟树综合后若捕获寄存器时钟晚于发起寄存器）。后端工具必须在这类短路径上插入大量延迟缓冲器以修复 hold，导致总单元数明显增加。
 
 \begin{backend}
-项目里的 \code{tensor\_dot\_core.v}（在 \code{.eda\_staging/tensor\_slice/rtl/} 下）就有一个 8 位的移位寄存器：
+在 GPU 计算单元的流水线控制中，常会使用 8 位移位寄存器记录最近 8 拍的活跃状态：
 \begin{lstlisting}[language=Verilog]
 busy_q <= {busy_q[6:0], |vld_i};
 \end{lstlisting}
@@ -643,7 +643,7 @@ GPU 需同时维护数万个并发线程上下文，寄存器堆容量极大。�
 
 总存储比特数为 $20\,480 \times 1024 \times 8 \approx 1.68$ 亿比特。若采用静态 D 触发器（约 20 余管/比特）实现，仅存储位即需 30 余亿晶体管（未计入读 MUX）；而采用 6T SRAM 阵列仅约 10 亿晶体管。因此 GPU 大容量寄存器堆通常基于定制 SRAM 阵列与分块（banking）结构实现（白皮书未公开具体电路细节，此为业界常规架构）。
 
-curryGPU 项目同样面临容量扩展权衡：寄存器堆与片上缓存达到一定规模后必须替换为 SRAM 宏单元，并在物理实现阶段纳入宏单元布局规划。
+开源 RISC-V GPU 项目 Vortex 同样面临容量扩展权衡：寄存器堆（\code{gpr\_ram}）、指令缓存与本地共享存储（\code{lmem}）达到一定规模后必须替换为 SRAM 宏单元（在 ASIC 综合流程中映射为 \code{VX\_dp\_ram\_asic} / \code{VX\_sp\_ram\_asic} 黑盒），并在物理实现阶段纳入宏单元布局规划。
 
 来源：NVIDIA，NVIDIA Tesla V100 GPU Architecture 白皮书（WP-08608-001\_v1.1），表 1 及 SM 结构说明。
 \end{casestudy}
@@ -784,10 +784,10 @@ Efabless 与 Google 开放流片项目基于 SKY130 工艺，其 Caravel 封装�
 \end{casestudy}
 
 \begin{backend}
-项目 \code{rtl/impl/asic/} 目录下的脚本将 SRAM 作为特殊边界对象处理：
+开源 GPU 项目 Vortex 的 \code{hw/syn/yosys/} 流程将 SRAM 作为特殊边界对象处理：
 \begin{itemize}
-  \item \code{sram\_model.py} 通过 \code{--sram-lib-dir} 读入存储器编译器生成的 \code{.lib} 时序库；
-  \item \code{check\_levels.md} 在排查逻辑级数统计异常时明确指出，当流程未将 SRAM 宏正确识别为时序起终点边界时，会导致跨宏逻辑级数误统计；因此流程强制将 SRAM 宏作为路径起终点处理。
+  \item 在 \code{-D ASIC} 宏下，超过阈值的大容量同步 RAM 会实例化 \code{VX\_dp\_ram\_asic} / \code{VX\_sp\_ram\_asic} 黑盒占位，并在综合时保持黑盒属性；
+  \item \code{sram\_cost.py} 从综合后导出的 JSON 网表中扫描所有黑盒实例的读写口位宽与地址位宽，自动汇总总比特数与估算面积；签核时则须替换为存储器编译器生成的真实 \code{.lib} 与 \code{.lef}，并强制将 SRAM 宏作为时序路径起终点边界处理。
 \end{itemize}
 \end{backend}
 
@@ -852,21 +852,20 @@ Efabless 与 Google 开放流片项目基于 SKY130 工艺，其 Caravel 封装�
 
 假设某模块含 2000 个触发器，在 80\% 的时钟周期内处于空闲状态。无门控时所有触发器时钟引脚每周期均发生翻转；插入 ICG 后，仅 20\% 周期发生翻转，下游时钟树及触发器时钟引脚动态功耗约降至原来的 1/5（扣除 ICG 自身及上游时钟干线开销后仍可大幅节省）。综合工具可根据 RTL 中的条件更新逻辑自动提取并插入 ICG 单元。
 
-\begin{casestudy}[：本项目 tensor\_dot\_core 里的时钟门控]
-项目的 \code{tensor\_dot\_core.v} 里例化了一个时钟门控模块 \code{tensor\_clk\_gate}，它的实现（不旁路时）正是本节讲的锁存器 + 与门结构：
+\begin{casestudy}[：开源 GPU Vortex 里的时钟门控模型]
+开源 RISC-V GPU 项目 Vortex 的 \code{hw/syn/libs/no\_mem/VX\_clockgate\_asic.v} 给出了一段标准的无毛刺锁存器 + 与门时钟门控行为模型：
 
 \begin{lstlisting}[language=Verilog]
-always @(*)
-begin
-    if (!clk_i)          // CLK 为低时锁存器透明
-        en_l = en_i;
+reg en_latched;
+always @(*) begin
+    if (~clk_in) begin   // 时钟为低时锁存器透明
+        en_latched = en;
+    end
 end
-assign gclk_o = clk_i && en_l;
+assign clk_out = clk_in & en_latched;
 \end{lstlisting}
 
-使能信号是 \code{clk\_en = adv \&\& (vld\_i[0] || (|busy\_q))}：仅当流水线允许前进（\code{adv}），且当前周期有新输入数据或 8 位移位寄存器 \code{busy\_q} 显示最近 8 拍内仍有数据在流水线中处理时，才开启局部时钟；流水线完全空闲时关断全部点积核心寄存器时钟，综合运用了移位寄存器、电平敏感锁存器与 ICG 结构。
-
-在后端流程中，项目文件 \code{rtl/impl/asic/check\_clock\_gate.md} 记录了一项关键问题：若模块级时序建模误将时钟门控单元视为时序边界阻断单元，下游时钟传播将中断，导致后续寄存器 setup 检查静默显示为 \code{INF}（无时序检查），掩盖潜在违例。因此流程中专门增设了时钟穿透校验脚本。（以上信息源于仓库文档；该模块最终综合为库内 ICG 单元还是分立锁存器与与门取决于综合库映射配置。）
+在 Yosys 综合阶段，该模块先作为黑盒保留，随后通过 \code{hw/syn/libs/icg/nangate45.v} 执行 \code{techmap} 直接映射为 Nangate45 标准单元库的集成时钟门控单元 \code{CLKGATETST\_X1}（使能端接 \code{E}、时钟接 \code{CK}、输出 \code{GCK}、扫描测试端 \code{SE} 接 \code{1'b0}）。在模块级 STA 建模中，必须确保时钟能够正确穿透 ICG 单元传向后续寄存器；否则下游触发器会丢失时钟定义，导致相关 setup 检查静默变为 \code{INF}（无时序约束），掩盖真实违例。
 \end{casestudy}
 
 \textbf{在后端会带来什么}：

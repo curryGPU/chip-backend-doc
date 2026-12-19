@@ -215,7 +215,7 @@ $$
 
 *图 19.8　电压降低、延迟变大（alpha-power 近似模型，示意参数）*
 
-<strong>例 2</strong>：curryGPU 的 `tensor_slice` 模块时钟周期是 1.25 ns（800 MHz，见项目配置文件 `eda.toml`）。假设某条路径在标称电压下延迟 1.20 ns，余量（slack）50 ps，看起来没问题。如果这条路径所在区域动态压降达到 50 mV（0.9 V 变 0.85 V），按上面的示意模型延迟增加约 7%： 
+<strong>例 2</strong>：以一个 800 MHz 目标模块（时钟周期 1.25 ns，例如 Vortex 在 `hw/syn/yosys/Makefile` 中的默认 `CLOCK_FREQ ?= 800`）为例。假设某条路径在标称电压 0.9 V 下延迟 1.20 ns，余量（slack）50 ps，看起来没问题。如果这条路径所在区域动态压降达到 50 mV（0.9 V 变 0.85 V），按上面的示意模型延迟增加约 7%： 
 
 $$
 1.20\ \text{ns} \times 1.07 \approx 1.284\ \text{ns} > 1.25\ \text{ns}

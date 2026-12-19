@@ -213,7 +213,7 @@ $$
 
   - DC 有一个叫 <strong>DesignWare</strong> 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），`compile_ultra` 会根据这条路径的时序要求挑选，必要时还会做<strong>数据通路优化</strong>——例如将 $$a+b+c+d$$ 合并成进位保留加法树（carry-save adder tree），仅在末级执行一次进位传播。
 
-  - Yosys 默认的 `techmap` 会把 `$add` 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带 `+/choices/kogge-stone.v`。本书配套的 curryGPU 项目自己的综合脚本里就写着 `techmap -map +/techmap.v -map +/choices/kogge-stone.v`（见下一章）。
+  - Yosys 默认的 `techmap` 会把 `$add` 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带的并行前缀加法器 `+/choices/kogge-stone.v`，或在 RTL 中显式例化快速加法器模块（如 Vortex 中的 `VX_ks_adder.sv`）。
 
 ### 乘法器
 
@@ -256,7 +256,7 @@ DC 做这些优化时会在日志里打印信息，例如：
 
 第一条说常量寄存器被删，第二条说等价寄存器被合并。
 
-这两条都是在 curryGPU 的 tensor\_slice 综合日志里真实出现过的（《读懂综合报告与案例分析》一章会详细看这份日志：其中 OPT-1206 出现 273 次，OPT-1215 出现 3448 次）。
+这两条提示在大规模算术与流水线设计的 DC 综合日志中非常常见（常达数百至数千次），用于精简无用或重复的寄存器比特。
 
 {% hint style="danger" %}
 **常见误区**
@@ -289,7 +289,7 @@ DC 里可以用 `compile_ultra -retime` 做局部 retiming（Synopsys 资料里�
 
 ### 层次是什么
 
-RTL 是一层套一层写的：顶层 `tensor_slice` 里面例化了 `tensor_dot_core`，它里面又有 `tensor_dot_group`、`tensor_dot_lane`…… 这叫<strong>层次</strong>（hierarchy）。
+RTL 是一层套一层写的：例如开源 GPU Vortex 中，顶层 `VX_core_top` 例化了 `VX_core`，其内部又包含 `VX_execute_slice`、`VX_issue_slice`、`VX_alu_block`、`VX_lsu_block` 等子模块……这叫<strong>层次</strong>（hierarchy）。
 
 综合时有两种层次处理策略：
 
@@ -352,7 +352,7 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
 {% hint style="success" %}
 **和后端的联系**
 
-curryGPU 的 `tensor_slice` RTL 里有一个手写的时钟门控模块 `tensor_clk_gate`。DC 日志的 Inferred memory devices 表中，它被推断出了一个 1 位锁存器 `GATE_GEN.en_l_reg`——这正是锁存器加与门式门控中的使能锁存器，属于有意设计而非编码缺陷。《读懂综合报告与案例分析》一章讲推断出锁存器警告时会再提到如何区分。项目文档 `rtl/impl/asic/check_clock_gate.md` 还记录了时钟门控在边界时序模型中导致下游时钟链路缺失的失效模式，因此门控单元在分层流程中须重点核查。
+开源 GPU 项目 Vortex 在 `hw/syn/libs/no_mem/VX_clockgate_asic.v` 中给出了行为级锁存器 + 与门时钟门控模型，并在 ASIC 综合阶段通过 `hw/syn/libs/icg/nangate45.v` 直接映射为库内集成时钟门控单元 `CLKGATETST_X1`。这提醒我们：看到锁存器报告先区分有意设计的 ICG 与意外缺陷，同时在分层 STA 流程中必须确保门控单元不会阻断下游时钟传播。
 
 {% endhint %}
 
@@ -394,7 +394,7 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 {% hint style="warning" %}
 **关键点**
 
-看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式。下一章和《读懂综合报告与案例分析》一章会看到 curryGPU 的 tensor\_slice 日志里出现了 `Beginning WLM Backend Optimization` 这一阶段——它跑的是<strong>传统的线负载模型模式</strong>，脚本里也没有设置任何物理信息。
+看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式：若出现 `Beginning WLM Backend Optimization`，则说明工具运行在<strong>传统的线负载模型模式</strong>（脚本未加载物理库或布局边界信息）；若运行在 topographical 模式，则会出现粗布局与拥塞感知相关阶段。
 
 {% endhint %}
 
@@ -519,7 +519,7 @@ $$
 
 2.  <strong>自底向上（bottom-up）综合</strong>：先单独综合大的子模块，存成网表或 `.ddc`，顶层综合时把它们当作已完成的块（设 `dont_touch` 或用模块时序模型）。代价：需要给每个子模块写约束（时间预算），预算分配不好，子模块各自满足、拼起来却不满足。
 
-这两种做法的核心都是将大规模单一网表分解为多个可控子问题。《读懂综合报告与案例分析》一章的 `tensor_slice` 案例里，DC 日志显示它在 Pass 1 之前打平了 12066 个层次中的 11801 个——这和本题讨论的正是同一问题。
+这两种做法的核心都是将大规模单一网表分解为多个可控子问题。在实际大型 GPU 模块综合时，综合器往往会在 Pass 1 之前把成千上万个子层次中的绝大多数自动打平（auto-ungroup），若不加分层管控，就会出现与本题讨论完全相同的运行时间与内存失控问题。
 
 ## 延伸阅读
 

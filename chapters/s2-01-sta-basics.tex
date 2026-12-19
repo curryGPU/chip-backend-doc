@@ -165,7 +165,7 @@ STA 把电路拆成一段一段的\textbf{时序路径}（timing path）。每�
 除了上述四类数据路径，STA 还会对触发器的异步复位端进行恢复/移除（recovery/removal）检查，以及对时钟门控单元的使能端进行门控检查（详见下一章）。其基本数学模型与 setup/hold 一致。
 
 \begin{backend}
-项目脚本 \code{rtl/impl/asic/nvriscv\_core\_sta.tcl} 即按路径类型分组执行分析：利用 OpenSTA 分别统计 \code{reg2reg}、\code{in2reg}、\code{reg2out} 三类路径的最差 setup 与 hold slack，并将报告输出至 \code{strict/} 目录。脚本中设定时钟周期 \code{set period 1.25}、I/O 外部延迟为 0（\code{set\_input\_delay 0}、\code{set\_output\_delay 0}），并将异步复位端口 \code{rst\_ni} 设为 \code{false\_path}。
+在工程化 OpenSTA 脚本中，通常会按路径类型分组执行分析：分别针对 \code{reg2reg}、\code{in2reg}、\code{reg2out} 三类路径统计最差 setup 与 hold slack，例如设定目标时钟周期 \code{set period 1.25}、按预算设置 \code{set\_input\_delay} / \code{set\_output\_delay}，并将异步复位端口 \code{reset} 设为 \code{false\_path}（见 \code{examples/06\_vortex\_gpu/core\_constraint.sdc}）。
 \end{backend}
 
 \section{发射沿、捕获沿与统一时序窗口模型}
@@ -358,7 +358,7 @@ FF2.D    & 1.5D{旧} 5.6D{（还在变化）} 7.9D{A 稳定} \\
 
 \subsection{算例 1：800\,MHz 下的一条路径}
 
-\code{tensor\_slice} 的目标周期是 $T=1.25$\,ns（800\,MHz）。某条 reg2reg 路径（示意数字）：$T_{cq}=0.10$\,ns，$T_{comb,max}=0.95$\,ns，$T_{su}=0.05$\,ns。
+以 $T=1.25$\,ns（800\,MHz）为目标周期。某条 reg2reg 路径（示意数字）：$T_{cq}=0.10$\,ns，$T_{comb,max}=0.95$\,ns，$T_{su}=0.05$\,ns。
 \[
 \begin{aligned}
 AT &= 0.10 + 0.95 = 1.05\ \text{ns}\\

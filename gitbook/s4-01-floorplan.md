@@ -384,9 +384,15 @@ Basilisk 是苏黎世联邦理工学院（ETH Zürich）PULP 团队做的一颗 
 {% endhint %}
 
 {% hint style="info" %}
-**案例：curryGPU 项目的现状**
+**案例：开源 GPU Vortex 单核的面积估算**
 
-我们的 curryGPU 项目里，`tensor_slice` 模块的 DC 综合目前在 17400.9 秒后超时，没有得到面积结果（见 `.eda_staging/tensor_slice_out/summary.json`），所以<strong>还没有走到 floorplan 这一步</strong>。等综合跑通后，floorplan 的第一步就是用本章的例 1、例 2 的方法：拿综合报告里的标准单元面积和 SRAM 面积，按 50%–70% 的利用率估出 core 尺寸。项目的 `rtl/impl/asic/` 目录下有 SRAM 时序/面积模型脚本（`sram_model.py`），可以作为估算 SRAM 面积的起点。（以上关于后续步骤的部分属于计划和推测，不是已发生的事实。）
+以本书 `examples/06_vortex_gpu/` 中实测的最小单核 `VX_core_top`（RV32IM、1 核 / 4 warp / 4 thread，Nangate45）为例：综合后标准单元逻辑面积为 <strong>343 714 $$\mu$$m$$^2$$</strong>（159 667 个单元、33 472 个触发器），另有 <strong>9 个 SRAM 黑盒宏</strong>（共 20 KiB，由 Vortex 自带 `sram_cost.py` 按连通性估算面积为 17 284 $$\mu$$m$$^2$$，ASAP7 tiled 参考模型为 11 971 $$\mu$$m$$^2$$）。若按 55% 的初始利用率规划 core 面积： 
+
+$$
+A_{\text{core}} \approx \frac{343\,714}{0.55} + 17\,284 \approx 6.42\times 10^5\,\mu\text{m}^2 \approx 0.64\,\text{mm}^2
+$$
+
+ 对应边长约 800 $$\mu$$m $$\times$$ 800 $$\mu$$m 的正方形 core（实际还需为 9 个 SRAM 宏各自预留 halo、电源环网与周边布线通道）。这正是本章例 1、例 2 方法在真实 GPU 核上的直接应用。
 
 {% endhint %}
 

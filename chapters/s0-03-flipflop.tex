@@ -292,7 +292,7 @@
 f = \frac{1}{T}:\qquad
 \begin{aligned}
 T &= 1\,\text{ns} &\Rightarrow\; f &= 1\,\text{GHz}\\
-T &= 1.25\,\text{ns} &\Rightarrow\; f &= 800\,\text{MHz}\quad\text{（\code{tensor\_slice} 的目标）}\\
+T &= 1.25\,\text{ns} &\Rightarrow\; f &= 800\,\text{MHz}\quad\text{（典型 800\,MHz 目标）}\\
 T &= 0.5\,\text{ns} &\Rightarrow\; f &= 2\,\text{GHz}\\
 T &= 100\,\text{ps} &\Rightarrow\; f &= 10\,\text{GHz}\quad\text{（第 1 章第 3 题，只是练习用的数字）}
 \end{aligned}
@@ -303,7 +303,7 @@ T &= 100\,\text{ps} &\Rightarrow\; f &= 10\,\text{GHz}\quad\text{（第 1 章第
 占空比的例子：周期 1.25ns、占空比 50\% 的时钟，高电平和低电平各 625ps。如果占空比是 40\%，高电平只有 500ps，低电平 750ps。对只用上升沿的触发器来说占空比影响不大；但对用到下降沿或者用锁存器的电路，高、低电平各有多长就很重要了。
 
 \begin{backend}
-后端约束文件里第一句通常就是定义时钟，比如项目 \code{eda.toml} 里写的时钟端口 \code{clk\_i}、周期 1.25ns，到了 SDC 里会变成一条 \code{create\_clock} 命令。时钟从哪里来（PLL 锁相环等）、怎样送到几十万个触发器、各处到达时间差多少，分别在《时钟：latency、skew、jitter、uncertainty》《SDC 时序约束》《时钟树综合 CTS》几章讲。
+后端约束文件里第一句通常就是定义时钟，比如一个 800\,MHz 目标设计的时钟端口 \code{clk}、周期 1.25\,ns，到了 SDC 里会变成一条 \code{create\_clock} 命令。时钟从哪里来（PLL 锁相环等）、怎样送到几十万个触发器、各处到达时间差多少，分别在《时钟：latency、skew、jitter、uncertainty》《SDC 时序约束》《时钟树综合 CTS》几章讲。
 \end{backend}
 
 \section{寄存器：一排触发器}
@@ -559,7 +559,7 @@ t_{cq} + t_{comb,min} \;\ge\; t_h
 \end{itemize}
 
 \begin{keypoint}
-这道题里，寄存器开销 $t_{cq}+t_{su} = 50$ps 占了 100ps 周期的\textbf{一半}。周期越短，这部分固定开销占的比例越大。换成 \code{tensor\_slice} 的 1.25ns 周期，同样 50ps 的开销只占 4\%。这就是为什么频率不能无限提高：周期短到一定程度，大部分时间都被触发器自己吃掉了。
+这道题里，寄存器开销 $t_{cq}+t_{su} = 50$ps 占了 100ps 周期的\textbf{一半}。周期越短，这部分固定开销占的比例越大。换成 1.25ns（800\,MHz）周期，同样 50ps 的开销只占 4\%。这就是为什么频率不能无限提高：周期短到一定程度，大部分时间都被触发器自己吃掉了。
 \end{keypoint}
 
 \section{流水线：切分关键路径提升吞吐}
@@ -741,7 +741,7 @@ Intel 的 NetBurst 微架构（Pentium 4）以超深流水线著称：早期的 
 
 用本章的知识换算一下：1.3GHz 的周期约为 $1/1.3\,\text{GHz} \approx 769$ps，2GHz 的周期是 500ps。在一拍里，要扣掉触发器的 clk-to-q 和 setup（再加上后面会学的时钟偏差等余量），剩下的才是每级流水线能用的组合逻辑时间。工艺变先进（门变快）和流水线怎么切，共同决定了能跑多快。
 
-对比本项目：\code{tensor\_slice} 的目标周期 1.25ns（800MHz），比香山的周期长，但它要在一拍里做的是大量的张量运算，组合逻辑同样可能很深。
+对比典型 GPU 计算模块：目标周期 1.25ns（800MHz）虽然比香山的周期长，但它要在一拍里做的是大量的并行算术/张量运算，组合逻辑同样可能很深。
 
 来源：香山官方文档 xiangshan-doc.readthedocs.io；The Register，2021 年 7 月 6 日关于 XiangShan 的报道。
 \end{casestudy}
@@ -793,7 +793,7 @@ STA 工具检查时序，第一步就是\textbf{找触发器}：每个触发器�
   \item hold 违例 $\to$ 中间那段太快，插缓冲器修，降频没用；
   \item 设计里有多少个触发器、它们分布在哪，会直接影响时钟树有多大、功耗多少（时钟要送到每一个触发器）。
 \end{itemize}
-项目的 \code{rtl/impl/asic/} 目录里有一个 \code{sta\_endpoints.tcl}，从名字看就是按时序路径的终点（endpoint，即捕获寄存器的 D 端等）来整理时序结果的脚本。
+开源 GPU 项目 Vortex 的 \code{hw/syn/yosys/} 目录里有一个 \code{sta\_endpoints.tcl}，就是按时序路径的终点（endpoint，即捕获寄存器的 D 端等）来整理 OpenSTA 时序结果的脚本。
 \end{backend}
 
 \section{常见误区}
@@ -823,7 +823,7 @@ STA 工具检查时序，第一步就是\textbf{找触发器}：每个触发器�
 
 \begin{enumerate}
   \item \textbf{画波形}：CLK 周期为 8 个时间单位，高电平位于每个周期前 4 个单位（时刻 0--4、8--12、16--20 为高）。D 在时刻 0--2 为 0，2--6 为 1，6--13 为 0，13--24 为 1。分别画出 EN 接 CLK 的 D 锁存器与上升沿 D 触发器的输出 Q（忽略元件延迟，假设 Q 初始为 0）。
-  \item \textbf{时钟换算}：(1) 2.5GHz 的时钟周期是多少？(2) \code{tensor\_slice} 的时钟占空比如果是 50\%，高电平有多长？(3) 假设 $t_{cq}=60$ps、$t_{su}=40$ps（示意），在 \code{tensor\_slice} 的周期下，组合逻辑最多能有多长？
+  \item \textbf{时钟换算}：(1) 2.5GHz 的时钟周期是多少？(2) 一个 800\,MHz（周期 1.25\,ns）设计的时钟占空比如果是 50\%，高电平有多长？(3) 假设 $t_{cq}=60$ps、$t_{su}=40$ps（示意），在 1.25\,ns 周期下，组合逻辑最多能有多长？
   \item \textbf{重算第 1 章第 3 题}：路径组合逻辑 105ps，$t_{cq}=30$ps，$t_{su}=20$ps。(1) 周期 100ps 时 slack 是多少？(2) 不改电路，最高能跑多少 GHz？(3) 要在 100ps 下满足时序，组合逻辑至少要缩短多少？
   \item \textbf{流水线}：一段组合逻辑 900ps，寄存器开销 $t_{cq}+t_{su}=50$ps。(1) 不切时最高频率？(2) 均匀切成 3 级，周期、吞吐量提升倍数、延迟各是多少？(3) 如果只能切成 400ps、300ps、200ps 三段呢？
   \item \textbf{hold}：一个移位寄存器里，FF1 的 Q 直接连到 FF2 的 D，中间没有任何门。$t_{cq}$ 最短 20ps，$t_h = 25$ps（示意）。会不会违反 hold？降频有没有用？该怎么修？
@@ -862,7 +862,7 @@ STA 工具检查时序，第一步就是\textbf{找触发器}：每个触发器�
 
 (2) 周期 1.25ns，占空比 50\%，高电平 $= 1.25 \times 0.5 = 0.625\,\text{ns} = 625\,\text{ps}$。
 
-(3) 组合逻辑最多 $= T - t_{cq} - t_{su} = 1250 - 60 - 40 = 1150$ps。这只是一个上限，真实设计还要再扣时钟偏差、不确定度（uncertainty）等余量，后面 STA 部分会讲。项目的 \code{eda.toml} 里还有一个 \code{io\_delay\_ns = 0.2}，从名字看是给输入输出端口设的延迟（模块外面占用的时间），和端口相连的路径能用的时间还要更少。它具体怎么生效，在《SDC 时序约束》一章展开。
+(3) 组合逻辑最多 $= T - t_{cq} - t_{su} = 1250 - 60 - 40 = 1150$ps。这只是一个上限，真实设计还要再扣时钟偏差、不确定度（uncertainty）等余量，后面 STA 部分会讲。若约束文件中还规定了端口输入/输出外部延迟（例如 \code{io\_delay = 0.2\,ns}，表示模块外面占用的时间），与端口相连的路径能用的时间还要更少。它具体怎么生效，在《SDC 时序约束》一章展开。
 
 \subsection*{第 3 题：重算第 1 章第 3 题}
 

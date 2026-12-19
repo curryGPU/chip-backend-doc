@@ -287,9 +287,9 @@ ORFS 的 sky130hd 平台中，ibex 配置 `CTS_CLUSTER_SIZE = 20`，平台定义
 {% endhint %}
 
 {% hint style="info" %}
-**案例：curryGPU 项目中的时钟门控 STA 回归检查**
+**案例：GPU 流程中的时钟门控映射与 STA 回归检查**
 
-curryGPU 项目文档 `rtl/impl/asic/check_clock_gate.md` 记录了一项与 ICG 时钟追踪直接相关的分析缺陷：若将时钟门控单元误配置为时序边界单元，下游时钟网络传播将中断，导致被门控触发器的数据输入 setup 检查在 STA 报告中隐式变为 `INF`（无约束通过），掩盖真实违例。项目团队在 `tensor_dot_core` 网表上使用 OpenSTA 构建了正反对比回归测试，验证了移除该限制规则后全部路径恢复为有限值约束。该工程实践印证了 ICG 必须作为完整时钟树节点纳入 CTS 平衡与传播时钟追踪的必要性。
+开源 GPU 项目 Vortex 的 `hw/syn/yosys/` 流程在开启时钟门控（`VX_CFG_CLOCK_GATING_ENABLE`）时，会先将 `VX_clockgate_asic` 作为黑盒保留，再通过 `hw/syn/libs/icg/nangate45.v` 映射到标准单元库的集成时钟门控单元 `CLKGATETST_X1`。在模块级或分层 STA 中，若误将 ICG 单元配置为阻断传播的时序边界单元，下游时钟网络传播将中断，导致被门控触发器的数据输入 setup 检查在报告中隐式变为 `INF`（无约束通过），掩盖真实违例。因此回归测试必须显式核对门控后寄存器的 slack 均为有限值，这也印证了 ICG 必须作为完整时钟树节点纳入 CTS 平衡与传播时钟追踪的必要性。
 
 {% endhint %}
 

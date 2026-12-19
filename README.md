@@ -19,8 +19,8 @@
 
 - **全流程贯通**：涵盖从 CMOS 开关、门延迟、Verilog/Linux/Tcl 基础到 RTL $\to$ GDSII 签核交付的完整知识体系。
 - **以 STA 为核心**：用 5 个独立章节深入拆解时序路径、时钟建模、时序报告阅读、SDC 约束及 Corner/OCV 时序修复，解释后端各阶段优化的本质动机。
-- **可复现配套实验**：[`examples/`](examples/) 提供 5 组基于 Docker (固定 digest 的 `openroad/orfs`) 的对照实验，涵盖 ASAP7、SkyWater sky130 与 Nangate45 等开源工艺平台。
-- **真实工程案例**：第 8 阶段专章剖析开源 GPU 项目 curryGPU 的层次化综合、分布式调度与边界时序评估流程。
+- **可复现配套实验**：[`examples/`](examples/) 提供 6 组基于 Docker (固定 digest 的 `openroad/orfs`) 的对照实验，涵盖 ASAP7、SkyWater sky130 与 Nangate45 等开源工艺平台。
+- **真实开源 GPU 案例**：第 8 阶段专章剖析开源 RISC-V GPU 项目 Vortex（Apache 2.0）的 `read_slang` 分层综合、SRAM 黑盒估算、限界 ABC 映射、OpenSTA 分析与全流程 PnR 实践。
 - **原生矢量排版**：使用 LaTeX + TikZ / PGFPlots / CircuiTikZ 绘制结构图与时序波形，并支持按章节并行缓存（`tikz-cache/`）与单章快速增量编译。
 
 ## 获取与阅读
@@ -43,7 +43,7 @@
 | 5. 布局与时钟树 | Placement 与 CTS | 全局/详细布局、拥塞分析、时钟树综合与 skew 优化 | 2 周 |
 | 6. 布线 | Routing 与 SI | 全局/详细布线、DRC 规则、寄生提取与串扰分析 | 1–2 周 |
 | 7. 签核 | Signoff 与验证 | Signoff STA/ECO、DRC/LVS/LEC 形式验证、功耗与 EM/IR | 2 周 |
-| 8. 综合实战 | 开源流程与项目剖析 | OpenROAD 环境搭建、跑通 gcd/AES/tinyRocket、curryGPU 案例 | 2–3 周 |
+| 8. 综合实战 | 开源流程与项目剖析 | OpenROAD 环境搭建、跑通 gcd/AES/tinyRocket、Vortex 开源 GPU 案例 | 2–3 周 |
 
 > ★ **STA 是后端最核心的部分**：后续综合、布局、CTS、布线与 ECO 阶段所做的大多数优化几乎都是为了实现时序收敛。
 
@@ -87,7 +87,7 @@
 - **综合实战（Part 8）**
   - 第 27 章：[搭建开源后端环境 OpenROAD](chapters/s8-01-openroad-setup.tex)
   - 第 28 章：[第一次跑通 RTL 到 GDS](chapters/s8-02-first-flow.tex)
-  - 第 29 章：[案例：curryGPU 项目的后端流程](chapters/s8-03-currygpu-case.tex)
+  - 第 29 章：[案例：开源 GPU Vortex 的后端流程与分层实战](chapters/s8-03-vortex-case.tex)
   - 第 30 章：[实战进阶：中等规模 RTL 到 GDS 全流程（AES 与带 SRAM 宏的 Rocket 核）](chapters/s8-04-medium-pnr-cases.tex)
 - **附录**
   - 附录 A：[术语表](chapters/appendix-glossary.tex)
@@ -96,7 +96,7 @@
 
 ## 配套实验（`examples/`）
 
-[`examples/`](examples/) 目录提供 5 组可一键复现的开源后端实验，脚本通过 [`examples/run_in_orfs.sh`](examples/run_in_orfs.sh) 在容器内统一调用 OpenROAD / OpenSTA / Yosys。
+[`examples/`](examples/) 目录提供 6 组可一键复现的开源后端实验，脚本通过 [`examples/run_in_orfs.sh`](examples/run_in_orfs.sh) 在容器内统一调用 OpenROAD / OpenSTA / Yosys。
 
 | 实验目录 | 实验内容 | 涉及平台与关键对照 |
 | :--- | :--- | :--- |
@@ -105,6 +105,7 @@
 | [`03_aes_pnr`](examples/03_aes_pnr/) | `aes_cipher_top` 全流程 PnR 与拥塞密度对照 | Nangate45 默认密度 vs. 高密度无拥塞调整方案 |
 | [`04_tinyrocket_sram_pnr`](examples/04_tinyrocket_sram_pnr/) | 带 SRAM 宏单元的 `tinyRocket` 全流程与 IR Drop 对照 | 稀疏电源网络 vs. 致密电源网络（`pdn_sparse` / `pdn_dense`） |
 | [`05_timing_eco`](examples/05_timing_eco/) | OCV 降额暴露违例与 `repair_timing` ECO 闭环 | 施加 $\pm 5\%$ timing derate 后的修复前/后对比 |
+| [`06_vortex_gpu`](examples/06_vortex_gpu/) | 开源 RISC-V GPU Vortex 四级渐进实验（`read_slang`） | Nangate45：`VX_pending_size`、`VX_multiplier`、`VX_tcu_fedp_tfr` 全流程 PnR 及 `VX_core_top` 综合/SRAM/双周期 STA |
 
 ### 环境依赖与运行方式
 
@@ -118,7 +119,7 @@
    ```
 3. **运行实验**：
    ```bash
-   # 一键复现全部 5 组实验
+   # 一键复现全部 6 组实验
    bash examples/run_all.sh
 
    # 或单独运行某一组实验（例如实验 01）
@@ -169,7 +170,7 @@
 ├── chapters/             # 各章 LaTeX 源码（sX-YY-*.tex 与 appendix-glossary.tex）
 ├── figures/              # 外部生成图表与版图截图
 │   └── src/              # 外部图表 Python 绘图脚本
-├── examples/             # 5 组可复现 OpenROAD / OpenSTA 配套实验
+├── examples/             # 6 组可复现 OpenROAD / OpenSTA 配套实验
 │   ├── Dockerfile        # 实验容器环境定义（基于固定 digest 的 openroad/orfs）
 │   ├── requirements.txt  # 宿主机 Python 绘图与汇总依赖
 │   ├── run_all.sh        # 一键运行全部 5 组实验

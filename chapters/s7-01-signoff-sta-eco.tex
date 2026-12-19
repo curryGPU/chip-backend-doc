@@ -189,10 +189,10 @@ hold & 全部场景 WNS $\ge 0$ & \code{report\_timing -delay\_type min} \\
   \item \textbf{约束错误导致假性收敛}：若误加 \code{set\_false\_path} 排除真实关键路径，STA 报告将掩盖实际违例，因此签核前必须审计 SDC 约束完备性与合理性。
 \end{itemize}
 
-\begin{casestudy}[：项目 tensor\_slice 离签核还有多远]
-读 \code{.eda\_staging/tensor\_slice/eda.toml}，目标是 \code{clk\_i} 周期 1.25ns（800MHz），角只有一个 \code{tt\_v0p9\_25c}。\code{.eda\_staging/tensor\_slice\_out/summary.json} 记录 DC 综合跑了 17400.9 秒后超时，没有面积和时序结果。项目自己的 \code{rtl/impl/asic/} 下有用 OpenSTA 做逐端点分析的脚本（\code{sta\_endpoints.tcl}、\code{sta\_modules.py}），我们读到的这些脚本里没有读入 SPEF 的步骤，分析对象是综合后的网表。
+\begin{casestudy}[：Vortex 综合后 STA 离流片签核还有多远]
+以本书 \code{examples/06\_vortex\_gpu/} 中跑通的开源 GPU \code{VX\_core\_top} 为例：综合流程使用 Nangate45 单一典型库，通过 OpenSTA（含 \code{hw/syn/yosys/sta\_endpoints.tcl}）在零线寄生条件下完成逐端点时序评估。
 
-对照本章签核要求：该项目当前流程仅处于\textbf{综合阶段的静态时序估算}，尚缺少布线后 SPEF 寄生参数、多 PVT/RC 工艺角（当前仅含单一 TT 角）、SI 串扰延迟、快角 hold 检查及多模式（扫描/低功耗）约束。
+对照本章签核要求：该流程仍仅处于\textbf{综合阶段的静态时序估算}，尚缺少布线后 SPEF 寄生参数、真实 SRAM 宏单元的 \code{.lib}/\code{.lef} 视图、多 PVT/RC 工艺角（SS/FF、Cworst/RCworst）、SI 串扰延迟、快角 hold 检查以及多模式（扫描/低功耗）约束。
 \end{casestudy}
 
 \section{ECO 的工程意义与分类}

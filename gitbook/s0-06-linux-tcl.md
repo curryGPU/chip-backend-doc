@@ -43,9 +43,9 @@
 
 Linux 的所有文件都挂在一棵以 `/`（根目录）开头的树上。几个必须认识的概念：
 
-  - <strong>绝对路径</strong>：从 `/` 开始写，比如 `/home/duanzhenwei/currygpu/rtl`；
+  - <strong>绝对路径</strong>：从 `/` 开始写，比如 `/workspace/examples/06_vortex_gpu`；
 
-  - <strong>相对路径</strong>：以当前工作目录为起点，例如当前位于 `currygpu` 时，`rtl/Makefile` 即指向 `currygpu/rtl/Makefile`；
+  - <strong>相对路径</strong>：以当前工作目录为起点，例如当前位于 `examples` 时，`06_vortex_gpu/run.sh` 即指向 `examples/06_vortex_gpu/run.sh`；
 
   - `.` 是当前目录，`..` 是上一级目录，`~` 是你的家目录（`/home/用户名`）。
 
@@ -112,7 +112,7 @@ nohup make synth > synth.log 2>&1 &
 tail -f synth.log
 ```
 
-`&` 让任务在后台跑，`nohup` 让你退出登录后任务也不会被杀掉，所有输出都进 `synth.log`，再用 `tail -f` 盯着它。这一点不是小题大做：curryGPU 的 `tensor_slice` 模块用 DC 综合，`summary.json` 里记录跑了 17400.9 秒（将近 5 小时）后超时。
+`&` 让任务在后台跑，`nohup` 让你退出登录后任务也不会被杀掉，所有输出都进 `synth.log`，再用 `tail -f` 盯着它。这一点不是小题大做：大型 GPU 设计在全量映射或不当的 ABC 顺序优化脚本下，经常会运行数小时甚至十几个小时（Vortex 的 `hw/syn/yosys/run_synth.sh` 注释中就记录过某图形模块在默认 ABC `scorr`/`&dch` 遍下耗时超过 16 小时未结束的真实事故）。
 
 ### 管道：上一个命令的输出，是下一个命令的输入
 
@@ -270,36 +270,19 @@ sed -i 's/set clk_period 1.25/set clk_period 1.40/' constraint.sdc  # -i：直�
 
 `s/旧/新/` 是替换，默认每行只替换第一处，末尾加 `g`（`s/旧/新/g`）替换所有。`-i` 会直接改原文件，建议先不加 `-i` 看看效果，或者用 `-i.bak` 先留一个备份。
 
-### 真实案例：一份两万行的 DC 综合日志
+### 真实案例：快速筛查一份综合或流程日志
 
-上面用的是示意报告。现在换成项目里真实存在的文件：curryGPU `tensor_slice` 模块的 DC 综合日志 `.eda_staging/tensor_slice_out/dc/dc.log`。以下命令和输出都是实际运行的结果：
+上面用的是示意报告。在真实项目中，拿到一份上万行的 Yosys 或 OpenROAD 综合/实现日志（例如本仓库 `examples/06_vortex_gpu/` 或 `examples/03_aes_pnr/` 产出的日志），最常用的排查命令是：
 
-    $ wc -l dc.log
-    20429 dc.log
-    $ grep -c '^Error' dc.log
-    0
-    $ grep '^Warning' dc.log | awk '{print $NF}' | sort | uniq -c | sort -rn
-        289 (VER-318)
-          1 (UISN-40)
-          1 (ELAB-311)
-    $ grep -m1 'VER-318' dc.log
-    Warning:  /job/work/src/rtl/tensor_constants.vh:221: signed to unsigned
-              conversion occurs. (VER-318)
-    $ grep -n 'Latch' dc.log | cut -c1-60
-    2176:|  GATE_GEN.en_l_reg  | Latch |   1   |  N  | N  | N  |
+``` bash
+$ wc -l yosys.log                           # 先看日志规模
+$ grep -c '^ERROR' yosys.log                # 统计致命错误数
+$ grep '^Warning' yosys.log | awk '{print $2}' | sort | uniq -c | sort -rn | head
+$ grep -n 'Latch\|LATCH' yosys.log | head   # 检查是否推断出意外锁存器
+$ tail -n 15 yosys.log                      # 看结尾是否正常结束（End of script）
+```
 
-（`grep -m1` 那条输出原本是一行，这里为排版折行。）
-
-DC 每条警告末尾均附带括号编号，故 `$NF`（最后字段）即为警告码。由此立即获知：零错误；291 条警告中 289 条为有符号转无符号提示（VER-318）；全设计仅推断出 1 个锁存器，即第 5 章分析的时钟门控专用锁存器。
-
-再看日志结尾：
-
-    $ tail -n 3 dc.log
-        4:26:16 2020076.4      0.00      -0.0    1064.5                           14016.4062
-      Global Optimization (Phase 38)
-      Global Optimization (Phase 39)
-
-日志截断在优化阶段中间，无正常结束标志，与 `summary.json` 中的 `"timed_out": true` 吻合：任务因超时被终止，日志末行数据仅为中间优化进度，不可作为最终面积或时序签核依据。
+在商用 Synopsys DC 日志里，每条警告末尾通常带括号编号（如 `(VER-318)`、`(UISN-40)`），此时用 `awk ’{print $NF}’` 取最后一个字段再经 `sort | uniq -c | sort -rn` 汇总即可按频率排序警告类别；若结尾截断在 `Global Optimization` 等中间阶段而无最终报告，则说明任务超时或被终止，最后一行进度数值不可作为最终面积或时序签核依据。
 
 {% hint style="warning" %}
 **关键点**
@@ -372,13 +355,11 @@ which sta                       # 看实际调用的是哪个 sta
 source env.sh                   # 在当前 shell 里执行一个脚本，常用来一次设好一堆变量
 ```
 
-`source` 和直接运行脚本的区别：直接运行（`./env.sh`）会开一个新的子 shell，里面设的变量在脚本结束时就没了；`source` 是在<strong>当前</strong> shell 里执行，变量会留下来。所以设置环境的脚本一定要 `source`。curryGPU 仓库根目录的 `env.sh` 开头就注明了用法：
+`source` 和直接运行脚本的区别：直接运行（`./env.sh`）会开一个新的子 shell，里面设的变量在脚本结束时就没了；`source` 是在<strong>当前</strong> shell 里执行，变量会留下来。所以设置环境的脚本一定要 `source`。例如 ORFS 容器封装脚本 `examples/run_in_orfs.sh` 每次运行前都会先执行：
 
 ``` bash
-# Usage: source /home/duanzhenwei/currygpu/env.sh
+source /OpenROAD-flow-scripts/env.sh
 ```
-
-OpenROAD-flow-scripts 的文档也是先 `source ./env.sh` 再 `make`。
 
 ## 后端项目的目录结构
 
@@ -469,16 +450,16 @@ OpenROAD-flow-scripts 的文档也是先 `source ./env.sh` 再 `make`。
 
 *图 6.7　上：例子 Makefile 的依赖图，红框表示改动 `constraint.sdc` 之后需要重做的部分。下：ORFS 的 Makefile 里每个阶段的目标就是一个结果文件（如 `synth: $(RESULTS_DIR)/1_synth.odb`），后一步依赖前一步*
 
-### 项目里的 Makefile
+### 开源 GPU 项目里的 Makefile
 
-curryGPU 的 `rtl/Makefile` 里有一个 `sm-synth` 目标，开头这样定义参数：
+开源 RISC-V GPU 项目 Vortex 的 `hw/syn/yosys/Makefile` 开头这样定义参数：
 
-    SYNTH_PERIOD ?= 2.0
-    SYNTH_MAX_LEVELS ?= 20
-    YOSYS ?= yosys
-    OPENSTA ?= sta
+    PDK             ?= asap7
+    TOP_LEVEL_ENTITY ?= Vortex
+    CLOCK_FREQ      ?= 800
+    YOSYS_FLATTEN   ?= 1
 
-它们都用 `?=`，所以可以在命令行上覆盖，比如 `make sm-synth SYNTH_PERIOD=1.25` 就把综合周期改成 1.25ns，不用改文件。同一个 Makefile 还有 `help` 目标，`make help` 会列出可用的目标和变量。拿到一个陌生项目，先 `make help`、再读 Makefile 里的目标名，是摸清流程最快的办法。
+它们都用 `?=`，所以可以在命令行上覆盖，比如 `make timing PDK=nangate45 CLOCK_FREQ=500` 即可切换工艺库并把目标频率改成 500 MHz，不用改文件。拿到一个陌生项目，先看 `Makefile` 里的目标名和 `?=` 默认参数（或运行 `make help`），是摸清流程最快的办法。
 
 ## Tcl 语法：一切都是字符串
 
@@ -714,7 +695,7 @@ foreach_in_collection c $regs {               ;# 逐个遍历
 set ins [remove_from_collection [all_inputs] [get_ports clk_i]]
 ```
 
-最后一行的写法在项目的真实日志里就能看到：curryGPU `tensor_slice` 的 DC 日志第 2469 行是
+最后一行的写法在真实 SDC 约束里非常常见，例如：
 
 ``` Tcl
 set_input_delay 0.2 -clock clk [remove_from_collection [all_inputs] [get_ports clk_i]]
@@ -791,41 +772,42 @@ report_timing -delay_type max -max_paths 5 -through [get_pins u7/ZN]
 
 最后，回到本章开头的循环：在工具里把报告 `>` 写进文件，退出到 shell，用 `grep`/`awk` 去筛。两套工具配合，才是后端工程师的日常。
 
-### 读一段真实的 EDA Tcl：curryGPU 的 sta\_endpoints.tcl
+### 读一段真实的 EDA Tcl：Vortex 的 sta\_endpoints.tcl
 
-curryGPU 的 `rtl/impl/asic/sta_endpoints.tcl` 是给 OpenSTA 用的脚本，下面是它的第一个过程（原文照录）：
+开源 GPU 项目 Vortex 的 `hw/syn/yosys/sta_endpoints.tcl`（Apache 2.0 许可）是一个用于 OpenSTA 逐端点提取建立时间裕量的完整脚本，核心部分如下（原文节选）：
 
 ``` Tcl
-proc sta_ep_reg {inst} {
-  set auto ""
-  foreach port {Q QN} {
-    set p [$inst find_pin $port]
-    if {$p eq "NULL"} { continue }
-    set n [$p net]
-    if {$n eq "NULL"} { continue }
-    set name [get_full_name $n]
-    if {![regexp {(^|/)_[0-9]+_(\\?\[[0-9]+\\?\])?$} $name]} { return $name }
-    if {$auto eq ""} { set auto $name }
-  }
-  return $auto
+proc env {name} { return $::env($name) }
+read_liberty [env LIB]
+read_verilog [env NETLIST]
+link_design [env TOP]
+set_cmd_units -time ns -capacitance fF
+read_sdc [env SDC]
+set f [open [env OUT] w]
+puts $f "slack,levels,logic,net,start,end"
+foreach pin [get_pins -hierarchical */D] {
+  set cell [get_cells -of_objects $pin]
+  if {![string match {[DS][DF]F*} [get_property $cell ref_name]]} continue
+  set slack [get_property $pin slack_max]
+  if {$slack eq "" || $slack eq "INF"} continue
+  puts $f "$slack,0,0,0,-,[get_full_name $cell]/D"
 }
+close $f
 ```
 
 用本章学到的东西逐行读：
 
-  - `proc sta_ep_reg {inst}`：定义一个命令，参数 `inst` 是一个单元实例（一个寄存器）；
+  - `proc env {name}`：封装读取环境变量的辅助命令，使脚本可通过外部传入 `LIB`/`NETLIST`/`TOP`/`SDC`/`OUT` 复用；
 
-  - `foreach port {Q QN}`：依次看它的 `Q` 和 `QN` 两个输出引脚；
+  - `set_cmd_units -time ns -capacitance fF`：统一时间与电容单位，避免不同 PDK 库单位（如 ASAP7 的 ps vs Nangate45 的 ns）造成解析歧义；
 
-  - `[$inst find_pin $port]`：OpenSTA 对象句柄支持直接作为命令调用实例方法，此处在实例上查找名为 Q 或 QN 的引脚；未找到时返回字符串 `NULL` 并执行 `continue` 跳过；
+  - `foreach pin [get_pins -hierarchical */D]`：遍历全层次所有名为 `D` 的引脚；
 
-  - `[$p net]`：取该引脚所连的 net 对象，再用 `get_full_name` 获取其完整层次名；
+  - `string match {[DS][DF]F*} ...`：通过单元名模式筛选出触发器（ASAP7 的 `DFF*`/`SDF*` 或其他库的 `DFF*`），跳过同样带有 `D` 引脚的普通组合门（如 `OR4`）；
 
-  - `regexp {...} $name`：判断线网名是否符合综合工具自动生成的 `_123_` 或 `_123_[4]` 命名模式（花括号保护正则中的方括号）；若不匹配（取反 `!`），说明其保留了具可读性的 RTL 信号名，立即 `return`；
+  - `get_property $pin slack_max`：读取该终点最差 setup slack，忽略空值与未约束的 `INF`，按 CSV 格式写入文件供后续 Python 脚本分析。
 
-  - 否则暂存首个自动命名于 `auto` 中作为兜底返回值。
-
-该过程的作用是为每个触发器提取具可读性的关联信号名，使静态时序报告中的起终点易于反查回 RTL。其全部语法均基于本章前述 Tcl 核心特性：`proc`、`set`、`foreach`、`if`、`[]`、`{}`、`regexp` 与 `return`。
+这段不到 20 行的脚本串起了本章全部 Tcl 核心特性：`proc`、`foreach`、`if`、`[]`、`{}`、`string match`、文件读写与 OpenSTA 对象属性查询。
 
 {% hint style="info" %}
 **案例：OpenROAD-flow-scripts 的 gcd 设计——Makefile + Tcl 的完整样板**

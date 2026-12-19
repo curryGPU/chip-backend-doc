@@ -1,0 +1,21 @@
+
+================================================================================
+SRAM AREA ESTIMATION (Connectivity Inference)
+  Top Module  : VX_core_top
+  Target RAMs : ['VX_dp_ram_asic', 'VX_sp_ram_asic']
+  Scanning    : Data Ports=['wdata', 'rdata'] | Addr Ports=['addr', 'waddr', 'raddr']
+--------------------------------------------------------------------------------
+--------------------------------------------------------------------------------
+TOTAL SRAM ESTIMATED AREA: 17284.0000 um^2
+      32 x   128  est      509.6  tiled     1494.8  1 x [80+48] of 256 words                 g_asic.dp_ram_asic
+      32 x   128  est      509.6  tiled     1494.8  1 x [80+48] of 256 words                 g_asic.dp_ram_asic
+      32 x   128  est      509.6  tiled     1494.8  1 x [80+48] of 256 words                 g_asic.dp_ram_asic
+      32 x   128  est      509.6  tiled     1494.8  1 x [80+48] of 256 words                 g_asic.dp_ram_asic
+    1024 x    32  est     3376.8  tiled     1311.0  1 x [32] of 1024 words                   g_asic.sp_ram_asic
+    1024 x    32  est     3376.8  tiled     1311.0  1 x [32] of 1024 words                   g_asic.sp_ram_asic
+    1024 x    32  est     3376.8  tiled     1311.0  1 x [32] of 1024 words                   g_asic.sp_ram_asic
+    1024 x    32  est     3376.8  tiled     1311.0  1 x [32] of 1024 words                   g_asic.sp_ram_asic
+     256 x    64  est     1738.4  tiled      747.4  1 x [64] of 256 words                    g_asic.dp_ram_asic
+TOTAL SRAM TILED AREA (ASAP7 generator banks, 9 macros): 11970.6000 um^2
+================================================================================
+

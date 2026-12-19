@@ -461,7 +461,7 @@ C：AOI22         & 1 & \textbf{4} & \textbf{28 ps} \\
 
 \begin{itemize}
   \item DC 有一个叫 \textbf{DesignWare} 的库，同一个运算符里有多种实现（例如面积优先的、速度优先的），\code{compile\_ultra} 会根据这条路径的时序要求挑选，必要时还会做\textbf{数据通路优化}——例如将 $a+b+c+d$ 合并成进位保留加法树（carry-save adder tree），仅在末级执行一次进位传播。
-  \item Yosys 默认的 \code{techmap} 会把 \code{\$add} 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带 \code{+/choices/kogge-stone.v}。本书配套的 curryGPU 项目自己的综合脚本里就写着 \code{techmap -map +/techmap.v -map +/choices/kogge-stone.v}（见下一章）。
+  \item Yosys 默认的 \code{techmap} 会把 \code{\$add} 展开成一种固定结构；也可以通过额外的映射文件换结构，例如 Yosys 自带的并行前缀加法器 \code{+/choices/kogge-stone.v}，或在 RTL 中显式例化快速加法器模块（如 Vortex 中的 \code{VX\_ks\_adder.sv}）。
 \end{itemize}
 
 \subsection{乘法器}
@@ -534,7 +534,7 @@ Information: In design '...', the register '...' is removed because
 
 第一条说常量寄存器被删，第二条说等价寄存器被合并。
 
-这两条都是在 curryGPU 的 tensor\_slice 综合日志里真实出现过的（《读懂综合报告与案例分析》一章会详细看这份日志：其中 OPT-1206 出现 273 次，OPT-1215 出现 3448 次）。
+这两条提示在大规模算术与流水线设计的 DC 综合日志中非常常见（常达数百至数千次），用于精简无用或重复的寄存器比特。
 
 \begin{pitfall}
 寄存器被删、被合并，大多数时候是好事（省面积）。但有两种情况要警惕：\textbf{(1)} 删掉的是设计意图保留的寄存器，说明 RTL 存在逻辑缺陷（如使能信号意外恒定）；\textbf{(2)} 做形式验证（等价性检查）时，寄存器节点无法一一对应，需将综合工具记录变换过程的 SVF 文件交给验证工具。因此日志中出现大量 \code{will be removed} 提示时应抽样核查。
@@ -586,7 +586,7 @@ DC 里可以用 \code{compile\_ultra -retime} 做局部 retiming（Synopsys 资�
 
 \subsection{层次是什么}
 
-RTL 是一层套一层写的：顶层 \code{tensor\_slice} 里面例化了 \code{tensor\_dot\_core}，它里面又有 \code{tensor\_dot\_group}、\code{tensor\_dot\_lane}…… 这叫\textbf{层次}（hierarchy）。
+RTL 是一层套一层写的：例如开源 GPU Vortex 中，顶层 \code{VX\_core\_top} 例化了 \code{VX\_core}，其内部又包含 \code{VX\_execute\_slice}、\code{VX\_issue\_slice}、\code{VX\_alu\_block}、\code{VX\_lsu\_block} 等子模块……这叫\textbf{层次}（hierarchy）。
 
 综合时有两种层次处理策略：
 \begin{itemize}
@@ -704,7 +704,7 @@ OpenROAD-flow-scripts（ORFS）是 OpenROAD 项目的参考流程，综合用 Yo
 \end{itemize}
 
 \begin{backend}
-curryGPU 的 \code{tensor\_slice} RTL 里有一个手写的时钟门控模块 \code{tensor\_clk\_gate}。DC 日志的 Inferred memory devices 表中，它被推断出了一个 1 位锁存器 \code{GATE\_GEN.en\_l\_reg}——这正是锁存器加与门式门控中的使能锁存器，属于有意设计而非编码缺陷。《读懂综合报告与案例分析》一章讲推断出锁存器警告时会再提到如何区分。项目文档 \code{rtl/impl/asic/check\_clock\_gate.md} 还记录了时钟门控在边界时序模型中导致下游时钟链路缺失的失效模式，因此门控单元在分层流程中须重点核查。
+开源 GPU 项目 Vortex 在 \code{hw/syn/libs/no\_mem/VX\_clockgate\_asic.v} 中给出了行为级锁存器 + 与门时钟门控模型，并在 ASIC 综合阶段通过 \code{hw/syn/libs/icg/nangate45.v} 直接映射为库内集成时钟门控单元 \code{CLKGATETST\_X1}。这提醒我们：看到锁存器报告先区分有意设计的 ICG 与意外缺陷，同时在分层 STA 流程中必须确保门控单元不会阻断下游时钟传播。
 \end{backend}
 
 \section{综合看不见连线：线负载模型与物理感知综合}
@@ -775,7 +775,7 @@ WLM 通常按模块面积分档（模块越大，同样扇出的线越长）。�
 \end{itemize}
 
 \begin{keypoint}
-看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式。下一章和《读懂综合报告与案例分析》一章会看到 curryGPU 的 tensor\_slice 日志里出现了 \code{Beginning WLM Backend Optimization} 这一阶段——它跑的是\textbf{传统的线负载模型模式}，脚本里也没有设置任何物理信息。
+看一份 DC 日志，可以从优化阶段的名字判断它是哪种模式：若出现 \code{Beginning WLM Backend Optimization}，则说明工具运行在\textbf{传统的线负载模型模式}（脚本未加载物理库或布局边界信息）；若运行在 topographical 模式，则会出现粗布局与拥塞感知相关阶段。
 \end{keypoint}
 
 \section{综合在后端流程中的位置}
@@ -893,7 +893,7 @@ A B C + A B \overline{C} = A B (C+\overline{C}) = A B
   \item \textbf{保留层次 / 分层综合}：用 \code{compile\_ultra -no\_autoungroup} 或对大模块 \code{set\_ungroup false}，让工具按模块分开优化。代价：跨模块边界的优化没了，面积和时序可能变差一些。
   \item \textbf{自底向上（bottom-up）综合}：先单独综合大的子模块，存成网表或 \code{.ddc}，顶层综合时把它们当作已完成的块（设 \code{dont\_touch} 或用模块时序模型）。代价：需要给每个子模块写约束（时间预算），预算分配不好，子模块各自满足、拼起来却不满足。
 \end{enumerate}
-这两种做法的核心都是将大规模单一网表分解为多个可控子问题。《读懂综合报告与案例分析》一章的 \code{tensor\_slice} 案例里，DC 日志显示它在 Pass 1 之前打平了 12066 个层次中的 11801 个——这和本题讨论的正是同一问题。
+这两种做法的核心都是将大规模单一网表分解为多个可控子问题。在实际大型 GPU 模块综合时，综合器往往会在 Pass 1 之前把成千上万个子层次中的绝大多数自动打平（auto-ungroup），若不加分层管控，就会出现与本题讨论完全相同的运行时间与内存失控问题。
 
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}

@@ -32,7 +32,7 @@
 单根信号线在稳态下处于合法的高/低电平区间，大规模数字系统由数十亿根互连线与逻辑门协同完成布尔运算。
 
 \begin{backend}
-工艺角（corner）标识 \code{tt\_v0p9\_25c} 定义了典型工艺（Typical-Typical）、供电电压 $0.9\,\text{V}$、结温 $25^\circ\text{C}$ 的工作条件。PVT（工艺、电压、温度）参数直接决定晶体管载流子迁移率与单元延迟（详见后续时序章节）。
+工艺角（corner）标识 \code{tt\_0p9v\_25c} 定义了典型工艺（Typical-Typical）、供电电压 $0.9\,\text{V}$、结温 $25^\circ\text{C}$ 的工作条件。PVT（工艺、电压、温度）参数直接决定晶体管载流子迁移率与单元延迟（详见后续时序章节）。
 \end{backend}
 
 \section{CMOS 晶体管开关模型}
@@ -231,7 +231,7 @@ A & B & 和 S & 进位 C \\
 \end{circuitikz}
 \end{figure}
 
-多比特加法器、乘法器及项目中的 \code{tensor\_slice} 数据通路均由这类基本组合逻辑门逐级互连而成。
+多比特加法器、乘法器及 GPU 中的张量/向量计算数据通路均由这类基本组合逻辑门逐级互连而成。
 
 \section{门传播延迟与时序违例初探}
 
@@ -272,7 +272,7 @@ A & B & 和 S & 进位 C \\
 \end{tikzpicture}
 \end{figure}
 
-\code{tensor\_slice} 的目标时钟周期为 \textbf{1.25\,ns = 1250\,ps}。单周期内信号能够穿过的总延迟受时钟周期约束；若某条路径的总延迟超过可用时间窗口，则发生\textbf{时序违例}（timing violation）。
+以 800\,MHz 典型高性能模块为例，目标时钟周期为 \textbf{1.25\,ns = 1250\,ps}。单周期内信号能够穿过的总延迟受时钟周期约束；若某条路径的总延迟超过可用时间窗口，则发生\textbf{时序违例}（timing violation）。
 
 影响门延迟的三类核心因素（第 2 章详述）：
 \begin{itemize}
@@ -283,7 +283,7 @@ A & B & 和 S & 进位 C \\
 
 \section{标准单元库与 PPA 权衡}
 
-晶圆厂与 IP 供应商会预先完成常用逻辑门的物理版图设计与时序/功耗特征化，打包形成\textbf{标准单元库}（standard cell library），例如工作区使用的 \code{SMIC 28 nm HDC30P140 RVT standard cells}。
+晶圆厂与 IP 供应商会预先完成常用逻辑门的物理版图设计与时序/功耗特征化，打包形成\textbf{标准单元库}（standard cell library），例如开源教学工艺库 Nangate45（\code{NangateOpenCellLibrary\_typical.lib}）或 ASAP7 RVT 库。
 
 同一逻辑功能通常提供多种驱动强度（drive strength）版本：
 
@@ -479,7 +479,7 @@ slack & 含义 \\
 \end{tabular}
 \end{center}
 
-后端报告里最受关注的一个数叫 \textbf{WNS}（Worst Negative Slack），即所有路径中最差的那个 slack。工作区 \code{summary.json} 里的 \code{wns\_ns} 就是它。
+后端报告里最受关注的一个数叫 \textbf{WNS}（Worst Negative Slack，最差负裕量），即所有路径中最差的那个 slack，例如 OpenSTA 中的 \code{report\_worst\_slack -max} 输出。
 
 \textbf{第三步：时序违例修复方向。}常见优化手段包括：增大关键单元驱动强度（upsize）、减少逻辑级数、降低时钟频率、提高供电电压。此处仅差 5\,ps，通常将最慢的 XOR 替换为更高驱动强度的版本即可满足要求，具体机制与代价见第 2 章。
 

@@ -1,0 +1,6 @@
+=== Vortex GPU 4-Rung Ladder Summary (Nangate45, Yosys read_slang) ===
+Design                               Cells     DFFs    Area(um2)    Seq%         Wall   PeakMB
+VX_pending_size (SIZE=16)               56        8         87.8   41.2%      0:01.03     48.6
+VX_multiplier (32x32, LAT=1)          6495       64       7336.3    3.9%      0:02.40     56.7
+VX_tcu_fedp_tfr (TFR FP16)            6886      633      12205.4   23.5%      1:38.47    754.7
+VX_core_top (RV32IM 1c/4w/4t)       159667    33472     343713.5   44.0%      0:49.34    477.3

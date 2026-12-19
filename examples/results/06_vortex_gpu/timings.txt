@@ -1,0 +1,5 @@
+vortex_commit=15a81813cb8b92efdff1cc7dcd809378bb2b74be
+r1_pending_ms=1047
+r2_mul_ms=2733
+r3_tcu_finish_sec=98
+r4_core_synth_sec=49

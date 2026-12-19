@@ -1,0 +1,196 @@
+============================================================
+CORE_CLK_PERIOD = 5.0 ns
+============================================================
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+[INFO ODB-0227] LEF file: /workspace/examples/06_vortex_gpu/work/r4_core/dummy_sram.lef, created 2 library cells
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 8.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 64.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 8.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 64.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING ORD-2011] LEF master VX_dp_ram_asic has no liberty cell.
+[WARNING ORD-2011] LEF master VX_sp_ram_asic has no liberty cell.
+worst slack max -1.42
+worst slack min 0.08
+tns max -1420.09
+Startpoint: core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_
+          (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000   clock clk (rise edge)
+   0.000    0.000   clock network delay (ideal)
+   0.000    0.000 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_/CK (DFF_X1)
+   0.944    0.944 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_/Q (DFF_X1)
+   0.082    1.026 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/_000_/ZN (AND2_X1)
+   0.009    1.035 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_202_/ZN (INV_X1)
+   4.479    5.514 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_203_/ZN (NAND2_X1)
+   0.204    5.719 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_460_/Z (MUX2_X1)
+   0.058    5.777 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/pe_switch/req_switch/_4_/Z (MUX2_X1)
+   0.034    5.810 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_dispatch/_0_/ZN (AND2_X4)
+   0.304    6.115 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/_3_/ZN (AND2_X4)
+   0.053    6.168 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2005_/ZN (AND2_X4)
+   0.022    6.190 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2006_/ZN (OAI21_X4)
+   0.040    6.230 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2007_/Z (BUF_X8)
+   0.030    6.259 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2300_/Z (BUF_X16)
+   0.026    6.285 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2430_/Z (BUF_X8)
+   0.043    6.328 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2453_/Z (MUX2_X1)
+   0.056    6.384 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2454_/Z (MUX2_X1)
+   0.000    6.384 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_/D (DFF_X1)
+            6.384   data arrival time
+
+   5.000    5.000   clock clk (rise edge)
+   0.000    5.000   clock network delay (ideal)
+   0.000    5.000   clock reconvergence pessimism
+            5.000 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_/CK (DFF_X1)
+  -0.041    4.959   library setup time
+            4.959   data required time
+-----------------------------------------------------------
+            4.959   data required time
+           -6.384   data arrival time
+-----------------------------------------------------------
+           -1.425   slack (VIOLATED)
+
+
+============================================================
+CORE_CLK_PERIOD = 1.25 ns
+============================================================
+OpenROAD 26Q4-2853-g93e80ffb10 
+Features included (+) or not (-): -GPU +GUI
+This program is licensed under the BSD-3 license. See the LICENSE file for details.
+Components of this program may be licensed under more restrictive licenses which must be honored.
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.tech.lef, created 22 layers, 27 vias
+[INFO ODB-0227] LEF file: /OpenROAD-flow-scripts/flow/platforms/nangate45/lef/NangateOpenCellLibrary.macro.mod.lef, created 135 library cells
+[INFO ODB-0227] LEF file: /workspace/examples/06_vortex_gpu/work/r4_core/dummy_sram.lef, created 2 library cells
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 352975, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353007, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353039, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 5.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 128.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 353071, instance \g_asic.dp_ram_asic  port wren size 1 does not match net size 16.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port raddr size 1 does not match net size 8.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port rdata size 1 does not match net size 64.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port waddr size 1 does not match net size 8.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 355967, instance \g_asic.dp_ram_asic  port wdata size 1 does not match net size 64.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866454, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866483, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866512, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port addr size 1 does not match net size 10.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port rdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port wdata size 1 does not match net size 32.
+[WARNING STA-0200] /workspace/examples/06_vortex_gpu/work/r4_core/VX_core_top_sta.v line 866541, instance \g_asic.sp_ram_asic  port wren size 1 does not match net size 4.
+[WARNING ORD-2011] LEF master VX_dp_ram_asic has no liberty cell.
+[WARNING ORD-2011] LEF master VX_sp_ram_asic has no liberty cell.
+worst slack max -5.17
+worst slack min 0.08
+tns max -39687.93
+Startpoint: core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_
+            (rising edge-triggered flip-flop clocked by clk)
+Endpoint: core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_
+          (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+   Delay     Time   Description
+-----------------------------------------------------------
+   0.000    0.000   clock clk (rise edge)
+   0.000    0.000   clock network delay (ideal)
+   0.000    0.000 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_/CK (DFF_X1)
+   0.944    0.944 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/g_input_select.g_arbiter.g_out_buf[0].out_buf/g_eb2.stream_buffer/_1766_/Q (DFF_X1)
+   0.082    1.026 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/rsp_buf/_000_/ZN (AND2_X1)
+   0.009    1.035 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_202_/ZN (INV_X1)
+   4.479    5.514 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_203_/ZN (NAND2_X1)
+   0.204    5.719 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/muldiv_unit/_460_/Z (MUX2_X1)
+   0.058    5.777 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_block/pe_switch/req_switch/_4_/Z (MUX2_X1)
+   0.034    5.810 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/execute_slice/alu_dispatch/_0_/ZN (AND2_X4)
+   0.304    6.115 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/_3_/ZN (AND2_X4)
+   0.053    6.168 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2005_/ZN (AND2_X4)
+   0.022    6.190 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2006_/ZN (OAI21_X4)
+   0.040    6.230 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2007_/Z (BUF_X8)
+   0.030    6.259 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2300_/Z (BUF_X16)
+   0.026    6.285 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2430_/Z (BUF_X8)
+   0.043    6.328 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2453_/Z (MUX2_X1)
+   0.056    6.384 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_2454_/Z (MUX2_X1)
+   0.000    6.384 v core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_/D (DFF_X1)
+            6.384   data arrival time
+
+   1.250    1.250   clock clk (rise edge)
+   0.000    1.250   clock network delay (ideal)
+   0.000    1.250   clock reconvergence pessimism
+            1.250 ^ core/g_compute_slices.g_slices[0].compute_slice/backend_slice/issue_slice/dispatcher/g_buffers[0].buffer/g_ebN.fifo_queue/_3672_/CK (DFF_X1)
+  -0.041    1.209   library setup time
+            1.209   data required time
+-----------------------------------------------------------
+            1.209   data required time
+           -6.384   data arrival time
+-----------------------------------------------------------
+           -5.175   slack (VIOLATED)
+
+

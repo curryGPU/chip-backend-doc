@@ -107,11 +107,11 @@ PrimeTime 支持把多个场景分发到多台机器上同时分析，再汇总�
   - <strong>约束错误导致假性收敛</strong>：若误加 `set_false_path` 排除真实关键路径，STA 报告将掩盖实际违例，因此签核前必须审计 SDC 约束完备性与合理性。
 
 {% hint style="info" %}
-**案例：项目 tensor\_slice 离签核还有多远**
+**案例：Vortex 综合后 STA 离流片签核还有多远**
 
-读 `.eda_staging/tensor_slice/eda.toml`，目标是 `clk_i` 周期 1.25ns（800MHz），角只有一个 `tt_v0p9_25c`。`.eda_staging/tensor_slice_out/summary.json` 记录 DC 综合跑了 17400.9 秒后超时，没有面积和时序结果。项目自己的 `rtl/impl/asic/` 下有用 OpenSTA 做逐端点分析的脚本（`sta_endpoints.tcl`、`sta_modules.py`），我们读到的这些脚本里没有读入 SPEF 的步骤，分析对象是综合后的网表。
+以本书 `examples/06_vortex_gpu/` 中跑通的开源 GPU `VX_core_top` 为例：综合流程使用 Nangate45 单一典型库，通过 OpenSTA（含 `hw/syn/yosys/sta_endpoints.tcl`）在零线寄生条件下完成逐端点时序评估。
 
-对照本章签核要求：该项目当前流程仅处于<strong>综合阶段的静态时序估算</strong>，尚缺少布线后 SPEF 寄生参数、多 PVT/RC 工艺角（当前仅含单一 TT 角）、SI 串扰延迟、快角 hold 检查及多模式（扫描/低功耗）约束。
+对照本章签核要求：该流程仍仅处于<strong>综合阶段的静态时序估算</strong>，尚缺少布线后 SPEF 寄生参数、真实 SRAM 宏单元的 `.lib`/`.lef` 视图、多 PVT/RC 工艺角（SS/FF、Cworst/RCworst）、SI 串扰延迟、快角 hold 检查以及多模式（扫描/低功耗）约束。
 
 {% endhint %}
 

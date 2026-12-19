@@ -241,7 +241,7 @@ ORFS 默认开源流程未包含扫描链插入，商用工程通常在综合阶
 
 工具链工程要点如下：
 
-  - <strong>一体化与分立商用工具</strong>：Synopsys Fusion Compiler 将综合与布局布线统一于同一物理数据模型下；ICC2 专注于纯物理布局布线；工作区 `tensor_slice` 默认采用 Design Compiler（`dc`）执行逻辑综合。
+  - <strong>一体化与分立商用工具</strong>：Synopsys Fusion Compiler 将综合与布局布线统一于同一物理数据模型下；ICC2 专注于纯物理布局布线；传统分立流程中常采用 Design Compiler（`dc`）执行逻辑综合，再交由 ICC2/Innovus 完成物理实现。
 
   - <strong>签核黄金标准</strong>：Siemens Calibre 长期担任晶圆厂物理验证规则的事实标准，多数代工厂优先发布 Calibre 语法的 DRC/LVS/PEX 规则脚本。
 
@@ -306,7 +306,7 @@ Basilisk 是 ETH Zürich 等机构研制的开源 64 位可启动 Linux 的 RISC
 {% hint style="success" %}
 **和后端的联系**
 
-curryGPU 工作区中的脚本架构直接体现了大设计的迭代分治思想：`tensor_slice` 在使用 Synopsys Design Compiler 单体综合 17400.9 s（近 5 小时）后触发超时限制而未输出面积与时序报告（见 `summary.json`）。与此同时，项目 `rtl/impl/asic/flow.py` 实现了模块化拆解流程，将大型 RTL 按子模块拆分后分别调用 Yosys 映射与静态时序分析，并依据历史耗时调度并行任务。这种层次化拆解能够把耗时数小时的单体大迭代转化为可快速定位瓶颈的并行小迭代。
+大型 GPU 设计高度依赖“先分后合”的迭代分治思想。例如开源 GPU 项目 Vortex 的 `hw/syn/yosys/dut/catalog.mk` 将整个 GPU 拆分为 `cache`、`tcu`、`lmem`、`core`、`vortex` 等独立 DUT；工程上优先在小模块（如单个张量点积核）上快速跑通全流程并摸清时序瓶颈，再将大容量存储替换为 SRAM 黑盒宏单元并逐级放大至整核或整芯。这种层次化拆解能把耗时数小时的单体大迭代转化为数分钟内即可完成的并行小迭代。
 
 {% endhint %}
 

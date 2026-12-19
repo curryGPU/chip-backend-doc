@@ -59,5 +59,6 @@ ax2.set_title("(b) 详细布线 DRC 违例收敛轨迹（实测）", fontsize=9.
 ax2.grid(True, linestyle="--", alpha=0.35)
 ax2.legend(fontsize=7.8, loc="upper right")
 
-fig.savefig("/home/duanzhenwei/currygpu/backend-doc/figures/s8-04-aes-stages.pdf")
+from pathlib import Path
+fig.savefig(Path(__file__).resolve().parent.parent / "s8-04-aes-stages.pdf")
 print("Generated figures/s8-04-aes-stages.pdf")

@@ -432,7 +432,7 @@ endmodule
 
 #### 算例：流水线切分前后的时序对比
 
-设时钟周期 $$T = 1.25\,\text{ns}$$（800 MHz，对应 `tensor_slice` 目标频率），各单元延迟取示意数值：$$t_{cq} = 0.10\,\text{ns}$$，$$t_{su} = 0.05\,\text{ns}$$，8 位加法器 $$0.90\,\text{ns}$$，异或门 $$0.40\,\text{ns}$$。
+设时钟周期 $$T = 1.25\,\text{ns}$$（800 MHz），各单元延迟取示意数值：$$t_{cq} = 0.10\,\text{ns}$$，$$t_{su} = 0.05\,\text{ns}$$，8 位加法器 $$0.90\,\text{ns}$$，异或门 $$0.40\,\text{ns}$$。
 
 <strong>不切</strong>（`y <= (a + b) ^ c;` 一拍做完）： 
 
@@ -542,7 +542,7 @@ end
 
 *图 5.14　过长的组合逻辑：橙色每块代表一级逻辑。切成两段后，每段都在一个周期以内*
 
-工程上常用<strong>逻辑级数</strong>（logic levels，两个触发器之间串了多少个门）来提前发现这种问题。比如 curryGPU 项目自己的 ASIC 流程里，`impl/asic/sta_modules.py` 有一个 `–max-levels` 选项，用来给每个终点的逻辑级数设预算，超了就报出来；它在脚本里的默认值是 40，而 `rtl/Makefile` 的 `sm-synth` 目标调用流程时传的是 `SYNTH_MAX_LEVELS ?= 20`。
+工程上常用<strong>逻辑级数</strong>（logic levels，两个触发器之间串了多少个门）来提前发现这种问题。例如在综合或 STA 评估流程中，可以统计每个终点的最大组合逻辑级数并与预算上限比对（如 20–40 级），超限即触发警告，无需等待物理布局布线结束就能早早暴露深组合链瓶颈。
 
 ### 大扇出信号
 
@@ -606,120 +606,96 @@ end
 
 {% endhint %}
 
-## 读懂真实 RTL：curryGPU 里的两个小模块
+## 读懂真实 RTL：开源 GPU Vortex 里的两个小模块
 
-现在拿项目里的真实代码来练手。下面的代码都来自 curryGPU 仓库里的 RTL 源码目录 `rtl/rtl/src/`（仓库根目录是 `/home/duanzhenwei/currygpu`）。
+现在拿真实的开源 RISC-V GPU 项目代码来练手。下面的代码均来自 Apache 2.0 许可的 Vortex 仓库（`vortexgpgpu/vortex`，固定提交见 `examples/06_vortex_gpu/run.sh`）。
 
-### 案例一：信用计数器 `credit_counter.v`
+### 案例一：占位计数器 `VX_pending_size.sv`
 
-该模块用于 GPU 片上总线信用（credit）流控：发送端维护一个初始化为下游缓存深度 `DEPTH` 的信用计数器；每发送一笔请求（`send_i=1`）使可用信用减 1，下游释放一笔缓存并归还信用（`credit_return_i=1`）使计数加 1；计数归零时 `have_credit_o` 拉低，阻止上游继续发送以防止下游队列溢出。
-
-原文件的端口声明包含大量对齐空格，且输出 `cnt_o` 的位宽表达式与 `CNT_W` 相同；以下保留主体逻辑并精简排版：
+该模块（`hw/rtl/libs/VX_pending_size.sv`）广泛用于 GPU 内部队列与流控：维护一个深度为 `SIZE` 的在途请求计数；每进入一笔请求（`incr=1`）使计数加 1，每离开一笔（`decr=1`）使计数减 1，并输出 `empty`、`full` 等状态标志。以下是单步模式（`SIZE > 2`）的核心代码（节选）：
 
 ``` verilog
-module credit_counter #(
-    parameter [31:0] DEPTH = 1
-) (
-    input  clk_i,
-    input  rst_ni,
-    input  send_i,
-    input  credit_return_i,
-    output wire have_credit_o,
-    output wire [/* 与 CNT_W 相同的表达式 */ - 1:0] cnt_o
-);
-    localparam [31:0] CNT_W = (DEPTH < 1 ? 0 :
-        DEPTH < 2 ? 1 :
-        DEPTH < 4 ? 2 :
-        DEPTH < 8 ? 3 :
-        /* ...... 一直写到 ...... */
-        DEPTH < 65536 ? 16 : 17);
-    localparam [CNT_W - 1:0] FULL_CNT = DEPTH[CNT_W - 1:0];
+localparam ADDRW = `LOG2UP(SIZE);
+reg [ADDRW-1:0] used_r;
 
-    reg [CNT_W - 1:0] cnt_q;
+wire is_empty_n = (used_r == ADDRW'(1));
+wire is_full_n  = (used_r == ADDRW'(SIZE-1));
 
-    assign have_credit_o = cnt_q != {CNT_W {1'b0}};
-    assign cnt_o = cnt_q;
+// 关键时序技巧：提前基于寄存器值算好 +1 和 -1，晚到的 incr/decr 只做选通
+wire [ADDRW-1:0] used_inc = used_r + ADDRW'(1);
+wire [ADDRW-1:0] used_dec = used_r - ADDRW'(1);
 
-    always @(posedge clk_i or negedge rst_ni)
-    begin
-        if (!rst_ni)
-            cnt_q <= FULL_CNT;
-        else
-            case ({send_i, credit_return_i})
-                2'b10: cnt_q <= cnt_q - 1'b1;
-                2'b01: cnt_q <= cnt_q + 1'b1;
-                default: cnt_q <= cnt_q;
-            endcase
+always @(posedge clk) begin
+    if (reset) begin
+        empty_r <= 1;
+        full_r  <= 0;
+        used_r  <= '0;
+    end else begin
+        if (incr) begin
+            if (~decr) begin
+                empty_r <= 0;
+                if (is_full_n) full_r <= 1;
+                used_r <= used_inc;
+            end
+        end else if (decr) begin
+            full_r <= 0;
+            if (is_empty_n) empty_r <= 1;
+            used_r <= used_dec;
+        end
     end
-
-endmodule
+end
 ```
 
 逐段读：
 
-  - <strong>命名规范</strong>：`_i` 为输入，`_o` 为输出，`rst_ni` 为低有效异步复位输入，`cnt_q` 后缀 `_q` 标识触发器输出（与 lowRISC 编码规范一致）。
+  - <strong>命名规范</strong>：`_r` 后缀显式标识触发器输出（与 lowRISC 的 `_q` 类似），`reset` 为高有效同步复位。
 
-  - <strong>参数 `DEPTH`</strong>：下游队列深度 / 初始信用总数，在模块例化时指定。
+  - <strong>参数 `SIZE`</strong>：计数器容量，`ADDRW = ‘LOG2UP(SIZE)` 在编译期静态求值，不生成额外逻辑。
 
-  - <strong>`CNT_W`</strong>：条件链计算表示 `DEPTH` 所需的最小二进制位宽（如 `DEPTH = 6` 时满足 `DEPTH < 8`，得 3 位，$$6 = 110_2$$）。其为 `localparam`，综合时静态展开求值，不产生硬件电路。
+  - <strong>为什么提前算 `used_inc` / `used_dec`</strong>：这是典型的<strong>面向后端时序收敛的 RTL 写法</strong>！上游仲裁或握手信号 `incr`/`decr` 往往到达较晚；把加法器/减法器放在 `used_r` 后面提前算好，晚到的控制信号只需驱动末级多路器（MUX），彻底避开进位链。
 
-  - <strong>`FULL_CNT`</strong>：异步复位初始值，等于满额信用计数 `DEPTH`。
+  - <strong>状态标志寄存输出</strong>：`empty_r` 与 `full_r` 均直接由触发器输出，避免下游逻辑再挂一个多比特比较器拉长关键路径。
 
-  - <strong>`assign have_credit_o = cnt_q != 0`</strong>：非零比较器（等价于对 `cnt_q` 所有比特求逻辑或）。
-
-  - <strong>`always` 块</strong>：`posedge clk_i or negedge rst_ni` 综合为 `CNT_W` 个带异步复位的 D 触发器，复位时装载 `FULL_CNT`。
-
-  - <strong>`case ({send_i, credit_return_i})`</strong>：将两位握手信号拼接后分情况处理：仅发送（`10`）减 1；仅归还（`01`）加 1；同时收发（`11`）或均无效（`00`）进入 `default` 分支保持不变。
+  - <strong>同时读写保持不变</strong>：当 `incr=1` 且 `decr=1` 时，不进入两个分支，所有寄存器保持原值。
 
 ![](assets/s0-05-verilog-18.svg)
 
-*图 5.18　`credit_counter` 对应的电路：可加可减的计数器与非零比较器*
+*图 5.18　`VX_pending_size` 单步计数通路：预计算 $$+1$$/$$-1$$ 后由晚到的 `{incr, decr}` 选择写入*
 
-这个模块在项目里怎么被用？在 `exec_mem_issue.v` 第 1828 行可以找到一次例化：
+在 `examples/06_vortex_gpu/` 的第 1 级实验中，我们用 Yosys `read_slang` 将参数 `SIZE=16` 的 `VX_pending_size` 映射至 Nangate45，仅需数秒即可得到网表与面积报告（精确统计见 `examples/results/06_vortex_gpu/ladder_summary.txt`）。
+
+### 案例二：有意的锁存器 `VX_clockgate_asic.v`
+
+尽管普通数据路径应避免锁存器，但时钟门控单元（clock gating）是有意使用电平敏感锁存器的经典结构。以下是 Vortex 仓库 `hw/syn/libs/no_mem/VX_clockgate_asic.v` 的核心实现（原文）：
 
 ``` verilog
-credit_counter #(.DEPTH(TQ_CREDITS)) u_credit_counter_tq(
-    .clk_i           ( clk_i                 ),
-    .rst_ni          ( rst_ni                ),
-    .send_i          ( tq_send               ),
-    .credit_return_i ( tmem_req_io_tq_credit ),
-    .have_credit_o   ( tq_have_credit        ),
-    .cnt_o           ( tq_credit_cnt         )
+module VX_clockgate_asic (
+    input  wire clk_in,
+    input  wire en,
+    output wire clk_out
+);
+    /* verilator lint_off LATCH */
+    reg en_latched;
+    always @(*) begin
+        if (~clk_in) begin
+            en_latched = en;
+        end
+    end
+    /* verilator lint_on LATCH */
+    assign clk_out = clk_in & en_latched;
+endmodule
+```
+
+`if` 缺少 `else` 分支，因此综合出低电平透明锁存器 `en_latched`：在 `clk_in=0` 期间采样使能 `en`，在 `clk_in=1` 期间保持稳定，防止与门直接门控产生毛刺。代码专门用 `/* verilator lint_off LATCH */` 包裹，表明这是设计者<strong>有意</strong>引入的锁存器。在真实 ASIC 综合时，Vortex 通过 `hw/syn/libs/icg/nangate45.v` 执行 `techmap`，将其直接替换为工艺库提供的集成时钟门控单元 `CLKGATETST_X1`：
+
+``` verilog
+CLKGATETST_X1 _TECHMAP_REPLACE_ (
+    .CK  (clk_in),
+    .E   (en),
+    .SE  (1'b0),
+    .GCK (clk_out)
 );
 ```
-
-`#(.DEPTH(TQ_CREDITS))` 改掉了参数，`u_credit_counter_tq` 是实例名，后面就是按名字连接的端口。如果将来时序报告里出现 `.../u_credit_counter_tq/cnt_q_reg_...`，你就知道它对应的是这几十行代码。
-
-### 案例二：有意的锁存器 `tensor_clk_gate.v`
-
-尽管普通数据路径应避免锁存器，但时钟门控单元（clock gating）是有意使用电平敏感锁存器的经典结构：
-
-``` verilog
-reg en_l;
-
-always @(*)
-begin
-    if (!clk_i)
-        en_l = en_i;      // 时钟为低时透明，为高时保持
-end
-
-assign gclk_o = clk_i && en_l;
-```
-
-`if` 缺少 `else` 分支，因此综合出锁存器 `en_l`（后缀 `_l` 显式标明 latch）。此处采用低电平透明锁存器在 `clk_i=0` 期间采样 `en_i` 并在 `clk_i=1` 期间保持稳定，防止与门直接门控产生毛刺。实际工艺实现时后端通常期望映射到标准单元库的<strong>集成时钟门控单元</strong>（ICG）。
-
-在项目的综合日志 `.eda_staging/tensor_slice_out/dc/dc.log` 里，DC 为这个模块打印了：
-
-    Inferred memory devices in process
-        in routine tensor_clk_gate line 21 in file
-            '/job/work/src/rtl/tensor_clk_gate.v'.
-    ===========================================================================
-    |    Register Name    | Type  | Width | Bus | MB | AR | AS | SR | SS | ST |
-    ===========================================================================
-    |  GATE_GEN.en_l_reg  | Latch |   1   |  N  | N  | N  | N  | -  | -  | -  |
-    ===========================================================================
-
-整个日志里 `Type` 为 `Latch` 的只有这一行，其余全是 `Flip-flop`。这正是我们希望看到的：<strong>唯一的锁存器是设计者有意放的</strong>。
 
 {% hint style="info" %}
 **案例：香山处理器与机器生成的 Verilog**
@@ -777,14 +753,14 @@ verilator --lint-only -Wall latch_bad.v
 
 <strong>3.</strong> 对时序块中使用阻塞赋值的代码执行上述检查，工具将输出 `%Warning-BLKSEQ: ... Blocking assignment ’=’ in sequential logic process`。
 
-<strong>4.</strong> 检查项目实际 RTL 文件：
+<strong>4.</strong> 检查开源 Vortex 仓库的实际 RTL 文件：
 
 ``` bash
-verilator --lint-only -Wall rtl/rtl/src/credit_counter.v    # 无警告通过
-verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报告 LATCH
+verilator --lint-only -Wall -Ihw/rtl hw/rtl/libs/VX_pending_size.sv     # 无 LATCH 警告
+verilator --lint-only -Wall hw/syn/libs/no_mem/VX_clockgate_asic.v      # 显式抑制 LATCH
 ```
 
-第二个文件报出 `LATCH` 对应案例二中有意设计的时钟门控锁存器；lint 工具仅能定位锁存器推断，是否为预期电路结构仍需结合上下文工程判定。
+第二个文件用 `verilator lint_off LATCH` 明确豁免了时钟门控锁存器；lint 工具仅能定位锁存器推断，是否为预期电路结构仍需结合上下文工程判定。
 
 {% endhint %}
 
@@ -857,11 +833,11 @@ verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报告 LATCH
     end
     ```
 
-4.  （规模与计数）`pipe2` 用参数 `W = 16` 例化时，共生成多少个触发器？`credit_counter` 用参数 `DEPTH = 6` 例化时，`cnt_q` 位宽与复位值各是多少？若 `send_i` 连续为 1 而从不归还信用，经过几个时钟沿后 `have_credit_o` 变为 0？
+4.  （规模与计数）`pipe2` 用参数 `W = 16` 例化时，共生成多少个触发器？`VX_pending_size`（单步模式）用参数 `SIZE = 6` 例化时，`used_r` 位宽是多少？若初始为空（`used_r = 0`）且 `incr` 连续为 1 而 `decr = 0`，经过几个时钟沿后 `full_r` 变为 1？
 
 5.  （时序计算）某路径参数为：触发器 clk$$\to$$Q 延迟 $$0.10\,\text{ns}$$，组合逻辑延迟 $$1.50\,\text{ns}$$，建立时间 $$0.05\,\text{ns}$$，目标频率 800 MHz。(a) 当前 slack 为多少？(b) 若在组合逻辑正中点插入一级流水线寄存器，划分后的两段 slack 各为多少？(c) 插入流水线需付出哪些代价？以上均为示意数字。
 
-6.  时序报告中某条路径的终点引脚为 `u_mem/u_credit_counter_tq/cnt_q_reg_1_/D`。请解析其对应的 RTL 对象及源码查找位置。
+6.  时序报告中某条路径的终点引脚为 `u_issue/u_pending_size/used_r_reg[1]/D`。请解析其对应的 RTL 对象及源码查找位置。
 
 ## 练习答案与讲解
 
@@ -879,7 +855,7 @@ verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报告 LATCH
 
 4.  `pipe2`（`W=16`）：`sum_q`、`c_q` 与 `y` 三个寄存器各 16 位，共计 $$3 \times 16 = 48$$ 个触发器（`a`、`b`、`c` 为输入端口，不计入触发器）。
     
-    `credit_counter`（`DEPTH=6`）：`CNT_W` 条件链中 `6 < 8` 率先成立，故 `CNT_W = 3`，`cnt_q` 为 3 位；复位初值 `FULL_CNT = 6`（二进制 `110`）。复位释放后每拍仅发送不归还，按 `2’b10` 分支逐拍减 1：$$6 \to 5 \to 4 \to 3 \to 2 \to 1 \to 0$$，共经过 <strong>6 个上升沿</strong>后 `cnt_q` 归零，`have_credit_o` 变为 0。（正常流控下发送方检测到 `have_credit_o = 0` 后即停止发送，不会下溢回绕至 7。）
+    `VX_pending_size`（`SIZE=6`）：`ADDRW = LOG2UP(6) = 3`，故 `used_r` 为 3 位；复位初值 `used_r = 0`、`empty_r = 1`、`full_r = 0`。每拍仅加不减，依次 $$0 \to 1 \to 2 \to 3 \to 4 \to 5 \to 6$$（当 `used_r = 5 = SIZE-1` 时 `is_full_n` 为真），共经过 <strong>6 个上升沿</strong>后 `full_r` 变为 1。
 
 5.  时钟周期 $$T = 1/800\,\text{MHz} = 1.25\,\text{ns}$$。
     
@@ -891,8 +867,7 @@ verilator --lint-only -Wall rtl/rtl/src/tensor_clk_gate.v   # 报告 LATCH
     
     4.  注：实际电路受限于组合逻辑边界与中间信号位宽，通常无法实现精确等分划分。
 
-6.  按斜杠分层解析：顶层子实例 `u_mem` 内部例化了实例 `u_credit_counter_tq`  
-    （对应 `credit_counter` 模块）；`cnt_q_reg_1_` 为综合工具由寄存器信号 `cnt_q` 第 1 比特生成的触发器；`D` 为其数据输入端。该端点直接对应 `credit_counter.v` 中 `cnt_q <= ...` 过程块，输入逻辑为加 1/减 1/保持三选一多路器；进一步在 `u_mem` 对应模块中追踪 `send_i` 与 `credit_return_i` 驱动源即可定位整条路径（题目中 `u_mem` 为示意命名，curryGPU 实际例化位于文件 `exec_mem_issue.v`）。
+6.  按斜杠分层解析：顶层子实例 `u_issue` 内部例化了实例 `u_pending_size`（对应 `VX_pending_size` 模块）；`used_r_reg[1]` 为综合工具由寄存器信号 `used_r` 第 1 比特生成的触发器；`D` 为其数据输入端。该端点直接对应 `hw/rtl/libs/VX_pending_size.sv` 中的 `used_r <= ...` 过程块，输入逻辑是由晚到的 `incr`/`decr` 驱动的选择器，前级则是预计算好的 `used_inc`/`used_dec`；进一步在 `u_issue` 对应模块中追踪 `incr` 与 `decr` 驱动源即可定位整条路径。
 
 ## 延伸阅读
 

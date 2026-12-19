@@ -1,0 +1,37 @@
+=== VX_core_top Submodule Breakdown (inclusive area, Nangate45) ===
+     15222.1 um2 |    5405 cells |   1888 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.dispatcher.g_buffers[0].buffer.g_ebN.fifo_queue.g_depth_n.dp_ram
+     15196.6 um2 |    5397 cells |   1884 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.dispatcher.g_buffers[2].buffer.g_ebN.fifo_queue.g_depth_n.dp_ram
+     15196.6 um2 |    5397 cells |   1884 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.dispatcher.g_buffers[1].buffer.g_ebN.fifo_queue.g_depth_n.dp_ram
+     12999.4 um2 |    4524 cells |   1680 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.sfu_block.cta_ctx_ram
+     10856.3 um2 |    3825 cells |   1336 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.lsu_block.mem_path.lsu_scheduler.mem_scheduler.g_req_queue_rw.req_queue.g_ebN.fifo_queue.g_depth_n.dp_ram
+     10468.2 um2 |    5070 cells |   1081 DFFs | VX_icache_l0 | g_compute_slices.g_slices[0].compute_slice.frontend_slice.icache_l0
+     10296.3 um2 |    7603 cells |    387 DFFs | VX_opc_unit | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.operands.g_collectors[0].opc_unit
+      9234.7 um2 |    3138 cells |   1200 DFFs | VX_stream_buffer | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.lsu_block.agu_buf.g_eb2.stream_buffer
+      8996.4 um2 |    3283 cells |   1096 DFFs | VX_dp_ram | mem_unit.lmem_unit.engine_a.rsp_queue.g_depth_n.dp_ram
+      8181.1 um2 |    6758 cells |      0 DFFs | VX_multiplier | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.alu_block.muldiv_unit.g_multiplier[3].multiplier
+      8181.1 um2 |    6758 cells |      0 DFFs | VX_multiplier | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.alu_block.muldiv_unit.g_multiplier[2].multiplier
+      8181.1 um2 |    6758 cells |      0 DFFs | VX_multiplier | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.alu_block.muldiv_unit.g_multiplier[1].multiplier
+      8181.1 um2 |    6758 cells |      0 DFFs | VX_multiplier | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.alu_block.muldiv_unit.g_multiplier[0].multiplier
+      6171.7 um2 |    1955 cells |    948 DFFs | VX_stream_buffer | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.operands.g_collectors[0].opc_unit.out_buf.g_eb2.stream_buffer
+      6147.8 um2 |    1947 cells |    944 DFFs | VX_stream_buffer | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.sfu_dispatch.g_blocks[0].buf_out.g_eb2.stream_buffer
+      6147.8 um2 |    1947 cells |    944 DFFs | VX_stream_buffer | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.lsu_dispatch.g_blocks[0].buf_out.g_eb2.stream_buffer
+      4765.4 um2 |    2194 cells |    578 DFFs | VX_cta_dispatch | scheduler.cta_dispatcher
+      4689.6 um2 |    1702 cells |    568 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.lsu_block.mem_path.lsu_scheduler.mem_scheduler.req_ibuf.data_table
+      4595.7 um2 |    2006 cells |    475 DFFs | VX_fifo_queue | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.dispatcher.g_buffers[0].buffer.g_ebN.fifo_queue
+      4482.4 um2 |    3534 cells |      0 DFFs | VX_alu_int | g_compute_slices.g_slices[0].compute_slice.backend_slice.execute_slice.alu_block.alu_int
+      3600.0 um2 |    1272 cells |    444 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.ibuffer.g_bufs[3].instr_buf.g_ebN.fifo_queue.g_depth_n.dp_ram
+      3600.0 um2 |    1272 cells |    444 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.ibuffer.g_bufs[2].instr_buf.g_ebN.fifo_queue.g_depth_n.dp_ram
+      3600.0 um2 |    1272 cells |    444 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.ibuffer.g_bufs[1].instr_buf.g_ebN.fifo_queue.g_depth_n.dp_ram
+      3600.0 um2 |    1272 cells |    444 DFFs | VX_dp_ram | g_compute_slices.g_slices[0].compute_slice.backend_slice.issue_slice.ibuffer.g_bufs[0].instr_buf.g_ebN.fifo_queue.g_depth_n.dp_ram
+      3547.6 um2 |    1334 cells |    426 DFFs | VX_dp_ram | scheduler.warp_shared_unit.bar_unit.barrier_state_store
+
+=== SRAM Blackbox Inventory (9 macros, 163840 bits = 20.00 KiB, from sram_cost.py) ===
+  g_asic.dp_ram_asic       32 x 128  (0.50 KiB)  est=  509.6 um2  tiled= 1494.8 um2
+  g_asic.dp_ram_asic       32 x 128  (0.50 KiB)  est=  509.6 um2  tiled= 1494.8 um2
+  g_asic.dp_ram_asic       32 x 128  (0.50 KiB)  est=  509.6 um2  tiled= 1494.8 um2
+  g_asic.dp_ram_asic       32 x 128  (0.50 KiB)  est=  509.6 um2  tiled= 1494.8 um2
+  g_asic.sp_ram_asic     1024 x  32  (4.00 KiB)  est= 3376.8 um2  tiled= 1311.0 um2
+  g_asic.sp_ram_asic     1024 x  32  (4.00 KiB)  est= 3376.8 um2  tiled= 1311.0 um2
+  g_asic.sp_ram_asic     1024 x  32  (4.00 KiB)  est= 3376.8 um2  tiled= 1311.0 um2
+  g_asic.sp_ram_asic     1024 x  32  (4.00 KiB)  est= 3376.8 um2  tiled= 1311.0 um2
+  g_asic.dp_ram_asic      256 x  64  (2.00 KiB)  est= 1738.4 um2  tiled=  747.4 um2

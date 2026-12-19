@@ -40,5 +40,6 @@ for ax, labels, u1, u2, title in [
     ax.grid(axis="y", linestyle="--", alpha=0.35)
     ax.legend(fontsize=8, loc="upper left")
 
-fig.savefig("/home/duanzhenwei/currygpu/backend-doc/figures/s0-02-cascade-delay.pdf")
+from pathlib import Path
+fig.savefig(Path(__file__).resolve().parent.parent / "s0-02-cascade-delay.pdf")
 print("Generated figures/s0-02-cascade-delay.pdf")

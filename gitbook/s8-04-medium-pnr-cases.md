@@ -7,11 +7,11 @@
 
   - 掌握包含硬宏单元的处理器核（`tinyRocket`，含 2 个 `fakeram45_64x32` SRAM 宏）的宏规划、PDN 绕宏与 SRAM 接口时序路径分析方法；
 
-  - 能够横向对比玩具示例（`gcd`）、中等规模全流程模块（`aes`、`tinyRocket`）与仅做前端综合的大型设计（`curryGPU tensor_slice`）的工程定位与收敛策略。
+  - 能够横向对比玩具示例（`gcd`）、中等规模全流程模块（`aes`、`tinyRocket`）与开源 GPU（`Vortex VX_core_top` 与 `VX_tcu_fedp_tfr`）的工程定位与收敛策略。
 
 {% endhint %}
 
-在《第一次跑通 RTL 到 GDS》一章中，我们用只有几百个门的小电路 `gcd` 跑通了 ORFS 的六个阶段；而在上一章的 `curryGPU` 案例中，由于设计规模庞大且仍处于 RTL 迭代期，项目仅运行了前端综合与分模块 STA。为了补齐从教学玩具到真实工程之间的物理实现断档，本章在开源 45 nm 工艺（Nangate45）下实战演练两个中等规模的完整 RTL$$\to$$GDS 案例：高互连密度的数据通路模块 `aes_cipher_top`，以及带有真实 SRAM 宏单元的 RISC-V 处理器核 `tinyRocket`（`RocketTile`）。本章全部数据、报告摘录与版图图片均由 `examples/03_aes_pnr/` 与 `examples/04_tinyrocket_sram_pnr/` 实测产出。
+在《第一次跑通 RTL 到 GDS》一章中，我们用只有几百个门的小电路 `gcd` 跑通了 ORFS 的六个阶段；在上一章的开源 GPU Vortex 案例中，我们跑通了张量点积核 `VX_tcu_fedp_tfr` 的全流程，并对 159 667 个单元的单核 `VX_core_top` 做了分层综合与 OpenSTA 评估。为了进一步补齐纯逻辑拥塞控制与带硬宏处理器物理实现之间的实战环节，本章在开源 45 nm 工艺（Nangate45）下演练两个经典中等规模 RTL$$\to$$GDS 案例：高互连密度的数据通路模块 `aes_cipher_top`，以及带有真实 SRAM 宏单元的 RISC-V 处理器核 `tinyRocket`（`RocketTile`）。本章全部数据、报告摘录与版图图片均由 `examples/03_aes_pnr/` 与 `examples/04_tinyrocket_sram_pnr/` 实测产出。
 
 ## 案例一：`aes_cipher_top`（Nangate45）——高密度数据通路的拥塞与收敛
 
@@ -145,16 +145,16 @@ Nangate45 `tinyRocket`（含 2 个 SRAM 宏）全流程六阶段实测指标
 
 <div id="s8-04:tab-compare">
 
-| 对比维度     | `gcd`（第 28 章）              | `aes`（本章）             | `tinyRocket`（本章）        | `tensor_slice`（第 29 章）   |
-| :------- | :------------------------- | :-------------------- | :---------------------- | :----------------------- |
-| 设计类型     | 最大公约数控制电路                  | 高交叉度密码数据通路            | 32 位 RISC-V 处理器核        | GPU 张量计算切片               |
-| 工艺库      | Sky130 / Nangate45 / ASAP7 | Nangate45（45 nm）      | Nangate45（45 nm）        | Free45 / ASAP7 / SMIC 28 |
-| 逻辑单元规模   | 数百门                        | 14 801 个              | 29 600 个                | 64 条 lane、1024 乘法器       |
-| 是否含硬宏    | 无                          | 无                     | 2 个 `fakeram45_64x32`   | 综合阶段纯标准单元                |
-| 时钟频率目标   | 0.25–1.1 ns                | 0.82 ns（1.22 GHz）     | 1.20 ns（833 MHz）        | 1.25 ns（800 MHz）         |
-| 流程覆盖阶段   | RTL $$\to$$ GDS 全流程        | RTL $$\to$$ GDS + ECO | RTL $$\to$$ GDS + IR 对照 | 分模块 Yosys 综合 + STA       |
-| 主要工程瓶颈   | 流程入门与约束理解                  | 密度提高引发的布线拥塞           | 除法器深逻辑与宏周边通道            | 扁平综合内存与时间爆炸              |
-| 32 核单次耗时 | 约 10 秒                     | 约 3.6 分钟（`base`）      | 约 4.6 分钟（`base`）        | 扁平 DC 超 4.8 小时超时         |
+| 对比维度     | `gcd`（第 28 章）              | `aes`（本章）             | `tinyRocket`（本章）        | `Vortex VX_core_top`（第 29 章） |
+| :------- | :------------------------- | :-------------------- | :---------------------- | :--------------------------- |
+| 设计类型     | 最大公约数控制电路                  | 高交叉度密码数据通路            | 32 位 RISC-V 处理器核        | 开源 RISC-V GPU 单核（RV32IM）     |
+| 工艺库      | Sky130 / Nangate45 / ASAP7 | Nangate45（45 nm）      | Nangate45（45 nm）        | Nangate45 / ASAP7            |
+| 逻辑单元规模   | 数百门                        | 14 801 个              | 29 600 个                | 159 667 个（另配 TCU 全流程）        |
+| 是否含硬宏    | 无                          | 无                     | 2 个 `fakeram45_64x32`   | 9 个 SRAM 黑盒（20 KiB）          |
+| 时钟频率目标   | 0.25–1.1 ns                | 0.82 ns（1.22 GHz）     | 1.20 ns（833 MHz）        | 5.0 ns（200 MHz）/ 1.25 ns 对照  |
+| 流程覆盖阶段   | RTL $$\to$$ GDS 全流程        | RTL $$\to$$ GDS + ECO | RTL $$\to$$ GDS + IR 对照 | `read_slang` 综合 + OpenSTA    |
+| 主要工程瓶颈   | 流程入门与约束理解                  | 密度提高引发的布线拥塞           | 除法器深逻辑与宏周边通道            | 大容量存储与 ABC 顺序优化              |
+| 32 核单次耗时 | 约 10 秒                     | 约 3.6 分钟（`base`）      | 约 4.6 分钟（`base`）        | 约 2 分钟（综合 + STA）             |
 
 全书四个实战设计的规模、流程覆盖与工程特征对比
 
@@ -178,7 +178,7 @@ Nangate45 `tinyRocket`（含 2 个 SRAM 宏）全流程六阶段实测指标
 
 2.  `tinyRocket` 代表含 SRAM 宏的处理器模块：需配合 `ADDITIONAL_LEFS/LIBS`、层次化综合、宏周围 halo 与跨宏 PDN 网格，在 62.7% 利用率下实现了 0 DRC 与跨区 SRAM 路径收敛。
 
-3.  从 `gcd` 到 `aes`、`tinyRocket` 再到 `curryGPU` 的层次化评估，构成了由浅入深的完整后端工程训练梯度。
+3.  从 `gcd` 到 `aes`、`tinyRocket` 再到 `Vortex` 的层次化评估，构成了由浅入深的完整后端工程训练梯度。
 
 {% endhint %}
 

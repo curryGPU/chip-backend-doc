@@ -28,5 +28,6 @@ ys, xs = np.nonzero(bump)
 ax[1].plot(xs, ys, "c^", ms=5, label="供电凸点")
 
 cb = fig.colorbar(im, ax=ax, shrink=0.9); cb.set_label("静态 IR drop / mV（示意）")
-fig.savefig("/home/duanzhenwei/currygpu/backend-doc/figures/s4-02-irmap.pdf")
+from pathlib import Path
+fig.savefig(Path(__file__).resolve().parent.parent / "s4-02-irmap.pdf")
 print(a.max()*scale, b.max()*scale)

@@ -13,7 +13,7 @@
 
 ## 项目简介
 
-本讲义面向希望系统学习数字集成电路后端设计（Physical Design / Implementation）的读者，由零基础前置知识出发，以**静态时序分析（STA）**为主线串联逻辑综合、布局规划、电源网络、标准单元布局、时钟树综合、布线及签核全流程，并结合开源 EDA 工具链（OpenROAD / ORFS、Yosys、OpenSTA）与真实 GPU 项目案例完成闭环实战。
+本讲义面向希望系统学习数字集成电路后端设计（Physical Design / Implementation）的读者，由零基础前置知识出发，以**静态时序分析**（STA）为主线串联逻辑综合、布局规划、电源网络、标准单元布局、时钟树综合、布线及签核全流程，并结合开源 EDA 工具链（OpenROAD / ORFS、Yosys、OpenSTA）与真实 GPU 项目案例完成闭环实战。
 
 全书共 **9 个阶段、30 章 + 1 篇术语表附录**（编译成 [`chip-backend-notes.pdf`](https://github.com/curryGPU/chip-backend-doc/releases/latest/download/chip-backend-notes.pdf)），主要特色包括：
 

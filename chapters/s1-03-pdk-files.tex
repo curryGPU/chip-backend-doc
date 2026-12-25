@@ -375,17 +375,20 @@ EDA 工具在不同设计阶段仅读取完成当前计算任务所需的最小�
     % Poly gates
     \fill[red!55, draw=red!70!black] (0.85,0.25) rectangle (1.1,2.15);
     \fill[red!55, draw=red!70!black] (1.75,0.25) rectangle (2.0,2.15);
-    % Contacts
-    \foreach \x/\y in {0.48/1.62, 1.32/1.62, 2.3/1.62, 0.48/0.62, 2.3/0.62, 0.92/1.15, 1.82/1.15} {
+    % Contacts (PMOS: VDD-Y-VDD; NMOS: VSS-Y; Poly gates at y=1.02 to clear Y M1 bridge)
+    \foreach \x/\y in {0.48/1.62, 1.32/1.62, 2.3/1.62, 0.48/0.62, 2.3/0.62, 0.92/1.02, 1.82/1.02} {
       \fill[black] (\x,\y) rectangle (\x+0.14,\y+0.14);
     }
     % M1 rails and internal interconnect
     \fill[blue!45, opacity=0.75] (0,2.2) rectangle (3.4,2.5);
     \fill[blue!45, opacity=0.75] (0,-0.1) rectangle (3.4,0.2);
     \fill[blue!55, opacity=0.8] (0.42,1.58) rectangle (0.68,2.25);
-    \fill[blue!55, opacity=0.8] (1.28,1.58) rectangle (1.55,2.25);
+    \fill[blue!55, opacity=0.8] (2.24,1.58) rectangle (2.50,2.25);
     \fill[blue!55, opacity=0.8] (0.42,-0.05) rectangle (0.68,0.78);
-    \fill[blue!55, opacity=0.8] (2.25,0.58) rectangle (2.65,1.82);
+    % Shared PMOS drain (middle) routed over A2 gate contact to NMOS drain (right) = Y
+    \fill[blue!55, opacity=0.8]
+      (1.27,1.80) -- (1.53,1.80) -- (1.53,1.44) -- (2.56,1.44)
+      -- (2.56,0.58) -- (2.24,0.58) -- (2.24,1.24) -- (1.27,1.24) -- cycle;
   \end{scope}
   \node[font=\scriptsize, align=left, anchor=west] at (11.7,-6.8) {\textcolor{blue!40}{$\blacksquare$} N 阱与 M1\\\textcolor{green!50!black}{$\blacksquare$} 有源区 (OD)\\\textcolor{red!70!black}{$\blacksquare$} 栅极 (Poly)\\$\blacksquare$ 接触孔 (CO)};
   \node[font=\scriptsize, gray, anchor=south west] at (7.75,-9.05) {包含前/中/后道全部掩膜多边形，流片合并用};

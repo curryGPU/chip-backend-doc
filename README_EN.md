@@ -38,7 +38,7 @@ The book spans **9 stages, 30 chapters, and 1 glossary appendix** (compiled in [
 | 0. Prerequisites | Circuits & Tooling | Digital logic, delay models, flip-flops, Verilog, Linux, Tcl | 1–2 weeks |
 | 1. Big Picture | Fab, Flow & Formats | IC fabrication, RTL $\to$ GDS flow overview, PDKs & EDA files | 1 week |
 | 2. Static Timing Analysis ★ | Core Backend Theory | Setup/hold, clock skew/jitter, timing reports, SDC, Corner/OCV | 3 weeks |
-| 3. Logic Synthesis | RTL $\to$ Gate Netlist | Synthesis principles, Yosys/DC flow, reading QoR reports | 2 weeks |
+| 3. Logic Synthesis | RTL $\to$ Gate Netlist | Synthesis principles, DC/Genus/Yosys flows, reading QoR reports | 2 weeks |
 | 4. Floorplan & Power | Floorplanning & PDN | Die/core sizing, macro placement, power grid & IR drop | 2 weeks |
 | 5. Placement & CTS | Placement & Clocks | Global/detailed placement, congestion, clock tree synthesis | 2 weeks |
 | 6. Routing | Routing & SI | Global/detailed routing, DRC rules, parasitic extraction & SI | 1–2 weeks |
@@ -69,7 +69,7 @@ The book spans **9 stages, 30 chapters, and 1 glossary appendix** (compiled in [
   - Ch. 14: [Process Corners, OCV, and Timing Fixes](chapters/s2-05-corners-ocv-fix.tex) (`工艺角、片上偏差与时序修复`)
 - **Stage 3: Logic Synthesis**
   - Ch. 15: [Logic Synthesis Principles](chapters/s3-01-synthesis-principles.tex) (`逻辑综合原理`)
-  - Ch. 16: [Hands-on Synthesis: Yosys and DC Flows](chapters/s3-02-synthesis-flow.tex) (`动手综合：Yosys 与 DC 流程`)
+  - Ch. 16: [Hands-on Synthesis: DC, Genus, and Yosys Flows](chapters/s3-02-synthesis-flow.tex) (`动手综合：DC、Genus 与 Yosys 流程`)
   - Ch. 17: [Reading Synthesis Reports and Case Analysis](chapters/s3-03-synthesis-reports.tex) (`读懂综合报告与案例分析`)
 - **Stage 4: Floorplan & Power**
   - Ch. 18: [Floorplanning](chapters/s4-01-floorplan.tex) (`布局规划 Floorplan`)

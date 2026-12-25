@@ -2,7 +2,7 @@
 \begingroup\setlength{\emergencystretch}{8em}% 本章局部设置：允许较宽松的断行，避免长代码名溢出
 
 \begin{goal}
-掌握综合报告（DC 的 \code{report\_qor}、\code{report\_timing}、\code{report\_area}、\code{report\_power}、\code{check\_design} 及 Yosys 的 \code{stat}、\code{sram\_cost.py}）的指标解读与常见告警处理原则；能够基于日志与规模特征定位大规模 GPU 设计综合超时或 QoR 退化的根因。
+掌握综合报告（DC 的 \code{report\_qor}、\code{report\_timing}、\code{report\_area}、\code{report\_power}、\code{check\_design}，Cadence Genus 的 \code{cg\_enable\_group\_clk}、\code{report\_area -detail}、\code{report\_clock\_gating}，以及 Yosys 的 \code{stat} 与中立 OpenSTA 交叉校验）的指标解读与常见告警处理原则；能够结合开源 GPU 与高性能处理器模块案例定位综合超时或 PPA 退化的 RTL 根因。
 \end{goal}
 
 综合完成后会输出大量日志与统计报告。本节建立层次化的 QoR 诊断流程，并以开源 RISC-V GPU 项目 Vortex 的实测数据与工程日志记录演示大规模设计的性能瓶颈定位方法。
@@ -285,6 +285,49 @@ Warning: In design 'my_top', cell 'U123' does not drive any nets.
 
 处理原则：\textbf{每一类告警均须追溯根因，明确判定修复或签核豁免（waive）}。未连接的调试端口可豁免，而多驱动冲突必须修复。
 
+\section{Genus 报告特点与跨工具 OpenSTA 交叉校验}
+
+前几节以 DC 报告排版为例讲解了通用指标的判读方法。Cadence Genus（CUI）的报告口径与 DC 大同小异，但在\textbf{时钟门控路径分组}、\textbf{面积细项拆分}与\textbf{数据通路可见性}上有几处独有特点，值得单独留意。
+
+\subsection{读懂 Genus \code{report\_qor} 中的 \code{cg\_enable\_group\_clk}}
+
+开启自动时钟门控（\code{lp\_insert\_clock\_gating true}）后，Genus 的 \code{report\_qor} 会按 Cost Group 汇总各路径组的 WNS、TNS 与违例数，并自动生成一个名为 \code{cg\_enable\_group\_clk} 的专用路径组（示意节选，单位为 ps）：
+
+\begin{lstlisting}
+        Cost          Critical               Violating
+       Group         Path Slack     TNS        Paths
+-------------------------------------------------------
+cg_enable_group_clk      -130.7    -30922.1        283
+clk                       -13.9     -3742.2        362
+in2reg                    -70.4    -45563.7        950
+reg2out                  -111.3   -114948.5       1754
+reg2reg                  -129.6   -123192.3       1116
+-------------------------------------------------------
+Total                             -269066.6       4465
+
+Instance Count: Leaf 120001 | Sequential 17733 | Combinational 102268
+Max Fanout: 14652 (rst_n)   | Average Fanout: 2.8
+\end{lstlisting}
+
+\begin{itemize}
+  \item \textbf{\code{cg\_enable\_group\_clk} 是什么}：所有“从普通寄存器出发、终点落在自动插入的时钟门控单元（ICG）使能脚 \code{ENA}”的建立时间检查路径。由于 ICG 必须在时钟上升沿到来之前完成使能锁存（防毛刺），它的建立时间要求往往比普通触发器 \code{D} 脚更严苛。新手常只盯着 \code{clk} 或 \code{reg2reg} 看，却忽略了它才是真正卡住主频的最差路径。
+  \item \textbf{\code{Max Fanout} 线索}：报告尾部直接标出了全模块最大扇出线网（如上例 \code{rst\_n} 扇出高达 14\,652）。如果复位或全局冲刷（flush）信号没有设为理想网或未做分层复制，会连带拖垮时序与缓冲器面积。
+\end{itemize}
+
+\subsection{\code{report\_area -detail}、\code{report\_clock\_gating} 与 \code{report\_dp}}
+
+\begin{itemize}
+  \item \textbf{\code{report\_area -detail}}：将每个子模块的面积直接细拆为 \code{Combinational}、\code{Buffer}、\code{Inverter}、\code{Flop}、\code{Latch}、\code{Clock-Gate}、\code{Memory} 七列。除了前文强调的“\code{Flop} 占比异常高 $\to$ 排查触发器存储”外，还要警惕相反极端——\textbf{\code{Combinational} 占比超过 85\%--90\%}，这往往意味着 RTL 写出了高端口数多路器（MUX）或全宽关联查找表（CAM）。
+  \item \textbf{\code{report\_clock\_gating}}：列出被门控触发器占比（Gated Flops \%）、平均每颗 ICG 驱动的触发器数，以及未能门控的寄存器原因（位宽过小、复位逻辑耦合或始终翻转）。
+  \item \textbf{\code{report\_dp}}：展示数据通路综合器对 RTL 中加、乘、乘加（FMA）运算符选用的架构（如 CSA 压缩树、并行前缀加法器）及位宽合并情况。若关键路径经过算术单元，应先查此报告确认运算器是否被错误拆散。
+\end{itemize}
+
+\subsection{用中立开源 OpenSTA 做跨工具交叉校验}
+
+综合工具内置的时序引擎与它自己的优化器共用内部数据模型，偶尔会因为 SDC 私有语法扩展、线负载默认假设或工具特例而给出偏乐观的时序。一项低成本、高可靠性的工程规范是：\textbf{在 Genus 写出门级网表（\code{.v}）与约束（\code{.sdc}）后，立即交给完全独立的开源工具 OpenSTA 复核一遍最差路径}。
+
+由于 OpenSTA 只需读取门级网表与同一套 \code{.lib} / \code{.sdc}，单模块通常只需数秒即可完成校验。实践经验表明，在约束规范一致且不依赖专有线载模型的前提下，Genus 与 OpenSTA 对同一网表算出的有效周期偏差通常在 \textbf{1\% 以内}（例如同一浮点单元在 7nm 多阈值库下，Genus 报告 446.1\,ps，OpenSTA 报告 446.8\,ps，偏差仅 0.16\%）。一旦两者偏差突然超过 5\%，几乎必然意味着 SDC 存在工具方言不兼容、黑盒时序弧缺失或隐藏的伪路径，必须优先排查。
+
 \section{常见警告及处理}
 
 \subsection{推断出锁存器（latch）}
@@ -404,6 +447,7 @@ end
 寄存器比 RTL 少很多 & 日志里的寄存器删除/合并信息（OPT-1206、OPT-1207、OPT-1215） \\
 WNS 很大、逻辑级数很多 & RTL 结构问题，考虑流水线；约束是否过紧或漏写多周期 \\
 max\_transition 违例多 & 高扇出网络（复位、使能）；是否设了 driving cell、ideal network \\
+\code{cg\_enable\_group\_clk} 违例最差 & 晚到达控制信号直接驱动大扇出自动 ICG；检查 \code{lp\_clock\_gating\_max\_flops} 或拆分使能逻辑 \\
 运行时间极长、内存极大 & 设计规模、打平、触发器存储、大 MUX、约束、effort——见下面的案例 \\
 \bottomrule
 \end{tabularx}
@@ -508,12 +552,76 @@ Basilisk 团队在用 Yosys 综合他们的 Linux 级 RISC-V SoC 时发现：Yos
 \end{tikzpicture}
 \end{figure}
 
+\section{大案例：高性能处理器模块的 7nm（ASAP7）Genus PPA 诊断}
+
+上一节结合开源 GPU 展示了开源流程下“触发器存储爆炸”与“无界优化超时”两类宏观瓶颈；本节转向商用工具（Cadence Genus）与公开先进节点标准单元库（ASAP7 7nm，RVT/LVT/SLVT 多阈值，开启自动时钟门控，目标时钟周期 333\,ps / 3.0\,GHz），以某 6 宽乱序 RISC-V 处理器核四个典型微架构子模块的脱敏实测数据为例，演示如何从综合报告直接反推 RTL 级 PPA 根因（面积按 ASAP7 最小二输入与非门 0.08748\,$\mu$m$^2$ 折算为等效门数 kGE）。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}
+\begin{axis}[xbar stacked, width=10.6cm, height=5.4cm, bar width=0.42cm, xmin=0, xmax=1100,
+  xtick={0,200,400,600,800,1000},
+  ytick=data, y dir=reverse,
+  yticklabels={
+    {多端口整数寄存器堆 (22R/11W)},
+    {多端口浮点寄存器堆 (15R/6W)},
+    {256 项重排序缓存 ROB (逻辑)},
+    {双精度浮点执行单元 (单条)}},
+  yticklabel style={font=\scriptsize}, tick label style={font=\scriptsize},
+  xlabel={等效门数（kGE，ASAP7 7nm 多阈值库 @ 333\,ps Genus 实测）}, xlabel style={font=\small},
+  legend style={at={(0.5,1.04)}, anchor=south, legend columns=2, font=\scriptsize, draw=none},
+  scaled x ticks=false]
+  \addplot[fill=blue!40] coordinates {(620.2,0) (334.6,1) (123.9,2) (64.0,3)};
+  \addlegendentry{组合逻辑（含缓冲/反相器）}
+  \addplot[fill=green!45] coordinates {(63.9,0) (55.4,1) (59.0,2) (15.6,3)};
+  \addlegendentry{时序单元（触发器 + ICG）}
+  \node[right, font=\scriptsize] at (axis cs:688,0) {684.1\,kGE（91\% 组合）};
+  \node[right, font=\scriptsize] at (axis cs:394,1) {389.9\,kGE（86\% 组合）};
+  \node[right, font=\scriptsize] at (axis cs:187,2) {182.9\,kGE（68\% 组合）};
+  \node[right, font=\scriptsize] at (axis cs:84,3) {79.6\,kGE（80\% 组合）};
+\end{axis}
+\end{tikzpicture}
+\caption{某 6 宽乱序处理器四个典型子模块的 Genus 面积结构拆解（均为完整 \code{syn\_opt} 后实测；不含 ROB 内置 SRAM 宏）}
+\label{s3-03:fig-cpu-area-breakdown}
+\end{figure}
+
+从图~\ref{s3-03:fig-cpu-area-breakdown} 与配套时序/功耗报告中，可以提炼出四类极具代表性的教学级 PPA 诊断范式：
+
+\begin{casestudy}[：多端口寄存器堆——触发器仅占 9\%，组合多路器反占 91\%]
+初学者常认为“寄存器堆占面积主要是因为触发器多”。但实测一台 288 项 $\times$ 64 位、具备 \textbf{22 个读口与 11 个写口}的扁平整数寄存器堆时，Genus 报告给出了一组极具冲击力的数字：总面积高达 \textbf{684.1\,kGE}（46.3 万个标准单元，功耗 98.5\,mW），其中 19\,229 个触发器加时钟门控仅占 \textbf{63.9\,kGE（9.3\%）}，而组合逻辑与缓冲器高达 \textbf{620.2\,kGE（90.7\%）}，组合与触发器单元数量比达到惊人的 \textbf{23:1}。同核另一块 256 项 $\times$ 64 位、15 读 6 写的浮点寄存器堆也呈现完全相同的规律：总面积 389.9\,kGE 中组合逻辑占 \textbf{85.8\%}。
+
+\textbf{根因与启示}：每个全宽读口都要在 288 行 64 位数据间搭出一棵巨大的 288:1 多路选择器树，乘以 22 个读口与 11 路写译码后，控制与选通逻辑的面积远远压倒了存储触发器本身。面对这类报告，靠综合工具的门级优化几乎无法压缩面积，必须回到微架构与 RTL 层削减物理端口数——例如前置小型结果缓存（Result Cache）拦截热数据读请求、按奇偶 Bank 拆分读口或复用低频读端口。
+\end{casestudy}
+
+\begin{casestudy}[：6 步串行分配循环制造的“357\,MHz 隐形暗雷”与 \code{syn\_map} 止损]
+在某 4 Bank $\times$ 32 项的乱序发射队列中，RTL 写了一段看起来很自然的 6 路分派代码：用 \code{for (k = 0; k < 6; k++)} 依次检查各 Bank 剩余空位，把每条指令动态分配给当前最空的 Bank，并立即更新剩余计数与待写槽位。这段代码在功能仿真中完全正确、零报错，但一进入 Genus 综合到 \code{syn\_map} 阶段，\code{qor\_map.rpt} 立刻亮起红灯：面积膨胀到 \textbf{369.4\,kGE}（23.9 万个组合单元），最差路径违例高达 \textbf{$-2466$\,ps}（有效周期 2.80\,ns，等效主频仅 \textbf{357\,MHz}，连 3.0\,GHz 目标的八分之一都不到），且光是 \code{syn\_map} 就跑了 82 分钟！
+
+\textbf{根因与启示}：综合工具会把静态边界的 \code{for} 循环全部展开为硬件连线——6 次迭代首尾相接，形成 6 级串行的“计数比较 $\to$ 选 Bank $\to$ 选槽位 $\to$ 减一”组合长链，最终还直连全部 128 项寄存器的时钟门控使能与年龄矩阵。遇到 \code{qor\_map.rpt} 这种\textbf{违例量级远超时钟周期}的情况，正确的工程纪律是\textbf{立刻中止流程，不要浪费数小时跑 \code{syn\_opt}}，直接把串行动态均衡改写为 $O(1)$ 并行静态分派（例如奇偶槽位固定映射加轮转位平衡）。
+\end{casestudy}
+
+\begin{casestudy}[：自动时钟门控反噬主频——\code{cg\_enable\_group\_clk} 违例排查]
+对一块 256 项重排序缓存（ROB，存储主体已隔离为 9 块 SRAM 宏，剩余控制与状态触发器 17\,733 个）执行综合后，面积为 \textbf{182.9\,kGE}，功耗达 \textbf{106.5\,mW}。展开报告可见两条关键线索：第一，功耗中 \textbf{59.4\%（63.2\,mW）} 来自寄存器内部时钟翻转（其中约一半触发器是每拍都在维护的宽位宽分支掩码）；第二，\code{report\_qor} 显示整个模块最差路径并非普通数据通路，而是全部集中在 \textbf{\code{cg\_enable\_group\_clk}} 组，违例 \textbf{$-130.7$\,ps}（2.16\,GHz）。顺着 \code{report\_timing} 追查，终点全部落在自动插入的 ICG 使能脚 \code{ENA}——原因是晚到达的提交计数（commit count）译码信号直接驱动了高扇出时钟门控使能。
+
+\textbf{根因与启示}：自动 ICG 不是“免费午餐”。一方面要通过削减冗余控制位宽从源头减少寄存器翻转；另一方面，对晚到达的高扇出使能信号，应合理收紧 \code{lp\_clock\_gating\_max\_flops}、或在 RTL 中改为提前一拍生成行级/区域级使能，避免把最晚的控制逻辑直接挂到 ICG 的 \code{ENA} 脚上。
+\end{casestudy}
+
+\begin{casestudy}[：算术单元单点瓶颈与操作数钳位]
+单条支持双精度乘加、除/开方与格式转换的浮点执行单元总面积仅 \textbf{79.6\,kGE}（36.0\,mW），通过 \code{report\_area -detail} 可清晰拆解各子模块占比：乘加核 35.6\,kGE（45\%）、除/开方器 22.7\,kGE（28\%）、类型转换器 10.4\,kGE（13\%）。有意思的是，拉低整条浮点管线频率至 \textbf{2.24\,GHz}（WNS $-113.1$\,ps，OpenSTA 交叉复核为 $-113.8$\,ps）的既不是面积最大的乘加核，也不是迭代除法器，而是仅占 13\% 面积的类型转换单元末级舍入加减链路。
+
+\textbf{根因与启示}：面积大户与时序瓶颈往往不在同一个子模块。先用分层 \code{report\_area} 摸清面积分布，再用 \code{report\_timing} 锁定单点瓶颈，只需给类型转换器切分 1 级流水即可恢复 3\,GHz 以上主频；同时，把多个并行子单元（乘加、除法、转换）的输入操作数按各自有效信号做显式与门钳位（Operand Clamping），可防止执行乘加时未选中的除法器内部白白翻转，进一步压低动态功耗。
+\end{casestudy}
+
+\begin{keypoint}
+四个脱敏实测案例共同指向同一条核心原则：\textbf{逻辑综合不仅是把 RTL 翻译成门级网表的“黑盒按钮”，更是检验 RTL 微架构物理代价的照妖镜}。遇到 90\% 组合多路器、跨周期串行循环、晚到达 ICG 使能或单点算术长链时，改写几行 RTL 带来的 PPA 收益往往远超调参数跑十轮综合。
+\end{keypoint}
+
 \begin{summary}
 \begin{enumerate}
   \item 报告诊断顺序：\code{check\_design}/\code{check\_timing} 与告警 $\to$ \code{report\_qor} $\to$ 分项下钻 \code{timing}/\code{area}/\code{power}。
-  \item \code{report\_qor} 核心指标：WNS/TNS、违例路径数、逻辑级数、单元数/面积、DRC 违例与编译耗时；\code{report\_area} 中非组合面积异常偏高常提示存在触发器阵列存储。
+  \item \code{report\_qor} 核心指标：WNS/TNS、违例路径数、逻辑级数、单元数/面积、DRC 违例与编译耗时；开启自动时钟门控后，Genus 中须额外盯紧 \code{cg\_enable\_group\_clk} 路径组，并建议用中立 OpenSTA 对导出网表做交叉校验。
+  \item \code{report\_area} 中非组合面积异常偏高常提示存在触发器阵列存储，而组合面积占比高达 85\%--90\% 则常指向多端口寄存器堆 MUX 或全宽 CAM 爆炸。
   \item \code{report\_power} 在缺失 SAIF 翻转数据时仅作相对对比参考；常见致命告警包括无意锁存器、悬空输入、多驱动与未约束路径。
-  \item 大型 GPU 综合的核心风险：漏黑盒化 SRAM 导致触发器膨胀、默认 ABC 顺序遍耗时失控，以及未缓冲的跨层次高扇出线网。
+  \item 大型 GPU/CPU 综合的典型风险：漏黑盒化 SRAM 导致触发器膨胀、默认 ABC 顺序遍耗时失控、RTL 串行分配循环制造跨周期违例（应在 \code{syn\_map} 后即刻止损），以及晚到达使能驱动自动 ICG 反噬主频。
   \item 慢综合诊断七步：阶段定位 $\to$ 规模估算 $\to$ 打平度 $\to$ 触发器存储 $\to$ 大 MUX $\to$ 约束完备性 $\to$ 优化 effort。
 \end{enumerate}
 \end{summary}
@@ -537,6 +645,8 @@ end
   \item 结合本章 Vortex 案例，说明“综合超时”与“综合出错”的区别，以及为何日志中没有 Error 也不代表流程正常。
   \item 一个读口的写法是 \code{assign d = mem[idx*64 +: 64];}，其中 \code{mem} 是 128 行 $\times$ 64 位。估算这个读口需要多少个二选一（2:1 MUX）单元（假设采用二叉树级联），并和一块 128$\times$64 的 SRAM 比较。
   \item 若综合时间预算仅有 2 小时，需要为一个全新大型 GPU 模块获取近似面积与时序评估结果，应如何规划综合实验步骤？
+  \item 某模块在 Genus 开启自动时钟门控后，\code{report\_qor} 显示 \code{clk} 与 \code{reg2reg} 均满足时序，但 \code{cg\_enable\_group\_clk} 出现 $-130$\,ps 违例。这代表哪一类路径出问题？有哪些常见的修复方向？
+  \item 某多端口寄存器堆的 \code{report\_area -detail} 显示总面积超过 600\,kGE，其中 \code{Flop} 仅占约 9\%，而 \code{Combinational} 占超过 90\%。请解释这种比例反常的原因，并说明为什么仅调高综合 effort 很难把面积压下来。
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -598,6 +708,23 @@ end
 \end{enumerate}
 这样 2 小时内即可获得精度满足架构权衡与预算决策的估算数据，避免再次陷入全芯片超时无产出。
 
+\subsection*{第 7 题：\code{cg\_enable\_group\_clk} 违例}
+
+\code{cg\_enable\_group\_clk} 检查的是“控制逻辑驱动自动插入的时钟门控单元（ICG）使能脚 \code{ENA}”的建立时间路径。即使普通寄存器数据路径收敛，只要这条使能路径违例，芯片在目标主频下仍可能产生门控毛刺或误关断时钟。
+
+常见修复方向有三类：
+\begin{enumerate}
+  \item 在脚本中限制单颗 ICG 的最大驱动触发器数（例如 \code{set\_db lp\_clock\_gating\_max\_flops 32} 或 \code{64}），降低使能端扇出与级联负载；
+  \item 在 RTL 中将晚到达的控制逻辑（如提交计数译码）与时钟门控解耦，或提前一拍生成粗粒度的行级/模块级门控使能；
+  \item 对极少数确实无法收敛的局部寄存器组，局部关闭自动门控，换取主频收敛。
+\end{enumerate}
+
+\subsection*{第 8 题：组合面积占 90\% 的多端口寄存器堆}
+
+当一块寄存器堆同时拥有大量存储表项与十余个乃至二十余个并行读/写口时，每一个读口都需要一整棵宽位宽的多路选择器（MUX）树，每一个写口都需要完整的地址译码与写使能分发逻辑。端口数线性增加时，MUX 与译码组合逻辑迅速膨胀并远超存储触发器本身面积，因而呈现“触发器仅 9\%、组合逻辑超 90\%”的特征。
+
+综合工具的门级优化只能在保持所有端口每拍并发读写语义不变的前提下重排门电路，无法消除多路选择器本身的拓扑复杂度。要大幅压缩这类模块的面积，必须回到微架构和 RTL 层面削减物理端口数（例如前置小型结果缓存吸收高频读请求、分 Bank 限冲突、或共享低频端口）。
+
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
 
@@ -605,8 +732,11 @@ end
 \begin{itemize}
   \item P. Sauter, T. Benz, P. Scheffler, F. K. Gürkaynak, L. Benini，\textit{Insights from Basilisk: Are Open-Source EDA Tools Ready for a Multi-Million-Gate, Linux-Booting RV64 SoC Design?}，IWLS 2024：\texttt{https:/\allowbreak{}/\allowbreak{}arxiv.\allowbreak{}org/\allowbreak{}abs/\allowbreak{}2405.\allowbreak{}04257}
   \item OpenROAD-flow-scripts 流程变量（\code{SYNTH\_MEMORY\_MAX\_BITS}、\code{SYNTH\_HIERARCHICAL} 等）：\texttt{https:/\allowbreak{}/\allowbreak{}openroad-\allowbreak{}flow-\allowbreak{}scripts.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}user/\allowbreak{}FlowVariables.\allowbreak{}html}
+  \item ASAP7 开源 7nm FinFET 预测性工艺库与标准单元库：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}The-\allowbreak{}OpenROAD-\allowbreak{}Project/\allowbreak{}asap7}
+  \item OpenSTA 开源静态时序分析工具：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}parallaxsw/\allowbreak{}OpenSTA}
   \item Yosys 官方文档：\texttt{https:/\allowbreak{}/\allowbreak{}yosyshq.\allowbreak{}readthedocs.\allowbreak{}io/\allowbreak{}projects/\allowbreak{}yosys/\allowbreak{}en/\allowbreak{}latest/\allowbreak{}}
   \item Synopsys Design Compiler 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}synopsys.\allowbreak{}com/\allowbreak{}implementation-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}rtl-\allowbreak{}synthesis-\allowbreak{}test/\allowbreak{}design-\allowbreak{}compiler.\allowbreak{}html}
+  \item Cadence Genus Synthesis Solution 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}cadence.\allowbreak{}com/\allowbreak{}en\_US/\allowbreak{}home/\allowbreak{}tools/\allowbreak{}digital-\allowbreak{}design-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}synthesis/\allowbreak{}genus-\allowbreak{}synthesis-\allowbreak{}solution.\allowbreak{}html}
   \item Vortex 开源 GPU Yosys 综合流程与 \code{run\_synth.sh}：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}vortexgpgpu/\allowbreak{}vortex}
 \end{itemize}
 }

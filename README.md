@@ -38,7 +38,7 @@
 | 0. 前置基础 | 电路与工具准备 | 数字电路、延迟模型、触发器、Verilog、Linux、Tcl | 1–2 周 |
 | 1. 全景认识 | 制造、流程与文件 | 芯片制造、RTL $\to$ GDS 流程全景、PDK 与各类交换文件 | 1 周 |
 | 2. 静态时序分析 STA ★ | 后端核心理论 | setup/hold、时钟特性、时序报告、SDC、Corner/OCV 修复 | 3 周 |
-| 3. 逻辑综合 | RTL $\to$ 门级网表 | 综合原理、Yosys / DC 流程、面积与时序报告分析 | 2 周 |
+| 3. 逻辑综合 | RTL $\to$ 门级网表 | 综合原理、DC / Genus / Yosys 流程、面积与时序报告分析 | 2 周 |
 | 4. 布局规划与电源 | Floorplan 与 PDN | Die/Core 规划、Macro 摆放、电源网络与 IR Drop | 2 周 |
 | 5. 布局与时钟树 | Placement 与 CTS | 全局/详细布局、拥塞分析、时钟树综合与 skew 优化 | 2 周 |
 | 6. 布线 | Routing 与 SI | 全局/详细布线、DRC 规则、寄生提取与串扰分析 | 1–2 周 |
@@ -69,7 +69,7 @@
   - 第 14 章：[工艺角、片上偏差与时序修复](chapters/s2-05-corners-ocv-fix.tex)
 - **逻辑综合（Part 3）**
   - 第 15 章：[逻辑综合原理](chapters/s3-01-synthesis-principles.tex)
-  - 第 16 章：[动手综合：Yosys 与 DC 流程](chapters/s3-02-synthesis-flow.tex)
+  - 第 16 章：[动手综合：DC、Genus 与 Yosys 流程](chapters/s3-02-synthesis-flow.tex)
   - 第 17 章：[读懂综合报告与案例分析](chapters/s3-03-synthesis-reports.tex)
 - **布局规划与电源（Part 4）**
   - 第 18 章：[布局规划 Floorplan](chapters/s4-01-floorplan.tex)

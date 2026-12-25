@@ -28,7 +28,7 @@
 ## 逻辑综合
 
 * [逻辑综合原理](s3-01-synthesis-principles.md)
-* [动手综合：Yosys 与 DC 流程](s3-02-synthesis-flow.md)
+* [动手综合：DC、Genus 与 Yosys 流程](s3-02-synthesis-flow.md)
 * [读懂综合报告与案例分析](s3-03-synthesis-reports.md)
 
 ## 布局规划与电源

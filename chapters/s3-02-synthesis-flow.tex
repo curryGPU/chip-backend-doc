@@ -1,11 +1,11 @@
-\chapter{动手综合：Yosys 与 DC 流程}
+\chapter{动手综合：DC、Genus 与 Yosys 流程}
 \begingroup\setlength{\emergencystretch}{8em}% 本章局部设置：允许较宽松的断行，避免长代码名溢出
 
 \begin{goal}
-掌握典型逻辑综合脚本的八个标准执行阶段（库配置、RTL 读入、elaborate、link、约束施加、compile、报告生成与网表导出）；能够逐行解析 Synopsys Design Compiler（DC）Tcl 脚本与 Yosys 脚本，并利用 Yosys 完成参数化电路的综合与面积换算。
+掌握典型逻辑综合脚本的八个标准执行阶段（库配置、RTL 读入、elaborate、link、约束施加、compile、报告生成与网表导出）；能够逐行解析 Synopsys Design Compiler（DC）、Cadence Genus（Common UI）与开源 Yosys 脚本，理解三者的命令对应关系与工程关键配置，并能利用 Yosys 完成参数化电路的综合与面积换算。
 \end{goal}
 
-本章解析综合工具的控制脚本与执行流程：以商用工具 Synopsys Design Compiler（DC）与开源工具 Yosys 为例，说明如何配置工艺库、读入 RTL 与 SDC 约束、驱动编译优化并导出下游物理实现与签核所需文件。
+本章解析逻辑综合工具的控制脚本与执行流程：以两大主流商用综合工具 Synopsys Design Compiler（DC）与 Cadence Genus，以及开源工具 Yosys 为例，说明如何配置工艺库、读入 RTL 与 SDC 约束、驱动编译优化并导出下游物理实现与签核所需文件。
 
 \section{综合流程的八个标准步骤与产物数据流}
 
@@ -25,43 +25,51 @@
 \begin{figure}[htbp]
 \centering
 \begin{tikzpicture}[font=\scriptsize, >=Stealth,
-  inb/.style={draw, rounded corners=2pt, fill=gray!10, minimum width=2.4cm, minimum height=0.7cm, align=center},
-  st/.style={draw, rounded corners=3pt, fill=#1, minimum width=2.7cm, minimum height=0.95cm, align=center},
+  inb/.style={draw, rounded corners=2pt, fill=gray!10, minimum width=2.85cm, minimum height=0.72cm, align=center},
+  st/.style={draw, rounded corners=3pt, fill=#1, minimum width=3.05cm, minimum height=1.10cm, align=center},
   st/.default=blue!8,
-  outb/.style={draw, rounded corners=2pt, fill=green!12, minimum width=2.6cm, minimum height=0.65cm, align=center},
-  node distance=0.45cm and 0.8cm]
-  % Inputs column
-  \node[inb] (rtl) {RTL 源码\\\code{.v / .sv}};
-  \node[inb, below=0.35cm of rtl] (lib) {工艺库\\\code{.lib / .db / .sldb}};
-  \node[inb, below=0.35cm of lib] (sdc) {时序/环境约束\\\code{.sdc}};
+  outb/.style={draw, rounded corners=2pt, fill=green!12, minimum width=3.10cm, minimum height=0.64cm, align=center}]
+  % Stage 1 & 2 aligned on the same horizontal centerline
+  \node[st=blue!8]   (elab) at (0,0) {\textbf{1--4. 读入与链接}\\\code{analyze / read\_hdl}\\\code{elaborate / check\_design}};
+  \node[st=orange!12, right=1.08cm of elab] (comp) {\textbf{5--6. 约束与综合}\\\code{compile\_ultra} / \code{syn\_*}\\或 \code{synth + abc}};
 
-  % Stage 1: Elaborate & Link
-  \node[st=blue!8, right=1.1cm of rtl, yshift=-0.45cm] (elab) {\textbf{1--4. 读入与链接}\\\code{analyze / elaborate}\\\code{link / check\_design}};
-  % Stage 2: Compile / Synth
-  \node[st=orange!12, right=0.95cm of elab, yshift=-0.3cm] (comp) {\textbf{5--6. 约束与综合}\\\code{compile\_ultra}\\\code{synth + dfflibmap + abc}};
+  % Intermediate artifact above Stage 1
+  \node[draw, dashed, rounded corners=2pt, fill=yellow!10, above=0.42cm of elab, align=center] (gtech) {中间网表：GTECH / 通用网表 / RTLIL\\检查：\code{check\_design.rpt}};
 
-  % Intermediate artifact
-  \node[draw, dashed, rounded corners=2pt, fill=yellow!10, above=0.45cm of elab, align=center] (gtech) {中间网表：GTECH / RTLIL\\检查：\code{check\_design.rpt}};
+  % Inputs column (uniform width, clean vertical spacing)
+  \node[inb, left=0.72cm of elab, yshift=0.38cm] (rtl) {RTL 源码\\\code{.v / .sv}};
+  \node[inb, below=0.26cm of rtl]                (lib) {工艺库\\\code{.lib / .db / .sldb}};
+  \node[inb, below=0.46cm of lib]                (sdc) {时序/环境约束\\\code{.sdc}};
 
-  % Outputs column
-  \node[outb, right=1.1cm of comp, yshift=1.05cm] (net) {门级网表 \code{.v}};
-  \node[outb, below=0.22cm of net] (osdc) {输出约束 \code{.sdc}};
-  \node[outb, below=0.22cm of osdc] (ddc) {数据库/记录 \code{.ddc/.svf}};
-  \node[outb, fill=purple!8, below=0.22cm of ddc] (rpt) {QoR 报告集\\\code{qor/timing/area/power}};
+  % Outputs column (uniform width, symmetric vertical spacing around comp)
+  \node[outb, right=0.72cm of comp, yshift=0.58cm] (osdc) {输出约束 \code{.sdc}};
+  \node[outb, above=0.24cm of osdc]                (net)  {门级网表 \code{.v}};
+  \node[outb, below=0.24cm of osdc]                (ddc)  {数据库与验证记录\\\code{.ddc / .db / .svf}};
+  \node[outb, fill=purple!8, below=0.24cm of ddc]  (rpt)  {QoR 报告集\\\code{qor/timing/area/power}};
 
-  % Arrows
-  \draw[->, thick] (rtl.east) -- ++(0.35,0) |- (elab.west);
-  \draw[->, thick] (lib.east) -- ++(0.45,0) |- ([yshift=-0.15cm]elab.west);
-  \draw[->, thick] (lib.east) -| ([xshift=-0.35cm]comp.south) -- (comp.south);
-  \draw[->, thick] (sdc.east) -| (comp.south);
+  % Input arrows (strictly orthogonal, zero crossings, zero box overlaps)
+  \draw[->, thick] (rtl.east) -- ++(0.30,0) |- ([yshift=0.22cm]elab.west);
+  \coordinate (libtap) at ($(lib.east)+(0.34,0)$);
+  \coordinate (libbus) at ($(elab.south)+(0,-0.36)$);
+  \draw[thick] (lib.east) -- (libtap);
+  \fill (libtap) circle (1.3pt);
+  \draw[->, thick] (libtap) |- ([yshift=-0.22cm]elab.west);
+  \draw[->, thick] (libtap) -- (libtap |- libbus) -| ([xshift=-0.45cm]comp.south);
+  \draw[->, thick] (sdc.east) -| ([xshift=0.45cm]comp.south);
+
+  % Stage-to-stage and intermediate artifact arrows
   \draw[->, thick] (elab.north) -- (gtech.south);
-  \draw[->, thick] (elab.east) -- node[above, font=\tiny]{已链接网表} (comp.west |- elab.east);
-  \draw[->, thick] (comp.east) -- ++(0.45,0) |- (net.west);
-  \draw[->, thick] (comp.east) -- ++(0.45,0) |- (osdc.west);
-  \draw[->, thick] (comp.east) -- ++(0.45,0) |- (ddc.west);
-  \draw[->, thick] (comp.east) -- ++(0.45,0) |- (rpt.west);
+  \draw[->, thick] (elab.east) -- node[above, font=\tiny]{已链接网表} (comp.west);
+
+  % Output fanout bus (clean symmetric trunk)
+  \coordinate (outbus) at ($(comp.east)+(0.34,0)$);
+  \draw[thick] (comp.east) -- (outbus);
+  \draw[->, thick] (outbus) |- (net.west);
+  \draw[->, thick] (outbus) |- (osdc.west);
+  \draw[->, thick] (outbus) |- (ddc.west);
+  \draw[->, thick] (outbus) |- (rpt.west);
 \end{tikzpicture}
-\caption{综合脚本执行链路与核心输入/输出产物数据流（DC 与 Yosys 对应阶段）}
+\caption{综合脚本执行链路与核心输入/输出产物数据流（DC、Genus 与 Yosys 对应阶段）}
 \label{s3-02:fig-script-flow}
 \end{figure}
 
@@ -323,6 +331,184 @@ dc_shell -topographical_mode -f syn.tcl     # topographical 模式，需要额�
   \item \textbf{SystemVerilog 编译顺序管理}：先识别并分析定义 \code{package} 的源文件，避免模块引用未声明包；
   \item \textbf{宏单元隔离与检查完备}：对黑盒 SRAM 设 \code{dont\_touch}，并在综合前运行 \code{check\_design}、补充完整时钟不确定度与驱动/负载约束；若缺少这些保护或盲目对大规模扁平设计跑无约束选项的 \code{compile\_ultra}，极易导致运行时暴涨乃至超时。
 \end{itemize}
+
+\section{Cadence Genus（CUI）综合流程与脚本}
+
+工业界另一套广泛使用的商用逻辑综合工具是 Cadence 的 \textbf{Genus Synthesis Solution}。现代版本默认采用 \textbf{Common UI（CUI）} 命令行界面，与同厂布局布线工具 Innovus、签核时序工具 Tempus 共用同一套对象数据库模型，所有全局选项与设计属性统一通过 \code{set\_db} / \code{get\_db} 读写。
+
+与 DC 用一条 \code{compile\_ultra} 封装核心编译不同，Genus CUI 将综合主流程显式拆分为三个独立阶段（图~\ref{s3-02:fig-genus-flow}）：
+\begin{enumerate}
+  \item \textbf{\code{syn\_generic}}：工艺无关的结构化、布尔化简与数据通路架构选择（例如并行前缀加法器、进位保留乘法器 CSA 树）；
+  \item \textbf{\code{syn\_map}}：标准单元库工艺映射与初始时序/面积优化；
+  \item \textbf{\code{syn\_opt}}：增量级时序收敛、门尺寸调整、缓冲插入与功耗优化。
+\end{enumerate}
+这种显式三段拆分带来一个极实用的工程习惯：\textbf{在 \code{syn\_map} 结束后立刻导出中间 QoR 报告并保存数据库}。如果此时已暴露数量级时序崩塌（例如目标周期 0.33\,ns 却出现 $-2$\,ns 以上违例），应当直接中止后续耗时的 \code{syn\_opt}，回到 RTL 根治结构瓶颈，避免白白消耗数小时算力。
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[font=\scriptsize, >=Stealth,
+  st/.style={draw, rounded corners=3pt, fill=#1, minimum width=2.45cm, minimum height=1.05cm, align=center},
+  st/.default=blue!8,
+  chk/.style={draw, dashed, rounded corners=2pt, fill=yellow!12, align=center, font=\scriptsize, minimum width=2.65cm}]
+  \node[st=gray!10] (init) {\textbf{1--5. 初始化}\\\code{read\_libs}（多阈值）\\\code{read\_hdl / elaborate}\\\code{init\_design + SDC}};
+  \node[st=blue!10, right=0.55cm of init] (gen) {\textbf{6a. \code{syn\_generic}}\\工艺无关优化\\数据通路 CSA/树};
+  \node[st=orange!12, right=0.55cm of gen] (map) {\textbf{6b. \code{syn\_map}}\\多阈值库映射\\初始时序收敛};
+  \node[st=red!10, right=0.55cm of map] (opt) {\textbf{6c. \code{syn\_opt}}\\增量优化\\时序/面积/功耗};
+  \node[st=green!12, right=0.55cm of opt] (out) {\textbf{7--8. 交付与签核}\\\code{write\_hdl / sdc}\\\code{write\_db / lec.do}};
+
+  \node[chk, below=0.55cm of map] (gate) {\textbf{早期止损检查点}\\\code{qor\_map.rpt} + \code{write\_db}\\严重违例 $\to$ 直接改 RTL};
+  \node[chk, fill=purple!8, below=0.55cm of out] (sta) {\textbf{第三方交叉校验}\\中立 OpenSTA 复核\\网表 + SDC 偏差};
+
+  \draw[->, thick] (init) -- (gen);
+  \draw[->, thick] (gen) -- (map);
+  \draw[->, thick] (map) -- (opt);
+  \draw[->, thick] (opt) -- (out);
+  \draw[->, dashed] (map.south) -- (gate.north);
+  \draw[->, dashed, red!70!black] (gate.west) -| node[below, pos=0.25, font=\tiny]{回退重改 RTL} (init.south);
+  \draw[->, thick, purple!70!black] (out.south) -- (sta.north);
+\end{tikzpicture}
+\caption{Cadence Genus（CUI）三阶段综合流程、\code{syn\_map} 早期止损门限与中立 OpenSTA 交叉校验闭环}
+\label{s3-02:fig-genus-flow}
+\end{figure}
+
+\subsection{一份逐行注释的 Genus（CUI）脚本}
+
+下面是一份遵循相同八步骨架的教学用 Genus CUI 脚本。脚本以公开学术工艺库 \textbf{ASAP7}（7nm FinFET，含 RVT / LVT / SLVT 三组阈值库，均直接读入标准 \code{.lib} 文本格式，无需预先转为 \code{.db}）为例；路径均为示意，实际使用时替换为本地目录。
+
+\begin{lstlisting}[language=Tcl]
+# ================= 0. 准备 =================
+set TOP my_top                            ;# 顶层模块名
+file mkdir out rpt
+set_db max_cpus_per_server 8              ;# 单机最大并行核数
+set_db information_level 6                ;# 控制日志详细度（常用 6~7）
+set_db hdl_track_filename_row_col true    ;# 记录 RTL 行号，便于报告反查源码
+
+# ================= 1. 设置工艺库（多阈值 Multi-Vt） =================
+set LIB_DIR /path/to/asap7/lib
+# 同时加载 RVT / LVT / SLVT 三个阈值库，让工具自动在速度与漏电间权衡
+set STD_LIBS [list \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_RVT_TT.lib  $LIB_DIR/asap7sc7p5t_SEQ_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_RVT_TT.lib      $LIB_DIR/asap7sc7p5t_OA_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_LVT_TT.lib  $LIB_DIR/asap7sc7p5t_SEQ_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_LVT_TT.lib      $LIB_DIR/asap7sc7p5t_OA_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_SLVT_TT.lib $LIB_DIR/asap7sc7p5t_SEQ_SLVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_SLVT_TT.lib     $LIB_DIR/asap7sc7p5t_OA_SLVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_SLVT_TT.lib \
+]
+read_libs $STD_LIBS                       ;# 若有 SRAM 宏 .lib 亦可一并读入
+
+# 开启自动时钟门控（须在 elaborate 之前设置）
+set_db lp_insert_clock_gating true
+set_db lp_clock_gating_min_flops 8        ;# 少于 8 位寄存器不插 ICG，免得不偿失
+set_db lp_clock_gating_max_flops 64       ;# 限制单颗 ICG 扇出，防止使能路径违例
+set_db lp_clock_gating_extract_common_enable true
+
+# ================= 2. 读 RTL =================
+# 先读 package 文件，再读模块文件；定义 SYNTHESIS 宏以屏蔽仿真代码并启用黑盒
+read_hdl -language sv -define SYNTHESIS [list ./rtl/my_pkg.sv ./rtl/my_top.sv]
+
+# ================= 3. elaborate =================
+elaborate $TOP                            ;# 展开参数与层次，推断寄存器与 ICG 候选
+
+# ================= 4. 设计检查与黑盒保护 =================
+check_design -unresolved > rpt/check_design.rpt
+# 若存在 SRAM 黑盒模块，锁死其边界，防止工具打平或误优化接口
+foreach m [get_db modules *sram_bb*] {
+  set_db $m .preserve true
+  set_db $m .ungroup_ok false
+  set_db $m .boundary_opto false
+}
+
+# ================= 5. 初始化与施加约束 =================
+init_design                               ;# 建立时序图，准备读入 SDC
+read_sdc ./constraints.sdc
+check_timing_intent > rpt/check_timing.rpt
+
+# 路径分组加权：防止估算的端口 IO 延迟抢占内部寄存器到寄存器路径的优化算力
+define_cost_group -name reg2reg -design $TOP -weight 4
+define_cost_group -name in2reg  -design $TOP -weight 1
+define_cost_group -name reg2out -design $TOP -weight 1
+path_group -from [all_registers] -to [all_registers] -group reg2reg -name reg2reg
+path_group -from [all_inputs]    -to [all_registers] -group in2reg  -name in2reg
+path_group -from [all_registers] -to [all_outputs]   -group reg2out -name reg2out
+
+# ================= 6. 三阶段综合 =================
+set_db syn_generic_effort medium
+syn_generic                               ;# 阶段一：通用结构与数据通路优化
+
+set_db syn_map_effort medium
+syn_map                                   ;# 阶段二：工艺映射
+report_qor > rpt/qor_map.rpt              ;# 早期检查点：先核查映射后 WNS 是否离谱
+write_db -to_file out/${TOP}_map.db       ;# 落盘，便于后续从此处恢复
+
+set_db syn_opt_effort medium
+syn_opt                                   ;# 阶段三：增量时序/面积/功耗优化
+
+# ================= 7. 出报告 =================
+report_qor                                > rpt/qor.rpt
+report_timing -max_paths 20 -nworst 1     > rpt/timing_top20.rpt
+report_area -detail                       > rpt/area.rpt
+report_gates                              > rpt/gates.rpt
+report_power                              > rpt/power.rpt
+report_clock_gating                       > rpt/clock_gating.rpt
+report_dp                                 > rpt/datapath.rpt
+
+# ================= 8. 写结果 =================
+write_hdl  > out/$TOP.v                   ;# 门级 Verilog 网表
+write_sdc  > out/$TOP.sdc                 ;# 导出给下游 PnR / OpenSTA 的约束
+write_db -to_file out/$TOP.db             ;# Genus 数据库，供下次恢复增量优化
+write_do_lec -revised_design out/$TOP.v -logfile rpt/lec.log > out/lec.do
+quit
+\end{lstlisting}
+
+批处理运行方式为：
+
+\begin{lstlisting}[language=bash]
+genus -batch -files syn_genus.tcl -log syn_genus.log
+\end{lstlisting}
+
+\subsection{Genus 工程脚本中的四项关键配置}
+
+对照上面脚本，有四项配置在真实大规模模块综合中影响极大，初学者很容易遗漏：
+
+\begin{enumerate}
+  \item \textbf{多阈值库（Multi-Vt）协同映射}：先进工艺通常同时提供常规阈值（RVT）、低阈值（LVT）和超低阈值（SLVT）三组单元——阈值越低速度越快，但静态漏电呈倍增长。把三组库同时传给 \code{read\_libs} 后，Genus 会在非关键路径优先使用 RVT 压漏电，仅在关键路径自动替换 LVT/SLVT 换取主频。
+  \item \textbf{路径分组加权（\code{define\_cost\_group -weight}）}：在单模块评估阶段，输入/输出端口的外部延迟往往只是粗略估算（例如按周期的 20\%--30\% 预留）。如果不做路径分组加权，一条虚高的端口违例可能吸引工具耗费大量缓冲器与面积，反而挤占真正核心的内部 \code{reg2reg} 路径预算。
+  \item \textbf{时钟门控扇出上限（\code{lp\_clock\_gating\_max\_flops}）}：自动时钟门控虽能大幅降低动态功耗，但如果工具把上百个触发器挂到同一颗 ICG 单元下，门控使能信号既要穿过复杂控制逻辑又要驱动极大扇出，极易触发 \code{cg\_enable\_group\_clk} 建立时间违例（见下一章案例）。显式限制单颗 ICG 驱动上限（如 32--64 位）可在功耗与时序间取得平衡。
+  \item \textbf{层次保留与局部重定时}：对超大模块或需要后续按层次分析面积的子模块，可通过 \code{set\_db auto\_ungroup none} 或针对特定模块设 \code{.ungroup\_ok false} 避免无节制打平；对纯流水算术核若需借用邻级裕量，应仅对该子模块设置 \code{set\_db [get\_db modules <sub\_mod>] .retime true}，而不是无差别开启全局重定时。
+\end{enumerate}
+
+\subsection{DC、Genus（CUI）与 Yosys 八步命令对照}
+
+下表将同一套八步综合链路映射到三款代表性工具，便于跨平台迁移脚本时速查：
+
+\begin{center}
+\small
+\begin{tabularx}{\linewidth}{l>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
+\toprule
+阶段 & Synopsys DC & Cadence Genus（CUI） & Yosys（+ OpenSTA） \\
+\midrule
+1. 库配置 & \code{target\_library} / \code{link\_library}（\code{.db}） & \code{read\_libs}（直接读 \code{.lib}） & \code{read\_liberty} / \code{dfflibmap -liberty} \\
+2. 读 RTL & \code{analyze -format sverilog} & \code{read\_hdl -language sv} & \code{read\_verilog -sv} 或 \code{read\_slang} \\
+3. 展开层次 & \code{elaborate} + \code{current\_design} & \code{elaborate} & \code{hierarchy -top} \\
+4. 检查链接 & \code{link} + \code{check\_design} & \code{check\_design -unresolved} + \code{init\_design} & \code{check} \\
+5. 施加约束 & \code{source} / \code{read\_sdc} + \code{check\_timing} & \code{read\_sdc} + \code{check\_timing\_intent} & ABC 仅传 \code{-D <周期>}；完整 SDC 交 OpenSTA \\
+6. 编译映射 & \code{compile\_ultra}（单条集成） & \code{syn\_generic} $\to$ \code{syn\_map} $\to$ \code{syn\_opt} & \code{synth} $\to$ \code{dfflibmap} $\to$ \code{abc -liberty} \\
+7. 报告评估 & \code{report\_qor / timing / area / power} & \code{report\_qor / timing / area / gates / clock\_gating / dp} & \code{stat -liberty}；时序功耗交 OpenSTA \\
+8. 产物导出 & \code{write -f verilog/ddc} + \code{set\_svf} & \code{write\_hdl / write\_sdc / write\_db / write\_do\_lec} & \code{write\_verilog -noattr} \\
+\bottomrule
+\end{tabularx}
+\end{center}
+
+\begin{pitfall}
+\textbf{仿真器放行的 SystemVerilog 不一定能通过 Genus 读入}。许多开源仿真器（如 Verilator）对“信号先使用、后声明”较为宽松，但商用综合工具严格遵守 IEEE 1800 规范：若信号在声明前就被引用，Genus 在 \code{read\_hdl} 阶段会在数秒内直接报 \code{VLOGPT-20} / \code{VLOGPT-22} 中止；此外，在 \code{always\_comb} 的 \code{if/case} 子分支内部临时声明局部变量，也容易在定义 \code{-DSYNTHESIS} 时引发隐式锁存器告警。良好习惯是将所有局部组合变量统一声明在 \code{always\_comb} 块首并赋默认值，并将 \code{read\_hdl} 作为 RTL 合入前的必过门禁。
+\end{pitfall}
+
+\begin{pitfall}
+\textbf{不要盲目开启全局 \code{retime} 或无节制自动打平}。全局 \code{retime} 会跨越模块搬移并拆分寄存器，虽然有时能多挤出几个百分点的主频，但会彻底改写寄存器命名，显著增加等价性验证（LEC）与后期 ECO 的排错成本；同理，对百万门级模块无限制自动打平会让层次面积报告失去可读性，也会急剧拉高工具峰值内存。两者都应遵循“先守层次、按需局部开启”的原则。
+\end{pitfall}
 
 \section{Yosys：开源的综合工具}
 
@@ -617,13 +803,12 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 
 \begin{summary}
 \begin{enumerate}
-  \item 综合脚本八步：设置库 → 读 RTL → elaborate → link/check\_design → 读约束 → compile → 报告 → 写网表、DDC、SDC。
-  \item DC 的库变量：\code{target\_library}（映射用）、\code{link\_library}（解析引用用，第一项是 \code{*}）、\code{synthetic\_library}（DesignWare）。
-  \item 约束不只有时钟：driving cell、load、uncertainty、设计规则都影响综合结果。
-  \item \code{compile\_ultra} 常用选项：\code{-no\_autoungroup}、\code{-gate\_clock}、\code{-retime}、\code{-incremental}、\code{-spg}。
-  \item Yosys：\code{synth} 只得到通用门；\code{dfflibmap -liberty} 映射触发器，\code{abc -liberty} 映射组合逻辑，\code{stat -liberty} 统计面积。
-  \item 开源流程通常是 Yosys 综合配合 OpenSTA 或 iSTA 进行静态时序分析。
-  \item 大规模开源 GPU（如 Vortex）的 Yosys 流程：需配合 \code{read\_slang}、SRAM 黑盒隔离与限界 ABC 映射脚本，才能兼顾正确性与可控运行时间。
+  \item 综合脚本八步：设置库 → 读 RTL → elaborate → link/check\_design → 读约束 → compile → 报告 → 写网表、数据库、SDC。
+  \item DC 的库变量：\code{target\_library}（映射用）、\code{link\_library}（解析引用用，第一项是 \code{*}）、\code{synthetic\_library}（DesignWare）；\code{compile\_ultra} 常用选项包括 \code{-no\_autoungroup}、\code{-gate\_clock}、\code{-retime}、\code{-incremental}、\code{-spg}。
+  \item Cadence Genus（CUI）通过 \code{set\_db} 统一配置属性，将主编译拆为 \code{syn\_generic} $\to$ \code{syn\_map} $\to$ \code{syn\_opt} 三阶段；工程中常结合 Multi-Vt 库加载、\code{define\_cost\_group -weight}、\code{lp\_clock\_gating\_max\_flops} 扇出上限以及 \code{syn\_map} 早期止损检查点提升迭代效率。
+  \item 约束不只有时钟：driving cell、load、uncertainty、设计规则与路径分组权重都直接影响综合结果。
+  \item Yosys：\code{synth} 只得到通用门；\code{dfflibmap -liberty} 映射触发器，\code{abc -liberty} 映射组合逻辑，\code{stat -liberty} 统计面积，时序评估常配合 OpenSTA 或 iSTA 完成。
+  \item 大规模开源设计（如 Vortex）的 Yosys 流程需配合 \code{read\_slang}、SRAM 黑盒隔离与限界 ABC 映射脚本；商用综合读入 RTL 前也应严格满足 IEEE 1800 先声明后使用规范。
 \end{enumerate}
 \end{summary}
 
@@ -640,6 +825,7 @@ set_app_var link_library   [list * std.db]
   \item 在 Yosys 里只执行 \code{read\_verilog counter.v; synth -top counter; stat}，stat 里会出现 \code{DFF}、\code{NAND} 这些库单元吗？为什么？
   \item 假设一份子模块的 DC 综合脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
   \item 写网表之前为什么要 \code{change\_names -rules verilog -hierarchy}？\code{set\_svf} 为什么要放在脚本开头而不是结尾？
+  \item 在 Cadence Genus（CUI）中，为什么推荐在 \code{syn\_map} 结束后先导出 \code{qor\_map.rpt} 并落盘数据库，再决定是否运行 \code{syn\_opt}？同时，脚本里的 \code{define\_cost\_group -weight} 起到什么作用？
 \end{enumerate}
 
 \section*{练习答案与讲解}
@@ -684,6 +870,12 @@ DC 内部网表节点名可能包含 Verilog 语法不允许的字符（如生�
 
 SVF 记录的是 DC 在综合\textbf{过程中}做的变换（寄存器合并、反相、常量删除、打平改名等），只有在这些变换发生\textbf{之前}打开记录才能记全。放到结尾就什么都没记下，形式验证时很多寄存器会对不上。
 
+\subsection*{第 6 题：Genus \code{syn\_map} 检查点与路径分组加权}
+
+\code{syn\_opt} 是三阶段中耗时最长的增量优化阶段，但它的本质是门级尺寸调整、缓冲插入与局部重构，无法弥补数量级上的 RTL 逻辑深度缺陷。如果在 \code{syn\_map} 后立刻检查 \code{qor\_map.rpt}，一旦发现 WNS 远超合理收敛范围（例如周期的 1 倍以上），即可当场止损并转回修改 RTL；即便需要继续调优，事先通过 \code{write\_db} 落盘也允许直接从映射后数据库复用起点，免去重复运行前两阶段。
+
+\code{define\_cost\_group -weight} 用于区分不同路径组的优化优先级。单模块综合时，\code{in2reg} 与 \code{reg2out} 的延迟预算通常是估算值；将内部 \code{reg2reg} 权重设高（如 4），可以防止工具被估算偏紧的端口路径牵着鼻子走，确保面积和算力优先服务于模块内部的真实主频瓶颈。
+
 \section*{延伸阅读}
 \addcontentsline{toc}{section}{延伸阅读}
 
@@ -695,7 +887,8 @@ SVF 记录的是 DC 在综合\textbf{过程中}做的变换（寄存器合并、
   \item lowRISC Ibex 综合流程说明：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}lowRISC/\allowbreak{}ibex/\allowbreak{}blob/\allowbreak{}master/\allowbreak{}syn/\allowbreak{}README.\allowbreak{}md}
   \item OSCPU/yosys-sta：\texttt{https:/\allowbreak{}/\allowbreak{}github.\allowbreak{}com/\allowbreak{}OSCPU/\allowbreak{}yosys-\allowbreak{}sta}
   \item Synopsys Design Compiler 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}synopsys.\allowbreak{}com/\allowbreak{}implementation-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}rtl-\allowbreak{}synthesis-\allowbreak{}test/\allowbreak{}design-\allowbreak{}compiler.\allowbreak{}html}
-  \item Design Compiler User Guide（Synopsys 随工具提供的用户手册，有授权的读者可在 SolvNetPlus 获取）
+  \item Cadence Genus Synthesis Solution 产品页：\texttt{https:/\allowbreak{}/\allowbreak{}www.\allowbreak{}cadence.\allowbreak{}com/\allowbreak{}en\_US/\allowbreak{}home/\allowbreak{}tools/\allowbreak{}digital-\allowbreak{}design-\allowbreak{}and-\allowbreak{}signoff/\allowbreak{}synthesis/\allowbreak{}genus-\allowbreak{}synthesis-\allowbreak{}solution.\allowbreak{}html}
+  \item Design Compiler User Guide 与 Genus Synthesis Solution User Guide（有商用授权的读者分别可在 SolvNetPlus 与 Cadence Online Support 获取）
 \end{itemize}
 }
 \endgroup

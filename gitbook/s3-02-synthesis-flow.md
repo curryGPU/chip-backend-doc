@@ -1,13 +1,13 @@
-# 动手综合：Yosys 与 DC 流程
+# 动手综合：DC、Genus 与 Yosys 流程
 
 {% hint style="info" %}
 **本课目标**
 
-掌握典型逻辑综合脚本的八个标准执行阶段（库配置、RTL 读入、elaborate、link、约束施加、compile、报告生成与网表导出）；能够逐行解析 Synopsys Design Compiler（DC）Tcl 脚本与 Yosys 脚本，并利用 Yosys 完成参数化电路的综合与面积换算。
+掌握典型逻辑综合脚本的八个标准执行阶段（库配置、RTL 读入、elaborate、link、约束施加、compile、报告生成与网表导出）；能够逐行解析 Synopsys Design Compiler（DC）、Cadence Genus（Common UI）与开源 Yosys 脚本，理解三者的命令对应关系与工程关键配置，并能利用 Yosys 完成参数化电路的综合与面积换算。
 
 {% endhint %}
 
-本章解析综合工具的控制脚本与执行流程：以商用工具 Synopsys Design Compiler（DC）与开源工具 Yosys 为例，说明如何配置工艺库、读入 RTL 与 SDC 约束、驱动编译优化并导出下游物理实现与签核所需文件。
+本章解析逻辑综合工具的控制脚本与执行流程：以两大主流商用综合工具 Synopsys Design Compiler（DC）与 Cadence Genus，以及开源工具 Yosys 为例，说明如何配置工艺库、读入 RTL 与 SDC 约束、驱动编译优化并导出下游物理实现与签核所需文件。
 
 ## 综合流程的八个标准步骤与产物数据流
 
@@ -29,9 +29,10 @@
 
 8.  <strong>交付产物导出</strong>：写出合法化命名的门级 Verilog 网表、约束文件（SDC）、工具数据库（DDC）与形式验证记录（SVF）。
 
-![](assets/s3-02-synthesis-flow-1.svg)
-
-*图 16.1　综合脚本执行链路与核心输入/输出产物数据流（DC 与 Yosys 对应阶段）*
+<figure>
+<img src="assets/s3-02-synthesis-flow-1.svg" />
+<figcaption>图 16.1　综合脚本执行链路与核心输入/输出产物数据流（DC、Genus 与 Yosys 对应阶段）</figcaption>
+</figure>
 
 {% hint style="warning" %}
 **关键点**
@@ -46,14 +47,21 @@
 
 DC 通过四个核心应用变量管理输入库：
 
-| 变量                  | 作用                                                                             |
-| :------------------ | :----------------------------------------------------------------------------- |
-| `search_path`       | 文件搜索目录列表（作用等同于环境变量 PATH），后续命令引用库与 RTL 文件时可省略完整路径。                              |
-| `target_library`    | <strong>映射时可以用的单元库</strong>，compile 只会从这里挑单元。                                  |
-| `link_library`      | <strong>解析引用时去查的库</strong>。第一项通常写 `*`，表示优先在内存已加载设计中查找，随后依次检索标准单元库与 SRAM 等宏单元库。 |
-| `synthetic_library` | DesignWare 运算单元库（如 `dw_foundation.sldb`），`compile_ultra` 据此为加、乘等算术块选择微架构。      |
+<div class="center">
 
-![](assets/s3-02-synthesis-flow-2.svg)
+| 变量 | 作用 |
+|:---|:---|
+| `search_path` | 文件搜索目录列表（作用等同于环境变量 PATH），后续命令引用库与 RTL 文件时可省略完整路径。 |
+| `target_library` | <strong>映射时可以用的单元库</strong>，compile 只会从这里挑单元。 |
+| `link_library` | <strong>解析引用时去查的库</strong>。第一项通常写 `*`，表示优先在内存已加载设计中查找，随后依次检索标准单元库与 SRAM 等宏单元库。 |
+| `synthetic_library` | DesignWare 运算单元库（如 `dw_foundation.sldb`），`compile_ultra` 据此为加、乘等算术块选择微架构。 |
+
+</div>
+
+<figure>
+<img src="assets/s3-02-synthesis-flow-2.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 {% hint style="danger" %}
 **常见误区**
@@ -66,19 +74,22 @@ DC 通过四个核心应用变量管理输入库：
 
 DC 读 RTL 一般分两步：
 
-  - `analyze -format sverilog {a.v b.v ...}`：逐个文件检查语法，把分析结果存进工作库（`define_design_lib WORK -path ./WORK` 指定的目录）。这一步不管层次关系。
+- `analyze -format sverilog {a.v b.v ...}`：逐个文件检查语法，把分析结果存进工作库（`define_design_lib WORK -path ./WORK` 指定的目录）。这一步不管层次关系。
 
-  - `elaborate top`：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 `my_lzc_LOG_W6`。
+- `elaborate top`：从顶层开始，把参数代进去、把层次展开、推断寄存器和锁存器，生成 GTECH 通用网表。参数不同的同一个模块，会生成不同名字的设计，例如 `my_lzc_LOG_W6`。
 
 也可以用一步到位的 `read_verilog`，但它对参数化模块支持不如 analyze + elaborate 灵活，所以脚本里常见的是后者。
 
-### 第 4 步：link 和 check\_design
+### 第 4 步：link 和 check_design
 
 `link` 将设计中的每一个子模块例化绑定至具体模块定义或单元库原语。若存在未读入模块、名称拼写错误或缺失 SRAM 库，均在此步报错。
 
 `check_design` 对已链接的通用网表执行静态连通性与结构检查，检测悬空输入、未连接输出、多驱动网络、组合环路及端口位宽不一致等缺陷。在耗时较长的 `compile` 之前运行 `check_design` 并保存报告，可避免将结构性 RTL 错误带入编译阶段。
 
-![](assets/s3-02-synthesis-flow-3.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-3.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 ### 第 5 步：读约束
 
@@ -95,7 +106,10 @@ set_load 0.005 [all_outputs]
 
 这里 `BUF_X2` 和 0.005 只是示意，真实的单元名和数值要按所用的库和上下级模块来定。前三条设定核心时序预算，后三条描述<strong>设计边界物理环境</strong>：时钟不确定度、输入驱动单元与输出负载电容。
 
-![](assets/s3-02-synthesis-flow-4.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-4.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 {% hint style="danger" %}
 **常见误区**
@@ -108,9 +122,9 @@ set_load 0.005 [all_outputs]
 
 DC 有两个主要的综合命令：
 
-  - `compile`：基本综合，可以用 `-map_effort` 调节努力程度；
+- `compile`：基本综合，可以用 `-map_effort` 调节努力程度；
 
-  - `compile_ultra`：DC Ultra 授权下的高级综合，默认带有自动打平小层次、DesignWare 数据通路优化、更激进的时序优化等。常用选项有 `-no_autoungroup`（保留层次）、`-gate_clock`（自动插时钟门控）、`-retime`（局部 retiming）、`-incremental`（在已有结果上增量优化）、`-spg`（topographical 模式下生成物理指导）。
+- `compile_ultra`：DC Ultra 授权下的高级综合，默认带有自动打平小层次、DesignWare 数据通路优化、更激进的时序优化等。常用选项有 `-no_autoungroup`（保留层次）、`-gate_clock`（自动插时钟门控）、`-retime`（局部 retiming）、`-incremental`（在已有结果上增量优化）、`-spg`（topographical 模式下生成物理指导）。
 
 compile 是整个脚本里<strong>最花时间</strong>的一步。小模块几分钟，几十万到上百万门的设计可能几小时甚至更久。DC 支持多核：`set_host_options -max_cores 8` 让它最多用 8 个核心（受授权限制）。
 
@@ -118,18 +132,25 @@ compile 是整个脚本里<strong>最花时间</strong>的一步。小模块几�
 
 常用报告（下一章《读懂综合报告与案例分析》会逐个教你读）：
 
-| 命令                                 | 看什么                                              |
-| :--------------------------------- | :----------------------------------------------- |
-| `report_qor`                       | 一页纸总览：各时钟组的 WNS/TNS、逻辑级数、单元数、面积、编译时间             |
-| `report_timing`                    | 最差的若干条路径的逐级延迟（和 STA 报告格式一致）                      |
-| `report_area`                      | 组合/时序/缓冲器面积，加 `-hierarchy` 可以按模块拆分               |
-| `report_power`                     | 动态功耗和漏电功耗的估计                                     |
-| `report_constraint -all_violators` | 所有违反约束的地方（时序、max\_transition、max\_capacitance 等） |
-| `check_timing`                     | 约束本身有没有漏洞：未约束的端点、没有时钟的寄存器等                       |
+<div class="center">
+
+| 命令 | 看什么 |
+|:---|:---|
+| `report_qor` | 一页纸总览：各时钟组的 WNS/TNS、逻辑级数、单元数、面积、编译时间 |
+| `report_timing` | 最差的若干条路径的逐级延迟（和 STA 报告格式一致） |
+| `report_area` | 组合/时序/缓冲器面积，加 `-hierarchy` 可以按模块拆分 |
+| `report_power` | 动态功耗和漏电功耗的估计 |
+| `report_constraint -all_violators` | 所有违反约束的地方（时序、max_transition、max_capacitance 等） |
+| `check_timing` | 约束本身有没有漏洞：未约束的端点、没有时钟的寄存器等 |
+
+</div>
 
 ### 第 8 步：写结果
 
-![](assets/s3-02-synthesis-flow-5.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-5.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 写网表之前通常先执行 `change_names -rules verilog -hierarchy`，把网表里不合 Verilog 规则的名字（比如带特殊字符的）改掉，否则下游工具可能读不进去。SVF 文件要在脚本<strong>一开始</strong>用 `set_svf` 打开，它记录了 DC 做过的各种变换（比如上一章所述的寄存器合并、`Sequential output inversion`），供形式验证工具 Formality 使用。
 
@@ -217,11 +238,173 @@ dc_shell -topographical_mode -f syn.tcl     # topographical 模式，需要额�
 
 对照前面的标准八步流程，工程级可复用 DC 脚本通常包含三类关键设计：
 
-  - <strong>库与设计解耦</strong>：脚本内不写死任何 `.db` 路径，而是通过 `LIB_TGT` / `LIB_ROOT` / `MEM_LIBS` 动态发现标准单元库与 SRAM 宏库；
+- <strong>库与设计解耦</strong>：脚本内不写死任何 `.db` 路径，而是通过 `LIB_TGT` / `LIB_ROOT` / `MEM_LIBS` 动态发现标准单元库与 SRAM 宏库；
 
-  - <strong>SystemVerilog 编译顺序管理</strong>：先识别并分析定义 `package` 的源文件，避免模块引用未声明包；
+- <strong>SystemVerilog 编译顺序管理</strong>：先识别并分析定义 `package` 的源文件，避免模块引用未声明包；
 
-  - <strong>宏单元隔离与检查完备</strong>：对黑盒 SRAM 设 `dont_touch`，并在综合前运行 `check_design`、补充完整时钟不确定度与驱动/负载约束；若缺少这些保护或盲目对大规模扁平设计跑无约束选项的 `compile_ultra`，极易导致运行时暴涨乃至超时。
+- <strong>宏单元隔离与检查完备</strong>：对黑盒 SRAM 设 `dont_touch`，并在综合前运行 `check_design`、补充完整时钟不确定度与驱动/负载约束；若缺少这些保护或盲目对大规模扁平设计跑无约束选项的 `compile_ultra`，极易导致运行时暴涨乃至超时。
+
+## Cadence Genus（CUI）综合流程与脚本
+
+工业界另一套广泛使用的商用逻辑综合工具是 Cadence 的 <strong>Genus Synthesis Solution</strong>。现代版本默认采用 <strong>Common UI（CUI）</strong> 命令行界面，与同厂布局布线工具 Innovus、签核时序工具 Tempus 共用同一套对象数据库模型，所有全局选项与设计属性统一通过 `set_db` / `get_db` 读写。
+
+与 DC 用一条 `compile_ultra` 封装核心编译不同，Genus CUI 将综合主流程显式拆分为三个独立阶段（图 16.2）：
+
+1.  <strong>`syn_generic`</strong>：工艺无关的结构化、布尔化简与数据通路架构选择（例如并行前缀加法器、进位保留乘法器 CSA 树）；
+
+2.  <strong>`syn_map`</strong>：标准单元库工艺映射与初始时序/面积优化；
+
+3.  <strong>`syn_opt`</strong>：增量级时序收敛、门尺寸调整、缓冲插入与功耗优化。
+
+这种显式三段拆分带来一个极实用的工程习惯：<strong>在 `syn_map` 结束后立刻导出中间 QoR 报告并保存数据库</strong>。如果此时已暴露数量级时序崩塌（例如目标周期 0.33 ns 却出现 $$-2$$ ns 以上违例），应当直接中止后续耗时的 `syn_opt`，回到 RTL 根治结构瓶颈，避免白白消耗数小时算力。
+
+<figure>
+<img src="assets/s3-02-synthesis-flow-6.svg" />
+<figcaption>图 16.2　Cadence Genus（CUI）三阶段综合流程、<code>syn_map</code> 早期止损门限与中立 OpenSTA 交叉校验闭环</figcaption>
+</figure>
+
+### 一份逐行注释的 Genus（CUI）脚本
+
+下面是一份遵循相同八步骨架的教学用 Genus CUI 脚本。脚本以公开学术工艺库 <strong>ASAP7</strong>（7nm FinFET，含 RVT / LVT / SLVT 三组阈值库，均直接读入标准 `.lib` 文本格式，无需预先转为 `.db`）为例；路径均为示意，实际使用时替换为本地目录。
+
+``` Tcl
+# ================= 0. 准备 =================
+set TOP my_top                            ;# 顶层模块名
+file mkdir out rpt
+set_db max_cpus_per_server 8              ;# 单机最大并行核数
+set_db information_level 6                ;# 控制日志详细度（常用 6~7）
+set_db hdl_track_filename_row_col true    ;# 记录 RTL 行号，便于报告反查源码
+
+# ================= 1. 设置工艺库（多阈值 Multi-Vt） =================
+set LIB_DIR /path/to/asap7/lib
+# 同时加载 RVT / LVT / SLVT 三个阈值库，让工具自动在速度与漏电间权衡
+set STD_LIBS [list \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_RVT_TT.lib  $LIB_DIR/asap7sc7p5t_SEQ_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_RVT_TT.lib      $LIB_DIR/asap7sc7p5t_OA_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_RVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_LVT_TT.lib  $LIB_DIR/asap7sc7p5t_SEQ_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_LVT_TT.lib      $LIB_DIR/asap7sc7p5t_OA_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_LVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_SIMPLE_SLVT_TT.lib $LIB_DIR/asap7sc7p5t_SEQ_SLVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_AO_SLVT_TT.lib     $LIB_DIR/asap7sc7p5t_OA_SLVT_TT.lib \
+  $LIB_DIR/asap7sc7p5t_INVBUF_SLVT_TT.lib \
+]
+read_libs $STD_LIBS                       ;# 若有 SRAM 宏 .lib 亦可一并读入
+
+# 开启自动时钟门控（须在 elaborate 之前设置）
+set_db lp_insert_clock_gating true
+set_db lp_clock_gating_min_flops 8        ;# 少于 8 位寄存器不插 ICG，免得不偿失
+set_db lp_clock_gating_max_flops 64       ;# 限制单颗 ICG 扇出，防止使能路径违例
+set_db lp_clock_gating_extract_common_enable true
+
+# ================= 2. 读 RTL =================
+# 先读 package 文件，再读模块文件；定义 SYNTHESIS 宏以屏蔽仿真代码并启用黑盒
+read_hdl -language sv -define SYNTHESIS [list ./rtl/my_pkg.sv ./rtl/my_top.sv]
+
+# ================= 3. elaborate =================
+elaborate $TOP                            ;# 展开参数与层次，推断寄存器与 ICG 候选
+
+# ================= 4. 设计检查与黑盒保护 =================
+check_design -unresolved > rpt/check_design.rpt
+# 若存在 SRAM 黑盒模块，锁死其边界，防止工具打平或误优化接口
+foreach m [get_db modules *sram_bb*] {
+  set_db $m .preserve true
+  set_db $m .ungroup_ok false
+  set_db $m .boundary_opto false
+}
+
+# ================= 5. 初始化与施加约束 =================
+init_design                               ;# 建立时序图，准备读入 SDC
+read_sdc ./constraints.sdc
+check_timing_intent > rpt/check_timing.rpt
+
+# 路径分组加权：防止估算的端口 IO 延迟抢占内部寄存器到寄存器路径的优化算力
+define_cost_group -name reg2reg -design $TOP -weight 4
+define_cost_group -name in2reg  -design $TOP -weight 1
+define_cost_group -name reg2out -design $TOP -weight 1
+path_group -from [all_registers] -to [all_registers] -group reg2reg -name reg2reg
+path_group -from [all_inputs]    -to [all_registers] -group in2reg  -name in2reg
+path_group -from [all_registers] -to [all_outputs]   -group reg2out -name reg2out
+
+# ================= 6. 三阶段综合 =================
+set_db syn_generic_effort medium
+syn_generic                               ;# 阶段一：通用结构与数据通路优化
+
+set_db syn_map_effort medium
+syn_map                                   ;# 阶段二：工艺映射
+report_qor > rpt/qor_map.rpt              ;# 早期检查点：先核查映射后 WNS 是否离谱
+write_db -to_file out/${TOP}_map.db       ;# 落盘，便于后续从此处恢复
+
+set_db syn_opt_effort medium
+syn_opt                                   ;# 阶段三：增量时序/面积/功耗优化
+
+# ================= 7. 出报告 =================
+report_qor                                > rpt/qor.rpt
+report_timing -max_paths 20 -nworst 1     > rpt/timing_top20.rpt
+report_area -detail                       > rpt/area.rpt
+report_gates                              > rpt/gates.rpt
+report_power                              > rpt/power.rpt
+report_clock_gating                       > rpt/clock_gating.rpt
+report_dp                                 > rpt/datapath.rpt
+
+# ================= 8. 写结果 =================
+write_hdl  > out/$TOP.v                   ;# 门级 Verilog 网表
+write_sdc  > out/$TOP.sdc                 ;# 导出给下游 PnR / OpenSTA 的约束
+write_db -to_file out/$TOP.db             ;# Genus 数据库，供下次恢复增量优化
+write_do_lec -revised_design out/$TOP.v -logfile rpt/lec.log > out/lec.do
+quit
+```
+
+批处理运行方式为：
+
+``` bash
+genus -batch -files syn_genus.tcl -log syn_genus.log
+```
+
+### Genus 工程脚本中的四项关键配置
+
+对照上面脚本，有四项配置在真实大规模模块综合中影响极大，初学者很容易遗漏：
+
+1.  <strong>多阈值库（Multi-Vt）协同映射</strong>：先进工艺通常同时提供常规阈值（RVT）、低阈值（LVT）和超低阈值（SLVT）三组单元——阈值越低速度越快，但静态漏电呈倍增长。把三组库同时传给 `read_libs` 后，Genus 会在非关键路径优先使用 RVT 压漏电，仅在关键路径自动替换 LVT/SLVT 换取主频。
+
+2.  <strong>路径分组加权（`define_cost_group -weight`）</strong>：在单模块评估阶段，输入/输出端口的外部延迟往往只是粗略估算（例如按周期的 20%–30% 预留）。如果不做路径分组加权，一条虚高的端口违例可能吸引工具耗费大量缓冲器与面积，反而挤占真正核心的内部 `reg2reg` 路径预算。
+
+3.  <strong>时钟门控扇出上限（`lp_clock_gating_max_flops`）</strong>：自动时钟门控虽能大幅降低动态功耗，但如果工具把上百个触发器挂到同一颗 ICG 单元下，门控使能信号既要穿过复杂控制逻辑又要驱动极大扇出，极易触发 `cg_enable_group_clk` 建立时间违例（见下一章案例）。显式限制单颗 ICG 驱动上限（如 32–64 位）可在功耗与时序间取得平衡。
+
+4.  <strong>层次保留与局部重定时</strong>：对超大模块或需要后续按层次分析面积的子模块，可通过 `set_db auto_ungroup none` 或针对特定模块设 `.ungroup_ok false` 避免无节制打平；对纯流水算术核若需借用邻级裕量，应仅对该子模块设置 `set_db [get_db modules <sub_mod>] .retime true`，而不是无差别开启全局重定时。
+
+### DC、Genus（CUI）与 Yosys 八步命令对照
+
+下表将同一套八步综合链路映射到三款代表性工具，便于跨平台迁移脚本时速查：
+
+<div class="center">
+
+| 阶段 | Synopsys DC | Cadence Genus（CUI） | Yosys（+ OpenSTA） |
+|:---|:---|:---|:---|
+| 1\. 库配置 | `target_library` / `link_library`（`.db`） | `read_libs`（直接读 `.lib`） | `read_liberty` / `dfflibmap -liberty` |
+| 2\. 读 RTL | `analyze -format sverilog` | `read_hdl -language sv` | `read_verilog -sv` 或 `read_slang` |
+| 3\. 展开层次 | `elaborate` + `current_design` | `elaborate` | `hierarchy -top` |
+| 4\. 检查链接 | `link` + `check_design` | `check_design -unresolved` + `init_design` | `check` |
+| 5\. 施加约束 | `source` / `read_sdc` + `check_timing` | `read_sdc` + `check_timing_intent` | ABC 仅传 `-D <周期>`；完整 SDC 交 OpenSTA |
+| 6\. 编译映射 | `compile_ultra`（单条集成） | `syn_generic` $$\to$$ `syn_map` $$\to$$ `syn_opt` | `synth` $$\to$$ `dfflibmap` $$\to$$ `abc -liberty` |
+| 7\. 报告评估 | `report_qor / timing / area / power` | `report_qor / timing / area / gates / clock_gating / dp` | `stat -liberty`；时序功耗交 OpenSTA |
+| 8\. 产物导出 | `write -f verilog/ddc` + `set_svf` | `write_hdl / write_sdc / write_db / write_do_lec` | `write_verilog -noattr` |
+
+</div>
+
+{% hint style="danger" %}
+**常见误区**
+
+<strong>仿真器放行的 SystemVerilog 不一定能通过 Genus 读入</strong>。许多开源仿真器（如 Verilator）对“信号先使用、后声明”较为宽松，但商用综合工具严格遵守 IEEE 1800 规范：若信号在声明前就被引用，Genus 在 `read_hdl` 阶段会在数秒内直接报 `VLOGPT-20` / `VLOGPT-22` 中止；此外，在 `always_comb` 的 `if/case` 子分支内部临时声明局部变量，也容易在定义 `-DSYNTHESIS` 时引发隐式锁存器告警。良好习惯是将所有局部组合变量统一声明在 `always_comb` 块首并赋默认值，并将 `read_hdl` 作为 RTL 合入前的必过门禁。
+
+{% endhint %}
+
+{% hint style="danger" %}
+**常见误区**
+
+<strong>不要盲目开启全局 `retime` 或无节制自动打平</strong>。全局 `retime` 会跨越模块搬移并拆分寄存器，虽然有时能多挤出几个百分点的主频，但会彻底改写寄存器命名，显著增加等价性验证（LEC）与后期 ECO 的排错成本；同理，对百万门级模块无限制自动打平会让层次面积报告失去可读性，也会急剧拉高工具峰值内存。两者都应遵循“先守层次、按需局部开启”的原则。
+
+{% endhint %}
 
 ## Yosys：开源的综合工具
 
@@ -233,15 +416,21 @@ Yosys（Yosys Open SYnthesis Suite）是最流行的开源 RTL 综合框架。�
 
 Yosys 的 `synth` 是一条封装好的通用综合元命令。根据 Yosys 源码 `techlibs/common/synth.cc` 里的帮助信息，它按标签分几段执行：
 
-![](assets/s3-02-synthesis-flow-6.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-7.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 注意：`synth` 结束时，网表里还是 Yosys <strong>自己的通用门</strong>，没有用到任何工艺库！要映射到真实的标准单元，还需要后面两步：
 
-  - `dfflibmap -liberty <lib>`：把通用触发器（`$_DFF_P_` 等）映射成库里的触发器单元；
+- `dfflibmap -liberty <lib>`：把通用触发器（`$_DFF_P_` 等）映射成库里的触发器单元；
 
-  - `abc -liberty <lib>`：把组合逻辑交给 ABC，按库里的单元重新优化和映射。可以加 `-D <ps>` 给一个延迟目标（单位皮秒），让 ABC 按时序来优化（Yosys 文档说明，给了 `-D` 时默认脚本中还会加入 retiming 步骤）。
+- `abc -liberty <lib>`：把组合逻辑交给 ABC，按库里的单元重新优化和映射。可以加 `-D <ps>` 给一个延迟目标（单位皮秒），让 ABC 按时序来优化（Yosys 文档说明，给了 `-D` 时默认脚本中还会加入 retiming 步骤）。
 
-![](assets/s3-02-synthesis-flow-7.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-8.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 ### 一份逐行注释的 Yosys 脚本
 
@@ -264,16 +453,20 @@ write_verilog -noattr synth.v          # 写门级网表（去掉属性，干净
 
 和 DC 对照：
 
-| 步骤        | DC                      | Yosys                                   |
-| :-------- | :---------------------- | :-------------------------------------- |
-| 设置库       | `target_library` 等变量    | 在映射命令里直接给 `-liberty`                    |
-| 读 RTL     | `analyze`               | `read_verilog`（`-sv` 读部分 SystemVerilog） |
-| elaborate | `elaborate`             | `hierarchy -top`、`proc`（`synth` 里已含）    |
-| 检查        | `check_design`          | `check`、`hierarchy -check`              |
-| 约束        | SDC                     | 没有完整 SDC；`abc -D`、`abc -constr` 给简单目标   |
-| 综合        | `compile_ultra`         | `synth` + `dfflibmap` + `abc`           |
-| 报告        | `report_`               | `stat`；时序要另用 OpenSTA 等工具                |
-| 输出        | `write -format verilog` | `write_verilog`                         |
+<div class="center">
+
+| 步骤 | DC | Yosys |
+|:---|:---|:---|
+| 设置库 | `target_library` 等变量 | 在映射命令里直接给 `-liberty` |
+| 读 RTL | `analyze` | `read_verilog`（`-sv` 读部分 SystemVerilog） |
+| elaborate | `elaborate` | `hierarchy -top`、`proc`（`synth` 里已含） |
+| 检查 | `check_design` | `check`、`hierarchy -check` |
+| 约束 | SDC | 没有完整 SDC；`abc -D`、`abc -constr` 给简单目标 |
+| 综合 | `compile_ultra` | `synth` + `dfflibmap` + `abc` |
+| 报告 | `report_*` | `stat`；时序要另用 OpenSTA 等工具 |
+| 输出 | `write -format verilog` | `write_verilog` |
+
+</div>
 
 {% hint style="warning" %}
 **关键点**
@@ -282,7 +475,7 @@ Yosys 本身<strong>不是</strong>时序驱动的完整综合工具：它没有
 
 {% endhint %}
 
-### 对照真实案例：Vortex 项目的 Yosys + read\_slang 脚本
+### 对照真实案例：Vortex 项目的 Yosys + read_slang 脚本
 
 开源 GPU 项目 Vortex 的 `hw/syn/yosys/run_synth.sh`（Apache 2.0 许可）展示了一套面向现代 SystemVerilog 的工程级 Yosys 综合脚本（核心命令节选）：
 
@@ -304,13 +497,13 @@ tee -o stat_lib.rpt stat -liberty $LIB_TGT
 
 几点非常值得借鉴的工程细节：
 
-  - 直接使用 Yosys 内置的 `read_slang` 前端解析 SystemVerilog（interface、package、struct 等），无需外部 `sv2v` 转译；
+- 直接使用 Yosys 内置的 `read_slang` 前端解析 SystemVerilog（interface、package、struct 等），无需外部 `sv2v` 转译；
 
-  - 对 SRAM 黑盒（`VX_dp_ram_asic` / `VX_sp_ram_asic`）追加 `read_verilog -sv -lib` 重声明，防止 `read_slang` 把多个不同参数实例的端口位宽折叠到第一个实例的宽度；
+- 对 SRAM 黑盒（`VX_dp_ram_asic` / `VX_sp_ram_asic`）追加 `read_verilog -sv -lib` 重声明，防止 `read_slang` 把多个不同参数实例的端口位宽折叠到第一个实例的宽度；
 
-  - 时钟门控 `VX_clockgate_asic` 先保留黑盒，再经 `techmap` 精确映射为库内 ICG 单元（如 Nangate45 的 `CLKGATETST_X1`）；
+- 时钟门控 `VX_clockgate_asic` 先保留黑盒，再经 `techmap` 精确映射为库内 ICG 单元（如 Nangate45 的 `CLKGATETST_X1`）；
 
-  - `abc` 显式传入<strong>限界映射脚本</strong>（只跑 `strash; &get -n; &nf {D}; &put; buffer; upsize; dnsize; stime -p`），主动避开默认脚本中没有运行时间上界的 `scorr`/`&dch`/`retime`——下一章将专门剖析这一决定背后的真实耗时事故。
+- `abc` 显式传入<strong>限界映射脚本</strong>（只跑 `strash; &get -n; &nf {D}; &put; buffer; upsize; dnsize; stime -p`），主动避开默认脚本中没有运行时间上界的 `scorr`/`&dch`/`retime`——下一章将专门剖析这一决定背后的真实耗时事故。
 
 {% hint style="info" %}
 **案例：lowRISC Ibex 处理器的开源综合流程**
@@ -349,20 +542,20 @@ make -C /path/to/yosys-sta sta DESIGN=mydesign SDC_FILE=/path/to/my.sdc \
 
 <strong>第 1 步：安装 Yosys</strong>（任选一种）
 
-  - Ubuntu/Debian 的软件源里有 yosys 包，安装最省事，但版本可能比较旧：
-    
-    ``` bash
-    sudo apt install yosys
-    yosys -V          # 看版本
-    ```
+- Ubuntu/Debian 的软件源里有 yosys 包，安装最省事，但版本可能比较旧：
 
-  - 用 YosysHQ 发布的 <strong>OSS CAD Suite</strong>（预编译好的开源 EDA 工具合集，含 Yosys、nextpnr、Verilator、GTKWave 等），不需要 root 权限，版本新：到 GitHub 上 `YosysHQ/oss-cad-suite-build` 的 Releases 页面下载对应系统的压缩包，解压后：
-    
-    ``` bash
-    tar xzf oss-cad-suite-linux-x64-*.tgz        # 文件名以下载的为准
-    source oss-cad-suite/environment             # 或 export PATH=".../oss-cad-suite/bin:$PATH"
-    yosys -V
-    ```
+  ``` bash
+  sudo apt install yosys
+  yosys -V          # 看版本
+  ```
+
+- 用 YosysHQ 发布的 <strong>OSS CAD Suite</strong>（预编译好的开源 EDA 工具合集，含 Yosys、nextpnr、Verilator、GTKWave 等），不需要 root 权限，版本新：到 GitHub 上 `YosysHQ/oss-cad-suite-build` 的 Releases 页面下载对应系统的压缩包，解压后：
+
+  ``` bash
+  tar xzf oss-cad-suite-linux-x64-*.tgz        # 文件名以下载的为准
+  source oss-cad-suite/environment             # 或 export PATH=".../oss-cad-suite/bin:$PATH"
+  yosys -V
+  ```
 
 <strong>第 2 步：准备文件</strong>。从 Yosys 官方仓库的 `examples/cmos/` 目录取三个文件：
 
@@ -383,7 +576,7 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 <strong>第 4 步：看结果</strong>。在 `synth.log` 末尾找到 `stat` 的输出。下面是<strong>示意</strong>（格式参照常见版本，具体数字和排版以你实际跑出的为准；较新的 Yosys 版本 stat 的排版有调整）：
 
     === counter ===
-    
+
        Number of wires:                 12
        Number of wire bits:             16
        Number of cells:                 13
@@ -391,7 +584,7 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
          NAND                            4
          NOR                             3
          NOT                             3
-    
+
        Chip area for module '\counter': 91.000000
 
 再打开 `synth.v`，你会看到形如 `NAND _05_ (.A(...), .B(...), .Y(...));` 的一行行单元例化——这就是门级网表。
@@ -408,7 +601,10 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 
 如果用的是 Yosys 自带的示例库，综合结果的结构大致如下（<strong>示意图</strong>：3 个 DFF 加一片由库里的门组成的组合逻辑；具体用了哪些门、各几个，以工具输出为准）：
 
-![](assets/s3-02-synthesis-flow-8.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-9.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 ## 带数字的算例：从单元统计算面积和等效门数
 
@@ -416,23 +612,23 @@ yosys -l synth.log counter.ys      # -l 把完整日志存到文件
 
 ##### 第一步：按单元面积求和
 
-示例库里 DFF 面积 18、NAND 4、NOR 4、NOT 3。示意统计里有 3 个 DFF、4 个 NAND、3 个 NOR、3 个 NOT： 
+示例库里 DFF 面积 18、NAND 4、NOR 4、NOT 3。示意统计里有 3 个 DFF、4 个 NAND、3 个 NOR、3 个 NOT：
 
 $$
 3\times 18 + 4\times 4 + 3\times 4 + 3\times 3 = 54 + 16 + 12 + 9 = 91
 $$
 
- 这正是 `stat -liberty` 报告的 Chip area。可以看到，3 个触发器占了 $$54/91\approx 59\%$$——小设计里触发器往往是面积大头。
+这正是 `stat -liberty` 报告的 Chip area。可以看到，3 个触发器占了 $$54/91\approx 59\%$$——小设计里触发器往往是面积大头。
 
 ##### 第二步：换算成等效门数（GE）
 
-不同库的面积单位、单元大小都不一样，直接比较面积不方便。业界常用<strong>等效门数</strong>（gate equivalent，GE）：用设计面积除以库里最小的二输入 NAND 门的面积。 
+不同库的面积单位、单元大小都不一样，直接比较面积不方便。业界常用<strong>等效门数</strong>（gate equivalent，GE）：用设计面积除以库里最小的二输入 NAND 门的面积。
 
 $$
 \text{GE} = \frac{\text{设计面积}}{\text{NAND2 面积}} = \frac{91}{4} \approx 23\ \text{GE}
 $$
 
- 工程文献中的 1.1 MGE 即代表等效于 110 万个最小二输入与非门。切换工艺节点时同步更新分母处的 NAND2 面积，GE 数值仍保持跨工艺可比性，因而常用于架构规模横向对比。
+工程文献中的 1.1 MGE 即代表等效于 110 万个最小二输入与非门。切换工艺节点时同步更新分母处的 NAND2 面积，GE 数值仍保持跨工艺可比性，因而常用于架构规模横向对比。
 
 ##### 第三步：位宽变大，面积怎么变
 
@@ -442,7 +638,10 @@ $$
 
 DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定义单位。读取总面积后，常计算两项归一化比值：除以 NAND2 面积得到 GE，除以触发器数量得到平均每比特寄存器所带组合逻辑面积。若一个 50 万 GE 的模块包含 8 万个触发器，则面积开销大概率主导于寄存器阵列而非组合运算逻辑——这正是大规模存储误用触发器推断时的典型信号。
 
-![](assets/s3-02-synthesis-flow-9.svg)
+<figure>
+<img src="assets/s3-02-synthesis-flow-10.svg" />
+<figcaption aria-hidden="true"></figcaption>
+</figure>
 
 ## 好的运行习惯
 
@@ -491,26 +690,24 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
 {% hint style="info" %}
 **本章小结**
 
-1.  综合脚本八步：设置库 → 读 RTL → elaborate → link/check\_design → 读约束 → compile → 报告 → 写网表、DDC、SDC。
+1.  综合脚本八步：设置库 → 读 RTL → elaborate → link/check_design → 读约束 → compile → 报告 → 写网表、数据库、SDC。
 
-2.  DC 的库变量：`target_library`（映射用）、`link_library`（解析引用用，第一项是 `*`）、`synthetic_library`（DesignWare）。
+2.  DC 的库变量：`target_library`（映射用）、`link_library`（解析引用用，第一项是 `*`）、`synthetic_library`（DesignWare）；`compile_ultra` 常用选项包括 `-no_autoungroup`、`-gate_clock`、`-retime`、`-incremental`、`-spg`。
 
-3.  约束不只有时钟：driving cell、load、uncertainty、设计规则都影响综合结果。
+3.  Cadence Genus（CUI）通过 `set_db` 统一配置属性，将主编译拆为 `syn_generic` $$\to$$ `syn_map` $$\to$$ `syn_opt` 三阶段；工程中常结合 Multi-Vt 库加载、`define_cost_group -weight`、`lp_clock_gating_max_flops` 扇出上限以及 `syn_map` 早期止损检查点提升迭代效率。
 
-4.  `compile_ultra` 常用选项：`-no_autoungroup`、`-gate_clock`、`-retime`、`-incremental`、`-spg`。
+4.  约束不只有时钟：driving cell、load、uncertainty、设计规则与路径分组权重都直接影响综合结果。
 
-5.  Yosys：`synth` 只得到通用门；`dfflibmap -liberty` 映射触发器，`abc -liberty` 映射组合逻辑，`stat -liberty` 统计面积。
+5.  Yosys：`synth` 只得到通用门；`dfflibmap -liberty` 映射触发器，`abc -liberty` 映射组合逻辑，`stat -liberty` 统计面积，时序评估常配合 OpenSTA 或 iSTA 完成。
 
-6.  开源流程通常是 Yosys 综合配合 OpenSTA 或 iSTA 进行静态时序分析。
-
-7.  大规模开源 GPU（如 Vortex）的 Yosys 流程：需配合 `read_slang`、SRAM 黑盒隔离与限界 ABC 映射脚本，才能兼顾正确性与可控运行时间。
+6.  大规模开源设计（如 Vortex）的 Yosys 流程需配合 `read_slang`、SRAM 黑盒隔离与限界 ABC 映射脚本；商用综合读入 RTL 前也应严格满足 IEEE 1800 先声明后使用规范。
 
 {% endhint %}
 
 ## 练习
 
 1.  一个设计例化了一块 SRAM 宏单元 `sram_1024x64`。下面的设置有什么问题？会在哪一步报错？
-    
+
     ``` Tcl
     set_app_var target_library [list std.db sram_1024x64.db]
     set_app_var link_library   [list * std.db]
@@ -523,6 +720,8 @@ DC 的 `report_area` 同样对所有叶单元面积求和并采用工艺库定�
 4.  假设一份子模块的 DC 综合脚本只约束了时钟和输入输出延迟。请列出你会补上的至少三条约束或检查命令，并说明各自的作用。
 
 5.  写网表之前为什么要 `change_names -rules verilog -hierarchy`？`set_svf` 为什么要放在脚本开头而不是结尾？
+
+6.  在 Cadence Genus（CUI）中，为什么推荐在 `syn_map` 结束后先导出 `qor_map.rpt` 并落盘数据库，再决定是否运行 `syn_opt`？同时，脚本里的 `define_cost_group -weight` 起到什么作用？
 
 ## 练习答案与讲解
 
@@ -564,24 +763,32 @@ analyze 只看单个文件：检查语法，把每个模块的抽象语法模板
 
 5.  如果确有不需要按单周期检查的路径（比如异步复位或准静态配置寄存器），用 `set_false_path` 或 `set_multicycle_path` 说明，避免工具在不重要的路径上浪费算力。
 
-### 第 5 题：change\_names 与 SVF
+### 第 5 题：change_names 与 SVF
 
 DC 内部网表节点名可能包含 Verilog 语法不允许的字符（如生成块下标方括号、与保留字冲突的标识符），直接导出会导致下游布局布线或仿真工具解析失败或命名语义歧义。`change_names -rules verilog -hierarchy` 按 Verilog 标识符规范统一合法化全层次命名。
 
 SVF 记录的是 DC 在综合<strong>过程中</strong>做的变换（寄存器合并、反相、常量删除、打平改名等），只有在这些变换发生<strong>之前</strong>打开记录才能记全。放到结尾就什么都没记下，形式验证时很多寄存器会对不上。
 
+### 第 6 题：Genus `syn_map` 检查点与路径分组加权
+
+`syn_opt` 是三阶段中耗时最长的增量优化阶段，但它的本质是门级尺寸调整、缓冲插入与局部重构，无法弥补数量级上的 RTL 逻辑深度缺陷。如果在 `syn_map` 后立刻检查 `qor_map.rpt`，一旦发现 WNS 远超合理收敛范围（例如周期的 1 倍以上），即可当场止损并转回修改 RTL；即便需要继续调优，事先通过 `write_db` 落盘也允许直接从映射后数据库复用起点，免去重复运行前两阶段。
+
+`define_cost_group -weight` 用于区分不同路径组的优化优先级。单模块综合时，`in2reg` 与 `reg2out` 的延迟预算通常是估算值；将内部 `reg2reg` 权重设高（如 4），可以防止工具被估算偏紧的端口路径牵着鼻子走，确保面积和算力优先服务于模块内部的真实主频瓶颈。
+
 ## 延伸阅读
 
-  - Yosys 官方文档：`https://yosyshq.readthedocs.io/projects/yosys/en/latest/`
+- Yosys 官方文档：`https://yosyshq.readthedocs.io/projects/yosys/en/latest/`
 
-  - Yosys 示例 `examples/cmos`（counter.v、counter.ys、cmos\_cells.lib）：`https://github.com/YosysHQ/yosys/tree/main/examples/cmos`
+- Yosys 示例 `examples/cmos`（counter.v、counter.ys、cmos_cells.lib）：`https://github.com/YosysHQ/yosys/tree/main/examples/cmos`
 
-  - OSS CAD Suite 安装说明：`https://github.com/YosysHQ/oss-cad-suite-build`
+- OSS CAD Suite 安装说明：`https://github.com/YosysHQ/oss-cad-suite-build`
 
-  - lowRISC Ibex 综合流程说明：`https://github.com/lowRISC/ibex/blob/master/syn/README.md`
+- lowRISC Ibex 综合流程说明：`https://github.com/lowRISC/ibex/blob/master/syn/README.md`
 
-  - OSCPU/yosys-sta：`https://github.com/OSCPU/yosys-sta`
+- OSCPU/yosys-sta：`https://github.com/OSCPU/yosys-sta`
 
-  - Synopsys Design Compiler 产品页：`https://www.synopsys.com/implementation-and-signoff/rtl-synthesis-test/design-compiler.html`
+- Synopsys Design Compiler 产品页：`https://www.synopsys.com/implementation-and-signoff/rtl-synthesis-test/design-compiler.html`
 
-  - Design Compiler User Guide（Synopsys 随工具提供的用户手册，有授权的读者可在 SolvNetPlus 获取）
+- Cadence Genus Synthesis Solution 产品页：`https://www.cadence.com/en_US/home/tools/digital-design-and-signoff/synthesis/genus-synthesis-solution.html`
+
+- Design Compiler User Guide 与 Genus Synthesis Solution User Guide（有商用授权的读者分别可在 SolvNetPlus 与 Cadence Online Support 获取）
